@@ -4,7 +4,8 @@
      1. diarioSinPerdidas (PURA): fuera los VIAJES con pnl < 0 (uno en $0 se queda), sus tramos (por referencia, también los
         que cerraron otro día) y sus ejecuciones; un viaje ganador con un tramo perdedor se queda entero; los tramos de un
         viaje aún abierto se quedan; cuántos y cuánto se ocultó.
-     2. claveTramoCuentas / mapaTramosPerdida (PURAS): moomoo por los deals de su clave_ext, E*TRADE por raw {abre, cierra};
+     2. idsTramoCuentas / mapaEjecucionesPerdida (PURAS): se casa por EJECUCIÓN (moomoo: los deals de su clave_ext;
+        E*TRADE: raw {abre, cierra}); v73 rev: también cuando el worker empareja las ventas del mismo segundo distinto que el Diario;
         Schwab, tasty y fichas a mano sin clave.
      3. Cuentas: unirOperaciones con TRES argumentos da exactamente lo de la v72 (Disciplina, cupos, Copiloto, Informe); con el
         4º quita las idas y vueltas de los viajes con pérdida DESPUÉS de filasEtradeVigentes; cuentasSinPerdidas juzga por
@@ -33,7 +34,7 @@ const hoyNY = () => HOY;
 const existe = (n) => { try { extraer(n); return true; } catch (_) { return false; } };
 const existeConst = (n) => new RegExp('^(?:const|let|var) ' + n + '\\s*=', 'm').test(C.FUENTE);
 
-const NUEVAS = ['diarioSinPerdidas', 'claveTramoCuentas', 'mapaTramosPerdida', 'esPerdidaCuentas', 'cuentasSinPerdidas', 'lineaOcultarPerdidas',
+const NUEVAS = ['diarioSinPerdidas', 'idsTramoCuentas', 'mapaEjecucionesPerdida', 'esPerdidaCuentas', 'cuentasSinPerdidas', 'lineaOcultarPerdidas',
   'ocultarPerdidasActivo', 'ocultarPerdidasCambiar'];
 const faltan = NUEVAS.filter(n => !existe(n));
 NUEVAS.forEach(n => assert(!faltan.includes(n), `existe function ${n} en el fuente`));
@@ -43,7 +44,7 @@ const NOMBRES = ['unirOperaciones', 'filasEtradeVigentes', 'fillsEtradeVigentes'
   'vencimientoMoomoo', 'filasMoomooVencimiento', 'filasMoomooNetas', 'filasSchwabVencimiento', 'cerradasDesde', 'aportePeriodoCuentas', 'resumenPeriodo',
   'emparejarFillsFIFO', 'cuentaFill', 'viajeDe', 'operacionCerrada', 'parteComision', 'durMin', 'diaADia', 'diasEntre', 'fillSoloVencimiento',
   'spotDeFill', 'peorFuenteSpot', 'sinHoraIso', 'horaNY', 'marcarLotesAbiertosCuentas',
-  'diarioSinPerdidas', 'claveTramoCuentas', 'mapaTramosPerdida', 'esPerdidaCuentas', 'cuentasSinPerdidas', 'lineaOcultarPerdidas'].filter(existe);
+  'diarioSinPerdidas', 'idsTramoCuentas', 'mapaEjecucionesPerdida', 'esPerdidaCuentas', 'cuentasSinPerdidas', 'lineaOcultarPerdidas'].filter(existe);
 const CONSTS = ['ET_PROV_ANTES_MS', 'ET_PROV_DESPUES_MS', 'ET_TIPO_PROVISIONAL', 'DIARIO_LADOS_SALIDA', 'FUENTES_SPOT', 'dineroD', 'nOps', 'esc'].filter(existeConst);
 const K = construir(NOMBRES, { ymdNY, hoyNY }, { consts: CONSTS });
 const r2 = (n) => Math.round(n * 100) / 100;
@@ -107,14 +108,16 @@ const F = K.emparejarFillsFIFO(fills, HOY);
 
 // ════════════════ 2. Las claves de Cuentas ════════════════
 {
-  igual(K.claveTramoCuentas({ broker: 'moomoo', clave_ext: 'SPY261218C600|t1|t2|2|k1>k2' }), 'moomoo|k1>k2', 'moomoo: los deals de su clave_ext');
-  igual(K.claveTramoCuentas({ broker: 'moomoo', clave_ext: 'raro' }), null, 'moomoo con una clave rara: sin clave');
-  igual(K.claveTramoCuentas({ broker: 'etrade', raw: { abre: 123, cierra: '456' } }), 'etrade|123>456', 'E*TRADE: raw {abre, cierra}');
-  igual([K.claveTramoCuentas({ broker: 'etrade', raw: null }), K.claveTramoCuentas({ broker: 'etrade', raw: { abre: 'x' } })], [null, null], 'E*TRADE sin raw completo: sin clave');
-  igual([K.claveTramoCuentas({ broker: 'schwab', raw: { abre: 1, cierra: 2 } }), K.claveTramoCuentas({ broker: 'tasty', clave_ext: 'a|b|c|d' }), K.claveTramoCuentas(null)], [null, null, null], 'Schwab, tasty y nada: sin clave');
-  const m = K.mapaTramosPerdida(F.viajes);
-  igual([m.get('moomoo|k1>k2'), m.get('moomoo|k8>k9'), m.get('moomoo|k3>k4'), m.get('moomoo|k3>k5'), m.get('etrade|e3>e4'), m.get('etrade|e1>e2'), m.has('moomoo|k6>k7')],
-    [true, false, false, false, true, false, false], 'el mapa: cada tramo con si su VIAJE perdió (los de B no, aunque k3>k4 perdiera); los de un viaje abierto no están');
+  igual(K.idsTramoCuentas({ broker: 'moomoo', clave_ext: 'SPY261218C600|t1|t2|2|k1>k2' }), ['moomoo|k1', 'moomoo|k2'], 'moomoo: los deals de su clave_ext');
+  igual(K.idsTramoCuentas({ broker: 'moomoo', clave_ext: 'raro' }), [], 'moomoo con una clave rara: nada');
+  igual(K.idsTramoCuentas({ broker: 'etrade', raw: { abre: 123, cierra: '456' } }), ['etrade|123', 'etrade|456'], 'E*TRADE: raw {abre, cierra}');
+  igual([K.idsTramoCuentas({ broker: 'etrade', raw: null }), K.idsTramoCuentas({ broker: 'etrade', raw: { abre: 'x' } })], [[], ['etrade|x']], 'E*TRADE sin raw: nada; con media pareja, esa ejecución');
+  igual([K.idsTramoCuentas({ broker: 'schwab', raw: { abre: 1, cierra: 2 } }), K.idsTramoCuentas({ broker: 'tasty', clave_ext: 'a|b|c|d|e>f' }), K.idsTramoCuentas(null)], [[], [], []], 'Schwab, tasty y nada: sin ejecuciones casables');
+  const m = K.mapaEjecucionesPerdida(F.viajes, fills);
+  igual([m.get('moomoo|k1'), m.get('moomoo|k2'), m.get('moomoo|k8'), m.get('moomoo|k3'), m.get('moomoo|k4'), m.get('moomoo|k5'), m.get('etrade|e3'), m.get('etrade|e1'), m.has('moomoo|k6'), m.has('moomoo|k7')],
+    [true, true, false, false, false, false, true, false, false, false], 'el mapa: cada ejecución con si su VIAJE perdió (las de B no, aunque k4 perdiera); las de un viaje abierto no están');
+  const conVenc = K.mapaEjecucionesPerdida([{ pnl: -5, tramos: [{ broker: 'moomoo', ids: { abre: 'k1', cierra: 'venc2026-12-18' } }] }], fills);
+  igual([conVenc.get('moomoo|k1'), conVenc.has('moomoo|venc2026-12-18')], [true, false], 'un vencimiento deducido (sin ejecución en el libro) no entra al mapa');
 }
 
 // ════════════════ 3. Cuentas ════════════════
@@ -140,9 +143,9 @@ const posic = [
   const unidas = K.unirOperaciones(copia(posic), copia(bt), fills).ops;
   // la composición de vistaCuentasSaldos (el orden se comprueba en la sección 7)
   const FV = K.emparejarFillsFIFO(fills, HOY);
-  const mapa = K.mapaTramosPerdida(FV.viajes);
+  const mapa = K.mapaEjecucionesPerdida(FV.viajes, fills);
   const fund = new Set(unidas.filter(g => g && g._manual_id != null).map(g => String(g._manual_id)));
-  const base = K.unirOperaciones(copia(posic), copia(bt), fills, (t) => { const k = K.claveTramoCuentas(t); return k != null && mapa.get(k) === true; }).ops;
+  const base = K.unirOperaciones(copia(posic), copia(bt), fills, (t) => K.idsTramoCuentas(t).some(k => mapa.get(k) === true)).ops;
   const vis = K.cuentasSinPerdidas(base, mapa, fund);
   const resumen = (ops) => ops.map(o => [o.symbol, o.strike, o._fuente === 'manual' ? 'manual' : o.broker, o.resultado_usd]).sort((a, b) => String(a).localeCompare(String(b)));
   igual(resumen(unidas), [['AAPL', 250, 'schwab', -30], ['AAPL', 255, 'schwab', 40], ['AMD', 150, 'manual', -25], ['NVDA', 200, 'moomoo', -40], ['QQQ', 500, 'etrade', 0],
@@ -175,6 +178,29 @@ const posic = [
   const vistas = [];
   K.unirOperaciones([], copia(bt), fills, (t) => { vistas.push(t.clave_ext); return false; });
   igual(vistas.length, bt.length, 'la predicada ve cada fila (después de leerlas) y, si dice que no, nada se quita');
+}
+
+// ════════════════ 3b. v73 rev: el worker empareja distinto que el Diario ════════════════
+// Mismo contrato y día: X gana +500 (compra x50, venta x51); Y pierde −150 (compras x100 y x101, ventas x9 y x10 en el MISMO
+// segundo). El worker desempata por deal_id numérico (filas x100>x9 y x101>x10); el Diario por texto (x100>x10, x101>x9).
+{
+  const t0 = at(D2, '14:00');
+  const L = [
+    FL('moomoo', 'compra', 1, 1.00, at(D2, '13:00'), { clave: '50', symbol: 'AMD', strike: 150 }), FL('moomoo', 'venta', 1, 6.00, at(D2, '13:10'), { clave: '51', symbol: 'AMD', strike: 150 }),
+    FL('moomoo', 'compra', 1, 1.00, at(D2, '13:20'), { clave: '100', symbol: 'AMD', strike: 150 }), FL('moomoo', 'compra', 1, 1.00, at(D2, '13:30'), { clave: '101', symbol: 'AMD', strike: 150 }),
+    FL('moomoo', 'venta', 1, 0.50, t0, { clave: '9', symbol: 'AMD', strike: 150 }), FL('moomoo', 'venta', 1, 0.50, t0, { clave: '10', symbol: 'AMD', strike: 150 }),
+  ];
+  const FX = K.emparejarFillsFIFO(L, HOY);
+  igual(FX.viajes.map(v => v.pnl).sort((a, b) => a - b), [-100, 500], 'dos viajes: X +500 y Y −100');
+  const filas = [
+    BT('moomoo', 'AMD', 'CALL', 150, at(D2, '13:00'), at(D2, '13:10'), 1, 1, 6, 500, { clave: 'AMD|a|b|1|50>51' }),
+    BT('moomoo', 'AMD', 'CALL', 150, at(D2, '13:20'), t0, 1, 1, 0.5, -50, { clave: 'AMD|a|b|1|100>9' }),
+    BT('moomoo', 'AMD', 'CALL', 150, at(D2, '13:30'), t0, 1, 1, 0.5, -50, { clave: 'AMD|a|b|1|101>10' }),
+  ];
+  const mapa = K.mapaEjecucionesPerdida(FX.viajes, L);
+  const base = K.unirOperaciones([], copia(filas), L, (t) => K.idsTramoCuentas(t).some(k => mapa.get(k) === true)).ops;
+  const vis = K.cuentasSinPerdidas(base, mapa, new Set());
+  igual(vis.map(o => o.resultado_usd), [500], 'Cuentas casa por ejecución: el grupo queda con +500, igual que el Diario (por pareja quedaban las dos filas de Y: +400)');
 }
 
 // ════════════════ 4. La preferencia (plan_usuario) ════════════════
@@ -240,6 +266,30 @@ function armarPref(op) {
     igual([reg.diario, reg.cuentas, reg.escrituras.length], [0, 0, 1], 'fuera de la pestaña Cuentas guarda pero no pinta nada');
   }
 
+  {
+    // v73 rev (jueces): una lectura de plan_usuario que se CRUZA con una escritura no pisa la fila recién guardada
+    const soltar = [];
+    const sbX = { from: () => { const q = { _u: null, select() { return q; }, eq() { return q; }, maybeSingle() { return q; }, single() { return q; },
+      upsert(f) { q._u = f; return q; },
+      then(res, rej) {
+        if (q._u) return Promise.resolve({ data: { ...q._u }, error: null }).then(res, rej);
+        return new Promise(r => soltar.push((v) => r({ data: { user_id: 'u1', ocultar_perdidas: v }, error: null }))).then(res, rej);
+      } }; return q; } };
+    const alm = {};
+    const P2 = construir(['planUid', 'planFilaCache', 'planGuardarCache', 'cargarPlanUsuario', 'guardarPlanUsuario', 'ocultarPerdidasActivo'],
+      { sb: sbX, sesionActiva: { user: { id: 'u1' } }, localStorage: { getItem: (k) => (k in alm ? alm[k] : null), setItem: (k, v) => { alm[k] = String(v); }, removeItem: (k) => { delete alm[k]; } } },
+      { consts: ['PLAN_K', '_plan', '_ocPerd'] });
+    const lect = P2.cargarPlanUsuario(true);                    // sale la lectura (la foto de antes: apagado)
+    await P2.guardarPlanUsuario({ ocultar_perdidas: true });    // la escritura termina primero
+    soltar.shift()(false); await lect;                         // y la lectura vuelve TARDE con la foto vieja
+    igual([P2.ocultarPerdidasActivo(), JSON.parse(alm.mz_plan_usuario).ocultar_perdidas], [true, true], 'una lectura que se cruzó con la escritura no pisa lo recién guardado (ni en memoria ni en la caché del equipo)');
+    const l2 = P2.cargarPlanUsuario(true); await new Promise(r => setImmediate(r)); soltar.shift()(false); await l2;
+    igual(P2.ocultarPerdidasActivo(), false, 'una lectura que no se cruzó con ninguna escritura sí manda (otro equipo lo apagó)');
+    const l3 = P2.cargarPlanUsuario(true);                      // sale antes de la escritura y vuelve después de que TERMINA
+    const w = P2.guardarPlanUsuario({ ocultar_perdidas: true }); await w; soltar.shift()(false); await l3;
+    igual(P2.ocultarPerdidasActivo(), true, 'tampoco la que salió antes y volvió después de terminar la escritura');
+  }
+
   // ════════════════ 6. La línea bajo el selector ════════════════
   {
     const off = K.lineaOcultarPerdidas(false, { n: 3, pnl: -240 }, 'diario');
@@ -254,7 +304,7 @@ function armarPref(op) {
 
   // ════════════════ 7. Lo que decide o avisa no se entera ════════════════
   {
-    const TOCA = /ocultarPerdidas|diarioSinPerdidas|cuentasSinPerdidas|mapaTramosPerdida|claveTramoCuentas|_ocPerd/;
+    const TOCA = /ocultarPerdidas|diarioSinPerdidas|cuentasSinPerdidas|mapaEjecucionesPerdida|idsTramoCuentas|_ocPerd/;
     const DECIDEN = ['cargarCtxOrden', 'avisosOrden', 'requiereOverride', 'vistaDisciplina', 'reglasRotas', 'vistaCopiloto', 'tarjetaPlanDia', 'vistaInforme',
       'tarjetaPlanHoy', 'opsInformeDetras', 'libroParaUnir', 'leerFillsTodos', 'emparejarFillsFIFO', 'cerradasDesde', 'resumenPeriodo', 'metricasCuentas',
       'aportePeriodoCuentas', 'marcarLotesAbiertosCuentas', 'compararAbiertos', 'calcDatosDeAbiertos', 'filasEtradeVigentes'].filter(existe);
@@ -281,6 +331,9 @@ function armarPref(op) {
     assert(/marcarLotesAbiertosCuentas\(base, /.test(vc) && /let todas = base;/.test(vc) && /base = unidas/.test(vc), 'Cuentas: apagado, todo sale de `unidas` como en la v72');
     assert(/const total = saldos\.reduce/.test(vc) && /const saldos = \[\.\.\.\(csR\.data \|\| \[\]\)\];/.test(vc), 'Cuentas: los saldos siguen saliendo de cuenta_snapshots (los del bróker, con todo)');
     assert(/selectorCuentas\('cuentas'\) \+ lineaOcultarPerdidas\(ocOn, ocInfo, 'cuentas'\)/.test(vc), 'Cuentas: la línea del interruptor bajo el selector');
+    assert(/const R0 = resumenPeriodo\(previas, '0000-00-00'\), R1 = resumenPeriodo\(todas, '0000-00-00'\);\s*ocInfo = \{ n: \(R0\.n \|\| 0\) - \(R1\.n \|\| 0\)/.test(vc), 'v73 rev: la tarjeta de Cuentas cuenta lo que oculta ESTA vista (sus operaciones, como los tiles)');
+    assert(/const genCta = _cta\.gen = \(_cta\.gen \|\| 0\) \+ 1;/.test(vc) && vc.indexOf('if (genCta !== _cta.gen) return;') > vc.indexOf('await schwabSaldo()') && vc.indexOf('if (genCta !== _cta.gen) return;') < vc.indexOf('_cta.cerradas = cerradas'), 'v73 rev: un pintado de Cuentas viejo no pisa al de después (guarda tras la última espera y antes de tocar _cta)');
+    assert(/Sin las pérdidas ocultas/.test(vc) && vc.indexOf('Sin las pérdidas ocultas') < vc.indexOf('tilesCuentasHtml(M, _periodoSel)'), 'v73 rev: junto a los tiles, «Sin las pérdidas ocultas · Mostrar todo»');
     assert(/cargarPlanUsuario\(\)\.catch\(\(\) => null\)/.test(vc), 'Cuentas: lee plan_usuario en su Promise.all');
     assert(/ocultarPerdidas: \(v, el\) => \{ ocultarPerdidasCambiar\(v, el\); \}/.test(C.FUENTE), 'MZ.ocultarPerdidas llama al toque');
   }

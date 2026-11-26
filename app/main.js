@@ -2331,10 +2331,14 @@ async function cargarPlanUsuario(forzar) {
   const uid = planUid();
   if (!uid) return planFilaCache();
   _plan.ts = Date.now();
+  // v73 rev (jueces): una lectura que se CRUZA con una escritura (empezó antes de que la escritura terminara) no pisa la
+  // fila recién guardada con la foto de antes; guardarPlanUsuario sube _plan.wseq al empezar y al terminar
+  const w0 = _plan.wseq || 0;
   try {
     const { data, error } = await sb.from('plan_usuario').select('*').eq('user_id', uid).maybeSingle();
     if (error) { _plan.err = error.message || String(error); return planFilaCache(); }
     _plan.err = null;
+    if ((_plan.wseq || 0) !== w0) return planFilaCache();
     planGuardarCache(data || null);
   } catch (e) { _plan.err = String((e && e.message) || e); }
   return planFilaCache();
@@ -2344,7 +2348,10 @@ async function guardarPlanUsuario(cambios) {
   const uid = planUid();
   if (!uid) throw new Error('Sin sesión. Sal y vuelve a entrar.');
   const fila = Object.assign({}, cambios || {}, { user_id: uid, actualizado_at: new Date().toISOString() });
-  const { data, error } = await sb.from('plan_usuario').upsert(fila, { onConflict: 'user_id' }).select('*').single();
+  _plan.wseq = (_plan.wseq || 0) + 1;   // v73 rev: las lecturas en vuelo desde ahora no pisan lo que se escribe
+  let data, error;
+  try { ({ data, error } = await sb.from('plan_usuario').upsert(fila, { onConflict: 'user_id' }).select('*').single()); }
+  finally { _plan.wseq = (_plan.wseq || 0) + 1; }   // …ni las que salieron mientras se escribía
   if (error) {
     const m = String(error.message || error);
     // v73: sin la columna nueva PostgREST dice «Could not find the 'ocultar_perdidas' column of 'plan_usuario' in the schema
@@ -2417,31 +2424,35 @@ function diarioSinPerdidas(F, fills) {
     ocultos: { n: perd.length, pnl: r2(perd.reduce((s, v) => s + (Number(v.pnl) || 0), 0)) },
   };
 }
-// PURA (v73): la clave de ida y vuelta de una fila de broker_trades para casarla con un tramo del Diario ('broker|abre>cierra').
-// moomoo: los deals de su clave_ext 'osi|ts_lote|ts_venta|n|dealCompra>dealVenta' (cada deal es la clave_ext de su fill);
-// E*TRADE: raw {abre, cierra} = transactionId (= clave_ext de sus fills). Schwab, tasty y las fichas a mano no tienen: null.
-function claveTramoCuentas(t) {
-  if (!t) return null;
-  if (t.broker === 'moomoo') {
-    const p = String(t.clave_ext || '').split('|')[4] || '';
-    const [a, c] = p.split('>');
-    return a && c ? 'moomoo|' + a + '>' + c : null;
-  }
-  if (t.broker === 'etrade') {
-    const r = (t.raw && typeof t.raw === 'object') ? t.raw : {};
-    return (r.abre != null && r.abre !== '' && r.cierra != null && r.cierra !== '') ? 'etrade|' + String(r.abre) + '>' + String(r.cierra) : null;
-  }
-  return null;
+// PURA (v73): las EJECUCIONES de una fila de broker_trades ('broker|clave_ext' de su compra y de su venta), para casarla con
+// el Diario. moomoo: los deals de su clave_ext 'osi|ts_lote|ts_venta|n|dealCompra>dealVenta' (cada deal es la clave_ext de su
+// fill); E*TRADE: raw {abre, cierra} = transactionId (= clave_ext de sus fills). Schwab, tasty y las fichas a mano: [].
+// v73 rev (juez de dinero): se casa por EJECUCIÓN y no por la pareja abre>cierra. El worker desempata las ventas del mismo
+// segundo por deal_id NUMÉRICO y el Diario por texto: la pareja puede no existir en el Diario aunque cada ejecución sí.
+function idsTramoCuentas(t) {
+  if (!t) return [];
+  let a = null, c = null;
+  if (t.broker === 'moomoo') { const p = String(t.clave_ext || '').split('|')[4] || ''; [a, c] = p.split('>'); }
+  else if (t.broker === 'etrade') { const r = (t.raw && typeof t.raw === 'object') ? t.raw : {}; a = r.abre; c = r.cierra; }
+  else return [];
+  return [a, c].filter(x => x != null && x !== '').map(x => t.broker + '|' + String(x));
 }
-// PURA (v73): de los viajes del Diario, cada tramo 'broker|abre>cierra' → true si su viaje es pérdida (pnl < 0), false si no.
-function mapaTramosPerdida(viajes) {
+// PURA (v73): de los viajes del Diario, cada EJECUCIÓN real ('broker|clave_ext' de los ids abre/cierra de sus tramos que
+// existen en el libro: un vencimiento deducido no es una ejecución) → true si su viaje es pérdida (pnl < 0). Una compra o una
+// venta es de un solo viaje (empieza y acaba con la cola vacía); si alguna vez saliera en dos, manda la pérdida.
+function mapaEjecucionesPerdida(viajes, fills) {
+  const reales = new Set((fills || []).filter(Boolean).map(f => String(f.broker) + '|' + String(f.clave_ext)));
   const m = new Map();
   for (const v of viajes || []) {
     if (!v) continue;
     const perd = Number(v.pnl) < 0;
     for (const t of v.tramos || []) {
       const ids = (t && t.ids) || {};
-      if (ids.abre != null && ids.abre !== '' && ids.cierra != null && ids.cierra !== '') m.set(String(t.broker) + '|' + String(ids.abre) + '>' + String(ids.cierra), perd);
+      for (const id of [ids.abre, ids.cierra]) {
+        if (id == null || id === '') continue;
+        const k = String(t.broker) + '|' + String(id);
+        if (reales.has(k)) m.set(k, perd || m.get(k) === true);
+      }
     }
   }
   return m;
@@ -2463,7 +2474,7 @@ function cuentasSinPerdidas(ops, mapa, fundidasAntes) {
   return (ops || []).filter(op => {
     if (!op) return false;
     if (fundidasAntes && op._fuente === 'manual' && op.id != null && fundidasAntes.has(String(op.id)) && !ahora.has(String(op.id))) return false;
-    const casada = !!mapa && (op._partes_filas || []).some(t => { const k = claveTramoCuentas(t); return k != null && mapa.has(k); });
+    const casada = !!mapa && (op._partes_filas || []).some(t => idsTramoCuentas(t).some(k => mapa.has(k)));
     return casada || !esPerdidaCuentas(op);
   });
 }
@@ -6946,6 +6957,9 @@ async function leerSenalesCuentas(posic, trades) {
 // v52: la pestaña Cuentas tiene dos vistas (Diario · Cuentas); esta es la de siempre (saldos, utilidad, historial),
 // v62: con todo el detalle y, en la computadora, a lo ancho.
 async function vistaCuentasSaldos() {
+  // v73 rev (juez de pantalla): número de este pintado; uno más viejo que llegue tarde (p. ej. esperando el saldo de E*TRADE
+  // por el proxy) no pisa al de después de un toque (como _diario.gen en el Diario)
+  const genCta = _cta.gen = (_cta.gen || 0) + 1;
   // UNA vez cada consulta (el builder de supabase-js la lanza en cada then): posiciones y broker_trades las usa también
   // la lectura de señales (A2) para saber desde qué día y de qué símbolos pedir.
   const posP = Promise.resolve(sb.from('posiciones').select('*'));
@@ -6974,12 +6988,11 @@ async function vistaCuentasSaldos() {
   if (ocOn && !fillsR.error) {
     try {
       const FV = emparejarFillsFIFO(fillsR.filas || [], hoyNY());
-      ocMapa = mapaTramosPerdida(FV.viajes);
-      ocInfo = diarioSinPerdidas(FV, []).ocultos;   // las mismas cifras que el Diario
+      ocMapa = mapaEjecucionesPerdida(FV.viajes, fillsR.filas || []);
       ocFundidas = new Set(unidas.filter(g => g && g._manual_id != null).map(g => String(g._manual_id)));
-      const mapa = ocMapa, ocultarFila = (t) => { const k = claveTramoCuentas(t); return k != null && mapa.get(k) === true; };
+      const mapa = ocMapa, ocultarFila = (t) => idsTramoCuentas(t).some(k => mapa.get(k) === true);   // su compra o su venta es de un viaje con pérdida
       base = unirOperaciones(posR.data || [], btR.data || [], fillsR.filas, ocultarFila).ops;
-    } catch (_) { ocMapa = null; ocInfo = null; ocFundidas = null; base = unidas; }
+    } catch (_) { ocMapa = null; ocFundidas = null; base = unidas; }
   }
   // v67 rev69: un grupo del bróker con un lote aún ABIERTO en el libro (vendido en parte) no cuenta como operación plana
   // (marcarLotesAbiertosCuentas, con los abiertos del Diario). Sin libro, como siempre.
@@ -6988,7 +7001,17 @@ async function vistaCuentasSaldos() {
   // v71 rev: el estado de la comisión de cada ida y vuelta de moomoo (pendiente / sin dato / $0 real) con el MISMO libro;
   // sin libro ninguna se marca y la vista no promete nada (comMoomooFila: 'desconocido')
   try { todas = marcarComisionMoomooCuentas(todas, fillsR.error ? null : fillsR.filas, Date.now()); } catch (_) {}
-  if (ocOn) { try { todas = cuentasSinPerdidas(todas, ocMapa, ocFundidas); } catch (_) {} }   // v73: después de las marcas (un lote abierto no es plano)
+  // v73: después de las marcas (un lote abierto no es plano). v73 rev (jueces): la tarjeta dice lo que oculta ESTA vista, en
+  // SUS operaciones (grupos del día) y con la misma cuenta que los tiles: todo lo plano antes menos lo plano después.
+  if (ocOn) {
+    try {
+      let previas = unidas;
+      if (!fillsR.error) { try { previas = marcarLotesAbiertosCuentas(unidas, emparejarFillsFIFO(fillsR.filas || [], hoyNY()).abiertos); } catch (_) { previas = unidas; } }
+      todas = cuentasSinPerdidas(todas, ocMapa, ocFundidas);
+      const R0 = resumenPeriodo(previas, '0000-00-00'), R1 = resumenPeriodo(todas, '0000-00-00');
+      ocInfo = { n: (R0.n || 0) - (R1.n || 0), pnl: Math.round(((R0.util || 0) - (R1.util || 0)) * 100) / 100 };
+    } catch (_) {}
+  }
   // El historial enseña las operaciones cerradas Y el tramo ya cobrado de una que sigue
   // abierta (una GTC llenada a medias): ese dinero existe, tiene su fecha y antes no
   // aparecía en ninguna parte de esta pantalla.
@@ -7015,6 +7038,7 @@ async function vistaCuentasSaldos() {
     const i = saldos.findIndex(x => x.broker === 'schwab');
     if (i >= 0) saldos[i] = swSnap; else saldos.push(swSnap);
   }
+  if (genCta !== _cta.gen) return;   // v73 rev: ya va en camino un pintado más nuevo
   // v62: con las lecturas nuevas la carga tarda más; si en el camino se cambió de pestaña o al Diario, no se pinta
   // encima de lo que hay ahora.
   if ((location.hash.replace('#/', '') || 'informe') !== 'cuentas' || _cuentasVista !== 'cuentas') return;
@@ -7101,6 +7125,7 @@ async function vistaCuentasSaldos() {
   // operaciones (metricasCuentas cuadra con resumenPeriodo: utilidad, n, aciertos, mejor y peor), y debajo «por
   // activo» y «por bróker».
   const M = metricasCuentas(R.ops, desde);
+  if (ocOn) h += `<div class="fresco" style="padding:0 4px">Sin las pérdidas ocultas · <a href="#" class="lnk" onclick="MZ.ocultarPerdidas(false, this);return false">Mostrar todo</a></div>`;   // v73 rev: junto a los tiles (en el teléfono la tarjeta de arriba queda lejos)
   h += tilesCuentasHtml(M, _periodoSel);
   h += tablasDesgloseCuentasHtml(M);
 
