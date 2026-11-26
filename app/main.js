@@ -2347,10 +2347,125 @@ async function guardarPlanUsuario(cambios) {
   const { data, error } = await sb.from('plan_usuario').upsert(fila, { onConflict: 'user_id' }).select('*').single();
   if (error) {
     const m = String(error.message || error);
-    throw new Error(/plan_usuario/.test(m) && /not find|does not exist|schema cache/i.test(m) ? 'la tabla plan_usuario aún no existe (falta aplicar la migración 0012)' : m);
+    // v73: sin la columna nueva PostgREST dice «Could not find the 'ocultar_perdidas' column of 'plan_usuario' in the schema
+    // cache», que también casaba con la regla de la 0012 y culpaba a una migración que sí está
+    throw new Error(/ocultar_perdidas/.test(m) && /not find|does not exist|schema cache/i.test(m) ? 'falta aplicar la migración 0026 (ocultar pérdidas) en la base'
+      : /plan_usuario/.test(m) && /not find|does not exist|schema cache/i.test(m) ? 'la tabla plan_usuario aún no existe (falta aplicar la migración 0012)' : m);
   }
   planGuardarCache(data || fila);
   return data || fila;
+}
+// ---- v73 · «Ocultar pérdidas» ----
+// Andrés 2026-11-26: «saca de la mesa todas las operaciones con perdida» → eligió «ocultar perdidas», y «todo» (todos los
+// períodos). SOLO PANTALLA: el Diario y la vista Cuentas dejan de mostrar las operaciones cerradas con pérdida y sus totales,
+// aciertos y resúmenes salen de las que quedan. NO borra nada: fills, broker_trades y fills_excluidos no se tocan, y con un
+// toque vuelve todo. NO llega a lo que DECIDE o AVISA (cupos de las órdenes, Disciplina con su «excedente a retirar» y sus
+// reglas rotas, Copiloto, Informe): esos siguen con el resultado real, o dirían que va ganando cuando perdió.
+// PERSONAL y en todos sus equipos: plan_usuario.ocultar_perdidas (sql 0026), con la caché de siempre (PLAN_K, offline).
+// `pend`: el valor recién tocado manda mientras su escritura va en camino (las escrituras van en cola, una a una).
+const _ocPerd = { pend: null, n: 0, cola: Promise.resolve() };
+function ocultarPerdidasActivo() {
+  if (_ocPerd.pend != null) return _ocPerd.pend;
+  const f = planFilaCache();
+  return !!(f && f.ocultar_perdidas === true);
+}
+// El toque: cambia al instante, escribe detrás (en cola) y, si la escritura falla, vuelve a lo que diga la base y lo avisa.
+function ocultarPerdidasCambiar(v, el) {
+  v = !!v;
+  marcarToque(el);
+  const n = ++_ocPerd.n;
+  _ocPerd.pend = v;
+  const repintar = () => { if ((location.hash.replace('#/', '') || 'informe') !== 'cuentas') return; if (_cuentasVista === 'diario') vistaDiario(true); else vistaCuentas(); };
+  repintar();
+  _ocPerd.cola = _ocPerd.cola.then(() => guardarPlanUsuario({ ocultar_perdidas: v })).then(() => {
+    if (n === _ocPerd.n) _ocPerd.pend = null;
+  }, (e) => {
+    if (n === _ocPerd.n) { _ocPerd.pend = null; repintar(); }
+    toast('No se pudo guardar «Ocultar pérdidas»: ' + String((e && e.message) || e));
+  });
+  return _ocPerd.cola;
+}
+// La línea de debajo del selector Diario · Cuentas. Apagado: el enlace para ocultar. Encendido: una tarjeta que lo dice
+// SIEMPRE (los totales de abajo no son el resultado real) con cuántas y cuánto, y «Mostrar todo». `info` = {n, pnl} de los
+// viajes con pérdida del libro (null si no se pudo leer: entonces sin cifras). `vista`: 'diario' | 'cuentas'.
+function lineaOcultarPerdidas(on, info, vista) {
+  if (!on) return `<div class="fresco" style="text-align:right;padding:2px 4px 0"><a href="#" class="lnk" onclick="MZ.ocultarPerdidas(true, this);return false">Ocultar pérdidas</a></div>`;
+  const cifras = info && Number.isFinite(Number(info.n)) ? `: ${nOps(info.n)} con pérdida (${dineroD(info.pnl)}), en todos los períodos` : '';
+  const extra = vista === 'cuentas' ? ' Los saldos son los del bróker, con todo.' : '';
+  return `<div class="card" id="ocPerd" style="border-color:var(--oro);padding:9px 12px;margin:6px 0">
+    <div style="font-size:12.5px"><b style="color:var(--oro)">Pérdidas ocultas</b>${esc(cifras)}. Los totales, aciertos y resúmenes de abajo son solo de las operaciones que quedan; no se borró nada.${esc(extra)}
+    <a href="#" class="lnk" onclick="MZ.ocultarPerdidas(false, this);return false">Mostrar todo</a></div></div>`;
+}
+// PURA (v73): el Diario sin las operaciones con pérdida. Una operación es un VIAJE (de plano a plano) y es pérdida si su pnl
+// NETO es < 0 (uno en $0 se queda). Se van el viaje, sus tramos (los MISMOS objetos que F.cerradas: van por referencia) y sus
+// ejecuciones (broker|clave_ext de los ids abre/cierra de sus tramos; un fill de compra o de venta es de un solo viaje), en
+// TODOS los períodos. Los abiertos, las huérfanas y los tramos de un viaje aún abierto no son una operación cerrada: se quedan.
+function diarioSinPerdidas(F, fills) {
+  F = F || {};
+  const r2 = (n) => Math.round(n * 100) / 100;
+  const perd = (F.viajes || []).filter(v => v && Number(v.pnl) < 0);
+  const tramos = new Set(), claves = new Set();
+  for (const v of perd) for (const t of (v.tramos || [])) {
+    tramos.add(t);
+    const ids = (t && t.ids) || {};
+    for (const id of [ids.abre, ids.cierra]) if (id != null && id !== '') claves.add(String(t.broker) + '|' + String(id));
+  }
+  return {
+    cerradas: (F.cerradas || []).filter(c => !tramos.has(c)),
+    viajes: (F.viajes || []).filter(v => !(v && Number(v.pnl) < 0)),
+    fills: (fills || []).filter(f => !(f && claves.has(String(f.broker) + '|' + String(f.clave_ext)))),
+    ocultos: { n: perd.length, pnl: r2(perd.reduce((s, v) => s + (Number(v.pnl) || 0), 0)) },
+  };
+}
+// PURA (v73): la clave de ida y vuelta de una fila de broker_trades para casarla con un tramo del Diario ('broker|abre>cierra').
+// moomoo: los deals de su clave_ext 'osi|ts_lote|ts_venta|n|dealCompra>dealVenta' (cada deal es la clave_ext de su fill);
+// E*TRADE: raw {abre, cierra} = transactionId (= clave_ext de sus fills). Schwab, tasty y las fichas a mano no tienen: null.
+function claveTramoCuentas(t) {
+  if (!t) return null;
+  if (t.broker === 'moomoo') {
+    const p = String(t.clave_ext || '').split('|')[4] || '';
+    const [a, c] = p.split('>');
+    return a && c ? 'moomoo|' + a + '>' + c : null;
+  }
+  if (t.broker === 'etrade') {
+    const r = (t.raw && typeof t.raw === 'object') ? t.raw : {};
+    return (r.abre != null && r.abre !== '' && r.cierra != null && r.cierra !== '') ? 'etrade|' + String(r.abre) + '>' + String(r.cierra) : null;
+  }
+  return null;
+}
+// PURA (v73): de los viajes del Diario, cada tramo 'broker|abre>cierra' → true si su viaje es pérdida (pnl < 0), false si no.
+function mapaTramosPerdida(viajes) {
+  const m = new Map();
+  for (const v of viajes || []) {
+    if (!v) continue;
+    const perd = Number(v.pnl) < 0;
+    for (const t of v.tramos || []) {
+      const ids = (t && t.ids) || {};
+      if (ids.abre != null && ids.abre !== '' && ids.cierra != null && ids.cierra !== '') m.set(String(t.broker) + '|' + String(ids.abre) + '>' + String(ids.cierra), perd);
+    }
+  }
+  return m;
+}
+// PURA (v73): ¿una operación de Cuentas (grupo de unirOperaciones o ficha a mano) es una pérdida? La MISMA regla que el tile
+// «en rojo»: plana y con su resultado entero < 0 (aportePeriodoCuentas desde siempre). Abierta, a medias, en $0 o sin dato: no.
+function esPerdidaCuentas(op) {
+  try { const a = aportePeriodoCuentas(op, '0000-00-00'); return !!(a && a.plana && a.res != null && a.res < 0); } catch (_) { return false; }
+}
+// PURA (v73): las operaciones de Cuentas sin las de pérdida. `ops` sale de unirOperaciones CON el filtro de idas y vueltas
+// (ocultarFila: fuera las de viajes del Diario con pérdida) cuando hay `mapa` (libro leído); si no, de la de siempre.
+//  · Una operación con alguna ida y vuelta CASADA con el Diario ya quedó solo con las de viajes que no son pérdida: se queda.
+//  · La que no tiene ninguna casada (Schwab, tasty, fichas a mano, o una de moomoo/E*TRADE que el libro no empareja igual)
+//    se juzga ENTERA con esPerdidaCuentas.
+//  · `fundidasAntes`: ids de las fichas a mano que en la unión SIN filtro iban fundidas con un grupo del bróker; si su grupo
+//    se fue entero, la ficha quedaría sola como «operación nueva»: se va con él.
+function cuentasSinPerdidas(ops, mapa, fundidasAntes) {
+  const ahora = new Set((ops || []).filter(g => g && g._manual_id != null).map(g => String(g._manual_id)));
+  return (ops || []).filter(op => {
+    if (!op) return false;
+    if (fundidasAntes && op._fuente === 'manual' && op.id != null && fundidasAntes.has(String(op.id)) && !ahora.has(String(op.id))) return false;
+    const casada = !!mapa && (op._partes_filas || []).some(t => { const k = claveTramoCuentas(t); return k != null && mapa.has(k); });
+    return casada || !esPerdidaCuentas(op);
+  });
 }
 function lunesNY() {
   // fecha (YYYY-MM-DD en NY) del lunes de esta semana
@@ -6840,7 +6955,8 @@ async function vistaCuentasSaldos() {
   const fallo = (e) => ({ filas: [], error: String((e && e.message) || e || 'error') });
   const fillsP = Promise.resolve().then(() => leerFillsTodos()).catch(fallo);
   const senP = Promise.all([posP, btP]).then(([p, b]) => leerSenalesCuentas((p && p.data) || [], (b && b.data) || [])).catch(fallo);
-  const [posR, btR, csR, fillsR, senR] = await Promise.all([posP, btP, sb.from('cuenta_snapshots').select('*'), fillsP, senP]);
+  const [posR, btR, csR, fillsR, senR] = await Promise.all([posP, btP, sb.from('cuenta_snapshots').select('*'), fillsP, senP,
+    typeof cargarPlanUsuario === 'function' ? cargarPlanUsuario().catch(() => null) : null]);   // v73: «Ocultar pérdidas» vive en plan_usuario
   if (typeof avisoAnotarTrades === 'function') avisoAnotarTrades(btR);   // v68 A
   // A1 (v50): el mismo conjunto DEDUPLICADO que Disciplina. Antes se concatenaba
   // manual + bróker a pelo y una operación registrada a mano Y traída del bróker
@@ -6849,13 +6965,30 @@ async function vistaCuentasSaldos() {
   // unirOperaciones. Un cierre PARCIAL también se agrupa: es UNA operación.
   // v62 rev3: con el libro de fills (leído entero, sin error) las filas de E*TRADE sustituidas no se suman dos veces
   const { ops: unidas } = unirOperaciones(posR.data || [], btR.data || [], fillsR.error ? null : fillsR.filas);
+  // v73 «Ocultar pérdidas»: con el libro, las idas y vueltas de los viajes del Diario con pérdida se quitan ANTES de agrupar
+  // (unirOperaciones con el 4º argumento: el grupo del día se rehace solo con lo que queda, como el Diario) y lo que no se
+  // casa con el Diario se juzga por operación entera (cuentasSinPerdidas, al final, ya con las marcas de abajo). Sin el
+  // interruptor no se hace nada de esto: la vista es la de siempre.
+  const ocOn = ocultarPerdidasActivo();
+  let ocInfo = null, ocMapa = null, ocFundidas = null, base = unidas;
+  if (ocOn && !fillsR.error) {
+    try {
+      const FV = emparejarFillsFIFO(fillsR.filas || [], hoyNY());
+      ocMapa = mapaTramosPerdida(FV.viajes);
+      ocInfo = diarioSinPerdidas(FV, []).ocultos;   // las mismas cifras que el Diario
+      ocFundidas = new Set(unidas.filter(g => g && g._manual_id != null).map(g => String(g._manual_id)));
+      const mapa = ocMapa, ocultarFila = (t) => { const k = claveTramoCuentas(t); return k != null && mapa.get(k) === true; };
+      base = unirOperaciones(posR.data || [], btR.data || [], fillsR.filas, ocultarFila).ops;
+    } catch (_) { ocMapa = null; ocInfo = null; ocFundidas = null; base = unidas; }
+  }
   // v67 rev69: un grupo del bróker con un lote aún ABIERTO en el libro (vendido en parte) no cuenta como operación plana
   // (marcarLotesAbiertosCuentas, con los abiertos del Diario). Sin libro, como siempre.
-  let todas = unidas;
-  if (!fillsR.error) { try { todas = marcarLotesAbiertosCuentas(unidas, emparejarFillsFIFO(fillsR.filas || [], hoyNY()).abiertos); } catch (_) { todas = unidas; } }
+  let todas = base;
+  if (!fillsR.error) { try { todas = marcarLotesAbiertosCuentas(base, emparejarFillsFIFO(fillsR.filas || [], hoyNY()).abiertos); } catch (_) { todas = base; } }
   // v71 rev: el estado de la comisión de cada ida y vuelta de moomoo (pendiente / sin dato / $0 real) con el MISMO libro;
   // sin libro ninguna se marca y la vista no promete nada (comMoomooFila: 'desconocido')
   try { todas = marcarComisionMoomooCuentas(todas, fillsR.error ? null : fillsR.filas, Date.now()); } catch (_) {}
+  if (ocOn) { try { todas = cuentasSinPerdidas(todas, ocMapa, ocFundidas); } catch (_) {} }   // v73: después de las marcas (un lote abierto no es plano)
   // El historial enseña las operaciones cerradas Y el tramo ya cobrado de una que sigue
   // abierta (una GTC llenada a medias): ese dinero existe, tiene su fecha y antes no
   // aparecía en ninguna parte de esta pantalla.
@@ -6908,7 +7041,7 @@ async function vistaCuentasSaldos() {
     const enCuentasSw = () => (location.hash.replace('#/', '') || 'informe') === 'cuentas';
     schwabSincronizar().then(s => { if (s && (s.cambio || enCursoSw) && enCuentasSw()) vistaCuentas(); });
   }
-  let h = selectorCuentas('cuentas');
+  let h = selectorCuentas('cuentas') + lineaOcultarPerdidas(ocOn, ocInfo, 'cuentas');   // v73
 
   // ---- saldos de brókeres (v62: en rejilla en la computadora, .ctabrk) ----
   const total = saldos.reduce((s, c) => s + (Number(c.saldo_neto) || 0), 0);
@@ -11554,8 +11687,12 @@ function filasMoomooNetas(trades) {
 //    las 16:30 ET del día de la expiración, como el «Option Expired» de E*TRADE y el vencimiento deducido del Diario.
 //  · v71 rev: y por filasMoomooNetas (tampoco depende del libro): la fila de moomoo con su comisión (fees > 0) y el
 //    resultado aún en BRUTO se lee NETA, como las de E*TRADE y tasty (Cuentas, Disciplina y el Informe cuadran con el Diario).
-function unirOperaciones(posic, trades, fills) {
+function unirOperaciones(posic, trades, fills, ocultarFila) {
   trades = filasMoomooNetas(filasSchwabVencimiento(filasMoomooVencimiento(filasEtradeVigentes(trades, fills || null))));   // v66 A3: y la «>venc» de Schwab a su instante; v71 rev: moomoo neta
+  // v73 «Ocultar pérdidas»: SOLO la vista Cuentas pasa el 4º argumento (fuera las idas y vueltas de los viajes del Diario con
+  // pérdida), y DESPUÉS de lo de arriba: filasEtradeVigentes tiene que ver todas para descartar las sustituidas. Disciplina, los
+  // cupos de las órdenes, el Copiloto y el Informe la llaman con tres: como siempre.
+  if (typeof ocultarFila === 'function') trades = (trades || []).filter(t => !ocultarFila(t));
   const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : null; };
   const r2 = (n) => Math.round(n * 100) / 100;
   const tramos = {}, manualesAgrupadas = [];
@@ -13533,7 +13670,8 @@ async function vistaDiario(forzar) {
   carteraDesdeCache();
   // v69: + la liquidez de moomoo (la misma caché del Copiloto) para la insignia de good faith de los abiertos
   const [fillsR, posR, btR] = await Promise.all([leerFillsTodos(), sb.from('posiciones').select('*'), sb.from('broker_trades').select('*'), notasCargar(),
-    typeof cargarLiquidez === 'function' ? cargarLiquidez() : null]);
+    typeof cargarLiquidez === 'function' ? cargarLiquidez() : null,
+    typeof cargarPlanUsuario === 'function' ? cargarPlanUsuario().catch(() => null) : null]);   // v73: «Ocultar pérdidas» vive en plan_usuario
   if (typeof avisoAnotarTrades === 'function') avisoAnotarTrades(btR);                                                 // v68 A: la franja, con lo ya leído
   if (gen !== _diario.gen) return;                                       // llegó otra pasada mientras cargaba
   if ((location.hash.replace('#/', '') || 'informe') !== 'cuentas' || _cuentasVista !== 'diario') return;
@@ -13550,13 +13688,17 @@ async function vistaDiario(forzar) {
   const sel = periodoDiarioSel();
   const F = emparejarFillsFIFO(fills, hoy);
   _diario.abiertos = F.abiertos;                                          // v65: «Calcular limit» de un abierto lee de aquí sus compras vivas
-  const cerradasSel = F.cerradas.filter(c => enPeriodoDiario(sel, c.fecha_ny));
-  const viajesSel = F.viajes.filter(v => enPeriodoDiario(sel, v.fecha_ny));
+  // v73 «Ocultar pérdidas»: solo lo que se PINTA de operaciones cerradas (V). Los abiertos, las huérfanas, el cuadre con el
+  // bróker, «Calcular limit», la cobertura y las cuentas de moomoo siguen con el libro entero (F y fills).
+  const ocOn = ocultarPerdidasActivo();
+  const V = ocOn ? diarioSinPerdidas(F, fills) : { cerradas: F.cerradas, viajes: F.viajes, fills, ocultos: null };
+  const cerradasSel = V.cerradas.filter(c => enPeriodoDiario(sel, c.fecha_ny));
+  const viajesSel = V.viajes.filter(v => enPeriodoDiario(sel, v.fecha_ny));
   const dias = diaADia(cerradasSel, null, null, viajesSel);
-  const fillsSelDias = fills.filter(f => enPeriodoDiario(sel, f.fecha_ny));   // días operados = días con cualquier ejecución
+  const fillsSelDias = V.fills.filter(f => enPeriodoDiario(sel, f.fecha_ny));   // días operados = días con cualquier ejecución
   const M = metricasDiario(cerradasSel, dias, viajesSel, fillsSelDias);
   M.com = comisionesDiario(cerradasSel, fillsSelDias, Date.now(), fills);   // v71: de qué brókeres son y las de moomoo que aún no se saben (v71 rev: también las de los tramos del período)
-  const meses = resumenPorPeriodo(F.cerradas, 'mes', null, null, F.viajes, fills), semanas = resumenPorPeriodo(F.cerradas, 'semana', null, null, F.viajes, fills);
+  const meses = resumenPorPeriodo(V.cerradas, 'mes', null, null, V.viajes, V.fills), semanas = resumenPorPeriodo(V.cerradas, 'semana', null, null, V.viajes, V.fills);
   const sesiones = {
     etrade: etCreds() ? (etDiaVencido() ? 'caducada' : 'ok') : 'sin',
     schwab: swCreds() ? (swVencido() ? 'caducada' : 'ok') : 'sin',
@@ -13566,7 +13708,7 @@ async function vistaDiario(forzar) {
   const cob = coberturaFills(fills, sesiones).map(c => ({ ...c, pnl_periodo: Math.round(cerradasSel.filter(x => x.broker === c.broker).reduce((s, x) => s + x.pnl, 0) * 100) / 100 }));
   const brokersDias = ['etrade', 'schwab', 'tasty', 'moomoo'].filter(b => cerradasSel.some(c => c.broker === b));   // solo columnas con $ en el período
   const partirDias = partirMoomooDiaADia(cerradasSel, cuentasMoomooLibro(fills).length > 1);   // v72: «ef» / «mg» bajo moomoo
-  const fillsSel = fills.filter(f => enPeriodoDiario(sel, f.fecha_ny));
+  const fillsSel = V.fills.filter(f => enPeriodoDiario(sel, f.fecha_ny));   // v73: sin las ejecuciones de las operaciones ocultas
   const leidos = brokersLeidos(_cart);
   // v72: compararAbiertos va por bróker + contrato: los lotes de las dos cuentas de moomoo se SUMAN, como las líneas de la
   // cartera del bróker (una por cuenta) y las fichas del libro de la Mesa: el cuadre es del bróker entero
@@ -13574,8 +13716,10 @@ async function vistaDiario(forzar) {
   const multiCta = cuentasMoomooLibro(fills).length > 1;   // v72: con más de una cuenta de moomoo, la pantalla dice de cuál es cada cosa
   // ¿Coincide con Cuentas (broker_trades/unirOperaciones) en lo que va del mes? Fuentes distintas:
   // se dice con una línea, sin alarma.
+  // v73: con las pérdidas ocultas no se compara (cada vista oculta con su unidad: viaje aquí, grupo del día en Cuentas;
+  // saldría un «descuadre» que no es tal). Apagado, como siempre.
   let notaCuentas = '';
-  try {
+  if (!ocOn) try {
     const inicioMes = hoy.slice(0, 8) + '01';
     const R = resumenPeriodo(unirOperaciones(posic, btR.data || [], fillsR.error ? null : fills).ops, inicioMes);
     const dMes = Math.round(F.cerradas.filter(c => c.fecha_ny >= inicioMes).reduce((s, c) => s + c.pnl, 0) * 100) / 100;
@@ -13583,7 +13727,7 @@ async function vistaDiario(forzar) {
   } catch (_) {}
   // v55: el orden de la mesa vieja — período, historial de cada cuenta, la fila de tarjetas, resumen
   // mensual, resumen semanal, y debajo lo demás (día a día, operaciones, abiertos, ejecuciones, notas).
-  let h = selectorCuentas('diario');
+  let h = selectorCuentas('diario') + lineaOcultarPerdidas(ocOn, V.ocultos, 'diario');   // v73
   h += seccionPeriodoDiario(sel, meses, semanas, hoy, _diario.rangoTmp);
   h += seccionCoberturaDiario(cob, fillsR.error);
   h += tarjetasResumenDiario(M, sel, cob, hoy);
@@ -14006,6 +14150,7 @@ window.MZ = Object.assign(window.MZ || {}, {
   },
   diarioRangoTmp: (campo, v) => { _diario.rangoTmp = { ...(_diario.rangoTmp || {}), [campo === 'hasta' ? 'hasta' : 'desde']: String(v || '') }; },
   diarioBroker: (b) => { _diario.brokerFiltro = b || 'todos'; _diario.masEjec = false; vistaDiario(true); },
+  ocultarPerdidas: (v, el) => { ocultarPerdidasCambiar(v, el); },   // v73: el Diario y Cuentas (la línea de debajo del selector)
   diarioMasEjec: () => { _diario.masEjec = true; vistaDiario(true); },
   diarioSincronizar: async () => {
     const tiene = [etCreds() ? 'E*TRADE' : '', swCreds() ? 'Schwab' : ''].filter(Boolean);

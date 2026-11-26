@@ -569,7 +569,7 @@ const TSLA = { id: 9, estado: 'abierta', broker: 'etrade', symbol: 'TSLA', direc
     igual(D.resumenPorPeriodo(R.cerradas, 'mes', null, null, R.viajes, fills)[0].dias, 4, 'y el mensual igual');
     igual(D.metricasDiario([], [], [], fills).dias_operados, 4, 'un período con solo compras cuenta sus días (antes 0: sin promedio)');
     const vd = extraer('vistaDiario');
-    assert(/metricasDiario\(cerradasSel, dias, viajesSel, fillsSelDias\)/.test(vd) && /resumenPorPeriodo\(F\.cerradas, 'mes', null, null, F\.viajes, fills\)/.test(vd), 'vistaDiario pasa los fills del período a las métricas y a los resúmenes');
+    assert(/metricasDiario\(cerradasSel, dias, viajesSel, fillsSelDias\)/.test(vd) && /resumenPorPeriodo\(V\.cerradas, 'mes', null, null, V\.viajes, V\.fills\)/.test(vd), 'vistaDiario pasa los fills del período a las métricas y a los resúmenes');
     const T = construir(['tarjetasResumenDiario'], { esc, dineroD, dineroS: dineroD, pctD2: (x) => (x == null ? '—' : x + '%'), colD: () => 'var(--tx)', BROKER_NOMBRE, hoyNY, subtituloPeriodoDiario: () => 'Todo el historial · 2026-09-21 → 2026-09-25' }, { consts: ['nOps'] });
     const hT = T.tarjetasResumenDiario({ total: -163.25, ops: 2, aciertos: 1, pct: -20.15, mejor: 1, peor: -2, dias_operados: 4, prom_dia: -40.81, proy_mes: -857.01, proy_anio: -10284.12, vencidas: 0, comisiones: 3.25, costo: 810 }, { modo: 'todo' }, []);
     assert(/TOTAL DEL PERÍODO<\/div><div class="vl"[^>]*>-\$163\.25<\/div><div class="sb">[^<]*neto de comisiones<\/div>/.test(hT), 'la tarjeta TOTAL dice «neto de comisiones» (la vieja decía «sin comisiones»: aquí van descontadas y se dice)', hT.slice(0, 300));

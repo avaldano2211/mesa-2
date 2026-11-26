@@ -621,7 +621,7 @@ function armarCarga(rutas, op) {
     const vc = extraer('vistaCopiloto');
     assert(/cargarLiquidez\(\),/.test(vc) && vc.indexOf('cargarLiquidez()') < vc.indexOf('libroParaUnir()'), 'vistaCopiloto lee la liquidez en el mismo Promise.all que lo demás');
     assert(/if \(copilotoEnUso\(\)\) pintarLiquidezEnSitio\(\);/.test(vc), 'con un parámetro del gestor enfocado, la liquidez va en sitio (no se repinta #vista)');
-    assert(/cargarLiquidez\(\) : null\]\)/.test(extraer('vistaDiario')) && /typeof cargarLiquidez === 'function'/.test(extraer('vistaDiario')), 'el Diario usa la misma caché (con su guarda typeof)');
+    assert(/cargarLiquidez\(\) : null[,\]]/.test(extraer('vistaDiario')) && /typeof cargarLiquidez === 'function'/.test(extraer('vistaDiario')), 'el Diario usa la misma caché (con su guarda typeof)');
     const INDEX = fs.readFileSync(path.join(path.dirname(process.argv[2]), '..', 'index.html'), 'utf8');
     assert(/#liq_moomoo:empty\{display:none\}/.test(INDEX) && /\.gfvw:empty\{display:none\}/.test(INDEX), 'CSS: contenedores vacíos ocultos (el amigo no ve ni un hueco)');
     assert(/\.gfv\{display:inline-block;max-width:100%;[^}]*white-space:normal/.test(INDEX) && /\.liqal,\.liqam,\.gfv\{overflow-wrap:anywhere/.test(INDEX), 'CSS: la insignia y las líneas se parten a 375 px (sin desborde lateral)');

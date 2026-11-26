@@ -779,6 +779,7 @@ function sbGrabador(respuestas) {
       diaADia: () => [], metricasDiario: () => ({ total: 0, ops: 0, aciertos: 0, comisiones: 0, vencidas: 0, dias_operados: 0 }), resumenPorPeriodo: () => [],
       comisionesDiario: () => ({ por_broker: {}, pendientes: 0, sin_dato: 0 }),   // v71
       coberturaFills: () => [], cuentasMoomooLibro: () => [], partirMoomooDiaADia: () => false, brokersLeidos: () => [], itemsCartera: () => [], compararAbiertos: () => [], _cart: {}, resumenPeriodo: () => ({ util: 0 }), unirOperaciones: () => ({ ops: [] }), dineroD: () => '$0',
+      ocultarPerdidasActivo: () => false, lineaOcultarPerdidas: () => '', diarioSinPerdidas: (F, f) => ({ cerradas: F.cerradas, viajes: F.viajes, fills: f, ocultos: null }),   // v73
       selectorCuentas: () => '', seccionPeriodoDiario: () => '', tarjetasResumenDiario: () => '', seccionCoberturaDiario: () => '', seccionDiaADia: () => '', seccionResumenesDiario: () => '',
       seccionOperacionesDiario: () => '', seccionAbiertosDiario: () => '', seccionEjecucionesDiario: () => '', seccionNotasDiario: () => '<textarea id="nTexto"></textarea>', esc, _notas: { lista: [], editando: null, err: null },
       localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
@@ -1042,8 +1043,8 @@ function sbGrabador(respuestas) {
 
   // ════════════════ 9. LA VERSIÓN y el módulo ENTERO ════════════════
   // v54: 31184c9 (v53) ya está publicado; sin subir el número la Mesa instalada no se actualiza sola
-  assert(/config\.js\?v=72/.test(INDEX) && /app\/main\.js\?v=72/.test(INDEX), 'index.html carga config.js?v=72 y app/main.js?v=72 (v66: la Mesa se actualiza sola también en la computadora)');
-  assert(/const VER = 'mesa2-v61';/.test(SW), 'sw.js VER mesa2-v61');
+  assert(/config\.js\?v=73/.test(INDEX) && /app\/main\.js\?v=73/.test(INDEX), 'index.html carga config.js?v=73 y app/main.js?v=73 (v66: la Mesa se actualiza sola también en la computadora)');
+  assert(/const VER = 'mesa2-v62';/.test(SW), 'sw.js VER mesa2-v62');
   // v55: el CSS del Diario (envoltorio ancho solo con el Diario, rejilla de tarjetas, historial en línea/apilado por @container)
   assert(/@media \(min-width:900px\)\{#app\.ancho\{max-width:1180px\}/.test(INDEX) && /\.diario\{[^}]*container-type:inline-size/.test(INDEX) && /@container \(min-width:860px\)\{/.test(INDEX), 'v55 CSS: #app.ancho a 1180 px desde 900 px y .diario como contenedor de @container (min-width:860px)');
   assert(/\.dcards\{display:grid;grid-template-columns:1fr 1fr/.test(INDEX) && /\.dcards\{grid-template-columns:repeat\(auto-fill,minmax\(168px,1fr\)\)\}/.test(INDEX) && /\.dcard \.vl\{font-family:var\(--mono\)/.test(INDEX), 'v55 CSS: tarjetas a dos columnas en el iPhone, en filas en el Mac, número monoespaciado');

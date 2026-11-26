@@ -33,8 +33,8 @@ const RAIZ = path.join(path.dirname(process.argv[2]), '..');
   // ════════════════ 0. versión v71 y lo que tiene que existir ════════════════
   {
     const html = fs.readFileSync(path.join(RAIZ, 'index.html'), 'utf8'), sw = fs.readFileSync(path.join(RAIZ, 'sw.js'), 'utf8');
-    assert(/config\.js\?v=72"/.test(html) && /app\/main\.js\?v=72"/.test(html), 'index.html carga config.js?v=72 y app/main.js?v=72');
-    assert(/const VER = 'mesa2-v61';/.test(sw), 'sw.js VER mesa2-v61 (la caché vieja se borra al activarse)');
+    assert(/config\.js\?v=73"/.test(html) && /app\/main\.js\?v=73"/.test(html), 'index.html carga config.js?v=73 y app/main.js?v=73');
+    assert(/const VER = 'mesa2-v62';/.test(sw), 'sw.js VER mesa2-v62 (la caché vieja se borra al activarse)');
   }
   const NUEVAS = ['estadoComisionFill', 'detalleComisionFill', 'textoDetalleComision', 'comisionesDiario', 'textoComisionOpCuentas', 'parteComision',
     'comisionAunPendiente', 'estadoComisionCrudo', 'filasMoomooNetas', 'estadoComisionTramoMoomoo', 'comMoomooFila', 'marcarComisionMoomooCuentas', 'cortoComisionOpCuentas'];   // v71 rev

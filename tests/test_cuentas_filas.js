@@ -224,7 +224,7 @@ const FILLS_T = [
     igual([!!K.marcarLotesAbiertosCuentas(sinLibro, otro)[0]._lote_abierto, K.marcarLotesAbiertosCuentas(sinLibro, []) === sinLibro, K.resumenPeriodo(sinLibro, '2026-11-02').n], [false, true, 1],
       'un lote abierto de OTRO bróker o de otro strike no la marca; sin abiertos (o sin libro) devuelve lo mismo y cuenta como siempre');
     // y la vista lo usa: los abiertos del libro (los del Diario, emparejarFillsFIFO) marcan las operaciones de Cuentas
-    assert(/marcarLotesAbiertosCuentas\(unidas, emparejarFillsFIFO\(fillsR\.filas \|\| \[\], hoyNY\(\)\)\.abiertos\)/.test(extraer('vistaCuentasSaldos'))
+    assert(/marcarLotesAbiertosCuentas\(base, emparejarFillsFIFO\(fillsR\.filas \|\| \[\], hoyNY\(\)\)\.abiertos\)/.test(extraer('vistaCuentasSaldos'))
       && /if \(!fillsR\.error\)/.test(extraer('vistaCuentasSaldos')), 'vistaCuentasSaldos marca las operaciones con los abiertos del libro (solo si la lectura del libro no falló)');
   }
 }

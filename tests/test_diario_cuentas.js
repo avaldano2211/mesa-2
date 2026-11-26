@@ -16,7 +16,7 @@
         falso, y la calculadora y Cuentas van por `bróker|contrato`, como la v71 (nunca peor).
      6. comprasLibroHoy (good faith): sin las compras de MARGEN (la regla solo existe en la de EFECTIVO).
      7. compararAbiertos con dos lotes del mismo contrato en dos cuentas: cuadra contra el total del bróker.
-     8. Versión v72 (index.html ?v=72, sw.js mesa2-v61).
+     8. Versión v73 (index.html ?v=73, sw.js mesa2-v62).
      9. «Historial de cada cuenta»: de una cuenta SIN conexión, hasta cuándo hay datos («última ejecución el 30-oct ·
         leída por última vez el 2-nov 13:50»).
    Funciones REALES del fuente (casa_pruebas.js) y, para la no regresión, las de la v71 (git show 4053a36:app/main.js).
@@ -394,9 +394,9 @@ if (D71) {
 // ════════════════ 9. versión y módulo entero ════════════════
 {
   const html = fs.readFileSync(path.join(RAIZ, 'index.html'), 'utf8'), sw = fs.readFileSync(path.join(RAIZ, 'sw.js'), 'utf8');
-  assert(/config\.js\?v=72"/.test(html) && /app\/main\.js\?v=72"/.test(html), 'index.html carga config.js?v=72 y app/main.js?v=72');
-  assert(/const VER = 'mesa2-v61';/.test(sw), 'sw.js VER mesa2-v61 (la caché vieja se borra al activarse)');
-  const mod = C.cargarModuloEntero({ src: './app/main.js?v=72', hash: '#/cuentas' });
+  assert(/config\.js\?v=73"/.test(html) && /app\/main\.js\?v=73"/.test(html), 'index.html carga config.js?v=73 y app/main.js?v=73');
+  assert(/const VER = 'mesa2-v62';/.test(sw), 'sw.js VER mesa2-v62 (la caché vieja se borra al activarse)');
+  const mod = C.cargarModuloEntero({ src: './app/main.js?v=73', hash: '#/cuentas' });
   assert(mod.cargo, 'main.js entero carga en el DOM de juguete', mod.error);
   if (mod.cargo) {
     igual(mod.ev('[typeof cuentaFill, typeof cuentasMoomooLibro, typeof textoCuentaMoomoo, typeof claveAbiertoCalc, typeof fechaDiaMes, typeof MZ.calcDeAbierto].join()'),
