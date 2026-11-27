@@ -2397,7 +2397,9 @@ function ocultarPerdidasCambiar(v, el) {
 // viajes con pérdida del libro (null si no se pudo leer: entonces sin cifras). `vista`: 'diario' | 'cuentas'.
 function lineaOcultarPerdidas(on, info, vista) {
   if (!on) return `<div class="fresco" style="text-align:right;padding:2px 4px 0"><a href="#" class="lnk" onclick="MZ.ocultarPerdidas(true, this);return false">Ocultar pérdidas</a></div>`;
-  const cifras = info && Number.isFinite(Number(info.n)) ? `: ${nOps(info.n)} con pérdida (${dineroD(info.pnl)}), en todos los períodos` : '';
+  const cifras = !info || !Number.isFinite(Number(info.pnl)) ? ''
+    : (info.n != null && Number.isFinite(Number(info.n))) ? `: ${nOps(info.n)} con pérdida (${dineroD(info.pnl)}), en todos los períodos`
+    : `: ${dineroD(info.pnl)} en todos los períodos`;   // v73 rev2: en Cuentas solo el dinero
   const extra = vista === 'cuentas' ? ' Los saldos son los del bróker, con todo.' : '';
   return `<div class="card" id="ocPerd" style="border-color:var(--oro);padding:9px 12px;margin:6px 0">
     <div style="font-size:12.5px"><b style="color:var(--oro)">Pérdidas ocultas</b>${esc(cifras)}. Los totales, aciertos y resúmenes de abajo son solo de las operaciones que quedan; no se borró nada.${esc(extra)}
@@ -6990,7 +6992,10 @@ async function vistaCuentasSaldos() {
       const FV = emparejarFillsFIFO(fillsR.filas || [], hoyNY());
       ocMapa = mapaEjecucionesPerdida(FV.viajes, fillsR.filas || []);
       ocFundidas = new Set(unidas.filter(g => g && g._manual_id != null).map(g => String(g._manual_id)));
-      const mapa = ocMapa, ocultarFila = (t) => idsTramoCuentas(t).some(k => mapa.get(k) === true);   // su compra o su venta es de un viaje con pérdida
+      // v73 rev2 (verificador): fuera solo si TODAS sus ejecuciones conocidas son de viajes con pérdida. Una fila vieja de moomoo
+      // que mezcle las dos cuentas (emparejada junta por el worker antes de la 0.1.14) puede tener la compra en un viaje que
+      // pierde y la venta en uno que gana: se queda (mejor una pérdida a la vista que esconder una ganancia)
+      const mapa = ocMapa, ocultarFila = (t) => { const ks = idsTramoCuentas(t).filter(k => mapa.has(k)); return ks.length > 0 && ks.every(k => mapa.get(k) === true); };
       base = unirOperaciones(posR.data || [], btR.data || [], fillsR.filas, ocultarFila).ops;
     } catch (_) { ocMapa = null; ocFundidas = null; base = unidas; }
   }
@@ -7009,7 +7014,9 @@ async function vistaCuentasSaldos() {
       if (!fillsR.error) { try { previas = marcarLotesAbiertosCuentas(unidas, emparejarFillsFIFO(fillsR.filas || [], hoyNY()).abiertos); } catch (_) { previas = unidas; } }
       todas = cuentasSinPerdidas(todas, ocMapa, ocFundidas);
       const R0 = resumenPeriodo(previas, '0000-00-00'), R1 = resumenPeriodo(todas, '0000-00-00');
-      ocInfo = { n: (R0.n || 0) - (R1.n || 0), pnl: Math.round(((R0.util || 0) - (R1.util || 0)) * 100) / 100 };
+      // v73 rev2: sin número de operaciones (un grupo del día con un viaje que gana y otro que pierde no desaparece, solo baja:
+      // «0 operaciones (−$100)» no se entiende); el dinero sí cuadra con los tiles
+      ocInfo = { n: null, pnl: Math.round(((R0.util || 0) - (R1.util || 0)) * 100) / 100 };
     } catch (_) {}
   }
   // El historial enseña las operaciones cerradas Y el tramo ya cobrado de una que sigue

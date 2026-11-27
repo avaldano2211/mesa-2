@@ -203,6 +203,27 @@ const posic = [
   igual(vis.map(o => o.resultado_usd), [500], 'Cuentas casa por ejecución: el grupo queda con +500, igual que el Diario (por pareja quedaban las dos filas de Y: +400)');
 }
 
+// ════════════════ 3c. v73 rev2: una fila vieja de moomoo que mezcla las dos cuentas ════════════════
+// TSLA 400C el mismo día: EF compra (1) 10:00, MG compra (2) 10:05, MG vende (3) a 3.00 10:10 (+200), EF vende (4) a 0.20 10:20
+// (−80). El worker viejo (sin cuenta) escribió 1>3 y 2>4; el Diario (por cuenta) tiene 2>3 (+200) y 1>4 (−80).
+{
+  const MG = (f) => ({ ...f, cuenta: '283***704', cuenta_tipo: 'MARGIN' });
+  const L = [
+    FL('moomoo', 'compra', 1, 1.00, at(D3, '10:00'), { clave: '1', symbol: 'TSLA', strike: 400 }), MG(FL('moomoo', 'compra', 1, 1.00, at(D3, '10:05'), { clave: '2', symbol: 'TSLA', strike: 400 })),
+    MG(FL('moomoo', 'venta', 1, 3.00, at(D3, '10:10'), { clave: '3', symbol: 'TSLA', strike: 400 })), FL('moomoo', 'venta', 1, 0.20, at(D3, '10:20'), { clave: '4', symbol: 'TSLA', strike: 400 }),
+  ];
+  const FX = K.emparejarFillsFIFO(L, HOY);
+  igual(FX.viajes.map(v => v.pnl).sort((a, b) => a - b), [-80, 200], 'el Diario, por cuenta: EF −80 y MG +200');
+  const filas = [
+    BT('moomoo', 'TSLA', 'CALL', 400, at(D3, '10:00'), at(D3, '10:10'), 1, 1, 3, 200, { clave: 'TSLA|a|b|1|1>3' }),
+    BT('moomoo', 'TSLA', 'CALL', 400, at(D3, '10:05'), at(D3, '10:20'), 1, 1, 0.2, -80, { clave: 'TSLA|a|b|1|2>4' }),
+  ];
+  const mapa = K.mapaEjecucionesPerdida(FX.viajes, L);
+  const base = K.unirOperaciones([], copia(filas), L, (t) => { const ks = K.idsTramoCuentas(t).filter(k => mapa.has(k)); return ks.length > 0 && ks.every(k => mapa.get(k) === true); }).ops;
+  const vis = K.cuentasSinPerdidas(base, mapa, new Set());
+  igual(vis.map(o => o.resultado_usd), [120], 'las filas mezcladas se quedan (el grupo +120): no se esconde la ganancia de MG');
+}
+
 // ════════════════ 4. La preferencia (plan_usuario) ════════════════
 function armarPref(op) {
   op = op || {};
@@ -298,6 +319,8 @@ function armarPref(op) {
     assert(/Pérdidas ocultas/.test(on) && /3 operaciones con pérdida \(-\$240\.00\), en todos los períodos/.test(on) && /no se borró nada/.test(on)
       && /MZ\.ocultarPerdidas\(false, this\)/.test(on) && /Mostrar todo/.test(on), 'encendido: dice que hay pérdidas ocultas, cuántas y cuánto, que no se borró nada, y «Mostrar todo»', on);
     assert(/1 operación con pérdida/.test(K.lineaOcultarPerdidas(true, { n: 1, pnl: -5 }, 'diario')), 'en singular: «1 operación»');
+    const cta2 = K.lineaOcultarPerdidas(true, { n: null, pnl: -122.5 }, 'cuentas');
+    assert(/Pérdidas ocultas<\/b>: -\$122\.50 en todos los períodos/.test(cta2) && !/operaci/.test(cta2.split('Mostrar')[0].split('ocultas</b>')[1].split('.')[0]), 'v73 rev2: en Cuentas la tarjeta dice solo el dinero (sin número de operaciones)', cta2);
     const cta = K.lineaOcultarPerdidas(true, null, 'cuentas');
     assert(/Pérdidas ocultas/.test(cta) && !/con pérdida \(/.test(cta) && /saldos son los del bróker/.test(cta), 'en Cuentas sin libro: lo dice igual (sin cifras) y que los saldos son los del bróker');
   }
@@ -331,7 +354,8 @@ function armarPref(op) {
     assert(/marcarLotesAbiertosCuentas\(base, /.test(vc) && /let todas = base;/.test(vc) && /base = unidas/.test(vc), 'Cuentas: apagado, todo sale de `unidas` como en la v72');
     assert(/const total = saldos\.reduce/.test(vc) && /const saldos = \[\.\.\.\(csR\.data \|\| \[\]\)\];/.test(vc), 'Cuentas: los saldos siguen saliendo de cuenta_snapshots (los del bróker, con todo)');
     assert(/selectorCuentas\('cuentas'\) \+ lineaOcultarPerdidas\(ocOn, ocInfo, 'cuentas'\)/.test(vc), 'Cuentas: la línea del interruptor bajo el selector');
-    assert(/const R0 = resumenPeriodo\(previas, '0000-00-00'\), R1 = resumenPeriodo\(todas, '0000-00-00'\);\s*ocInfo = \{ n: \(R0\.n \|\| 0\) - \(R1\.n \|\| 0\)/.test(vc), 'v73 rev: la tarjeta de Cuentas cuenta lo que oculta ESTA vista (sus operaciones, como los tiles)');
+    assert(/const R0 = resumenPeriodo\(previas, '0000-00-00'\), R1 = resumenPeriodo\(todas, '0000-00-00'\);[\s\S]{0,400}ocInfo = \{ n: null, pnl: Math\.round\(\(\(R0\.util \|\| 0\) - \(R1\.util \|\| 0\)\) \* 100\) \/ 100 \};/.test(vc), 'v73 rev: la tarjeta de Cuentas dice el dinero que oculta ESTA vista (con la misma cuenta que los tiles)');
+    assert(/ks\.length > 0 && ks\.every\(k => mapa\.get\(k\) === true\)/.test(vc), 'v73 rev2: una fila se va solo si TODAS sus ejecuciones conocidas son de viajes con pérdida');
     assert(/const genCta = _cta\.gen = \(_cta\.gen \|\| 0\) \+ 1;/.test(vc) && vc.indexOf('if (genCta !== _cta.gen) return;') > vc.indexOf('await schwabSaldo()') && vc.indexOf('if (genCta !== _cta.gen) return;') < vc.indexOf('_cta.cerradas = cerradas'), 'v73 rev: un pintado de Cuentas viejo no pisa al de después (guarda tras la última espera y antes de tocar _cta)');
     assert(/Sin las pérdidas ocultas/.test(vc) && vc.indexOf('Sin las pérdidas ocultas') < vc.indexOf('tilesCuentasHtml(M, _periodoSel)'), 'v73 rev: junto a los tiles, «Sin las pérdidas ocultas · Mostrar todo»');
     assert(/cargarPlanUsuario\(\)\.catch\(\(\) => null\)/.test(vc), 'Cuentas: lee plan_usuario en su Promise.all');
