@@ -4478,12 +4478,12 @@ function ordenListaCalc(o) {
   const pr = preciosOrdenLista(limTxt, o.plan);
   const auto = pr ? contratosPorSaldo(o.pct, o.saldo && o.saldo.saldo, pr.limite) : null;
   const manual = Number.isInteger(o.n) && o.n >= 1;
-  // v75 (spec77 A3): con la fila de la tabla de la academia del símbolo (o.tabla) y el día (o.dia), la prima POR CONTRATO del
+  // v75: spec77 A3 · con la fila de la tabla de la academia del símbolo (o.tabla) y el día (o.dia), la prima POR CONTRATO del
   // límite frente al rango y a la parte del día. Solo informa: no toca ni el límite, ni la salida, ni los contratos
   const rango = o.tabla ? rangoOrdenLista(pr ? pr.limite : null, o.tabla, o.dia) : null;
   return { contrato: contratoOrdenTxt(o.s), limTxt, pr, auto, manual, n: manual ? o.n : (auto || 1), rango };
 }
-// v75 (spec77 A3) · PURA: la prima POR CONTRATO de un límite (por acción) frente a la tabla de la academia del símbolo (la fila
+// v75: spec77 A3 · PURA: la prima POR CONTRATO de un límite (por acción) frente a la tabla de la academia del símbolo (la fila
 // de RANGOS_TABLA) y a la parte del día (bandaDelDia; dia = día de la semana NY, 0 = lunes; fin de semana: la del lunes, como
 // el formulario de orden). Bordes incluidos. → { prima, lo, hi, dentro, parte, banda, enParte, finde } o null sin un límite
 // > 0 o sin una tabla que valga (rangoValido). Nunca cambia precios ni cantidades: es una línea informativa.
@@ -4495,7 +4495,7 @@ function rangoOrdenLista(limite, tabla, dia) {
   const entre = (x, a, z) => x >= a - 1e-9 && x <= z + 1e-9;
   return { prima, lo, hi, dentro: entre(prima, lo, hi), parte: b.parte, banda: b.banda, enParte: entre(prima, b.banda[0], b.banda[1]), finde };
 }
-// v75 (spec77 A3) · PURA: «Prima $185 por contrato: dentro del rango de la academia ($100–$250) y de la parte de hoy (alta,
+// v75: spec77 A3 · PURA: «Prima $185 por contrato: dentro del rango de la academia ($100–$250) y de la parte de hoy (alta,
 // $200–$250)» / «…: dentro del rango de la academia (…), fuera de la parte de hoy (…)» / «…: fuera del rango de la academia (…)
 // y de la parte de hoy (…)». Fin de semana: «la parte de la próxima sesión». '' sin dato. Texto plano (quien lo pinta, esc).
 function textoRangoOrdenLista(r) {
@@ -4565,7 +4565,7 @@ function ordenListaResHtml(o) {
   let h = fila('Contratos', `<button type="button" class="olpm" onclick="MZ.olMas('${c}', -1)" aria-label="Un contrato menos">−</button><b class="mono">${esc(k.n)}</b>`
     + `<button type="button" class="olpm" onclick="MZ.olMas('${c}', 1)" aria-label="Un contrato más">+</button>`, moo ? cp('n', 'los contratos') : '');
   h += `<div class="olorig">${esc(textoOrigenContratos({ pct: o.pct, saldo: o.saldo, plataforma: o.plataforma, ahoraMs: o.ahoraMs, manual: k.manual, auto: k.auto }))}</div>`;
-  // v75 (spec77 A3): la prima del límite frente al rango de la academia y a la parte del día (sin tabla del símbolo, nada)
+  // v75: spec77 A3 · la prima del límite frente al rango de la academia y a la parte del día (sin tabla del símbolo, nada)
   if (k.rango) h += `<div class="olorig olrango">${esc(textoRangoOrdenLista(k.rango))}</div>`;
   if (!moo) return h;   // E*TRADE / Schwab: la salida va DEBAJO del botón de compra (ordenListaSalidaHtml)
   if (!k.pr) return h + '<div class="olorig">pon un límite para calcular la salida</div>';
@@ -4828,7 +4828,7 @@ function olContexto(c, s, donde, forzada) {
   const o = { clave: c, s, plataforma: plat, cuenta: ver ? ver.cuenta : null, alt, plan, pct: presupuestoPct(plan),
     saldo: plat ? saldoPlataforma(_ol.saldos.filas, plat, olSaldosLocales()) : null, ahoraMs: Date.now(),
     limiteTxt: e.limite != null ? e.limite : null, n: Number.isInteger(e.n) ? e.n : null, donde: donde || 'informe', boton: '',
-    // v75 (spec77 A3): la fila de la tabla de la academia del símbolo (SPXW = SPX) y el día NY, para la línea de la prima
+    // v75: spec77 A3 · la fila de la tabla de la academia del símbolo (SPXW = SPX) y el día NY, para la línea de la prima
     tabla: RANGOS_TABLA[normSimboloSenal(s && s.symbol)] || null, dia: diaSemanaNY() };
   if (plat && PLATAFORMAS_ORDEN.includes(plat)) { try { o.operable = brokersOperables().includes(plat); } catch (_) { o.operable = false; } }
   if (plat && PLATAFORMAS_ORDEN.includes(plat) && o.donde === 'informe') o.boton = olBoton(plat, s);
@@ -8303,7 +8303,7 @@ function filaHistorialCuentas(p, ctx) {
 // v71: moomoo ya no es de los que «no las dan» (worker 0.1.15): sus idas y vueltas con fees 0 (M.com_sin_dato) van «aún sin
 // dato de comisión», y con datos mezclados se dice a la vez que moomoo las da y cuántas suyas aún no la traen. v71 rev: «aún
 // sin dato» solo las que el worker va a escribir (M.com_pend_mm); las que no, o sin libro, «sin dato» (M.com_sin_mm).
-// v75 (spec77 C1): el acierto de Cuentas dice su unidad («por operación agrupada del día»); el del Diario, la suya («por viaje»):
+// v75: spec77 C1 · el acierto de Cuentas dice su unidad («por operación agrupada del día»); el del Diario, la suya («por viaje»):
 // con los mismos datos dan números distintos porque cuentan cosas distintas. Solo texto: ningún cálculo cambia.
 function tilesCuentasHtml(M, periodo) {
   const t = (lbl, val, sub, col, chico) => `<div class="dcard"><div class="lb">${esc(lbl)}</div><div class="vl${chico ? ' vl2' : ''}" style="color:${col || 'var(--tx)'}">${val}</div><div class="sb">${sub || ''}</div></div>`;
@@ -10767,7 +10767,7 @@ function bandaDelDia(rango, dia) {
   return { banda: [hi - t, hi], parte: 'alta' };
 }
 // Rango óptimo del ticker para la app.
-// v75 (spec77 A1, decisión de Andrés del 13-dic: «el de la academia»): manda la TABLA de la academia (RANGOS_TABLA, TSLA
+// v75: spec77 A1 (decisión de Andrés del 13-dic: «el de la academia») · manda la TABLA de la academia (RANGOS_TABLA, TSLA
 // $100–$250 por contrato); el MÉTODO de la academia (ticker_estado.payload.rango_academia, el ejercicio de las 11:45 de
 // rango_academia.py del worker) queda en `academia` como referencia, y el rango por delta (rango_vivo) en `delta` (aporta
 // exp/strikes sugeridos). Orden: tabla válida (rangoValido) → método → delta. Una tabla que no vale no manda: pasa al método.
@@ -10799,7 +10799,7 @@ function spreadDeForm(f, cadena) {
   return pct == null ? null : { bid: Number(o.bid), ask: Number(o.ask), pct };
 }
 // Texto (HTML) del rango de precio de un ticker para el formulario de orden.
-// v75 (spec77 A2): primero la TABLA de la academia, que manda («Rango óptimo $100–$250 por contrato · tabla de la academia
+// v75: spec77 A2 · primero la TABLA de la academia, que manda («Rango óptimo $100–$250 por contrato · tabla de la academia
 // (análisis del …)») con la parte del día; después, como referencia, el MÉTODO de la academia (ejercicio de las 11:45 del
 // worker, con sus contratos más valorizados) y la referencia por delta. Sin tabla del símbolo (o con una que no vale) manda
 // el método, como antes. `vivo` es lo de componerRango (o un rango_vivo suelto); `tabla`, la fila de RANGOS_TABLA o null.
@@ -14342,6 +14342,371 @@ function metricasDiario(cerradas, dias, viajes, fills) {
     prom_dia: prom, proy_mes: prom == null ? null : r2(prom * 21), proy_anio: prom == null ? null : r2(prom * 252),
     vencidas: ops.filter(c => c.vencido).length, comisiones: r2(cs.reduce((s, c) => s + (c.comisiones || 0), 0)), costo: r2(costo) };
 }
+// ════════════════ v75 (spec77 B3) · PATRONES: funciones PURAS sobre los viajes ════════════════
+// v75: un viaje es lo de viajeDe (de la primera compra con el contrato plano a quedar en cero); su resultado es `pnl`, ya con
+// las comisiones; acierto = pnl > 0. Patrones cuenta TODOS los viajes del período (F.viajes entero: decisión de Andrés del
+// 13-dic, «sí, calcula con todo»), también los que el Diario oculta con «Ocultar pérdidas»; cada usuario ve solo lo suyo
+// (los fills son del dueño). Son hechos y cálculos sobre lo que ya pasó: ningún texto dice qué comprar ni vender. La
+// pantalla solo pinta lo que devuelven patronesCalcular y el simulador (patronesSimular).
+const PATRONES_MIN_N = 30;                 // v75: con menos viajes, todo es orientativo (y «n pequeño» en las señales)
+const PATRONES_MIN_FILA = 20;              // v75: una fila de desglose con menos viajes va en gris («orientativo»)
+const PATRONES_MIN_DIAS = 5;               // v75: con menos días operados, sin intervalo («pocos días»)
+const PATRONES_SENAL_MIN = 60;             // v75: un viaje «sigue» una señal si entra en los 60 min siguientes a que sonó
+const PATRONES_COLA_PCT = 2.5;             // v75: la cola = los max(5, n × 2.5 %) peores viajes
+const PATRONES_CORTES = [null, 20, 30, 40, 50];   // v75: simulador, cortar la pérdida en −X % (null = sin límite)
+const PATRONES_TOMAS = [null, 10, 20, 35, 50];    // v75: simulador, recoger la ganancia en +Y % (null = sin límite)
+// v75: franjas de ENTRADA en minutos NY [desde, hasta) (9:35:00 ya es «9:35–9:45»)
+const PATRONES_FRANJAS = [['antes de 9:30', 0, 570], ['9:30–9:35', 570, 575], ['9:35–9:45', 575, 585], ['9:45–10:30', 585, 630],
+  ['10:30–11:30', 630, 690], ['11:30–13:30', 690, 810], ['13:30–15:00', 810, 900], ['15:00–16:00', 900, 960], ['después de 16:00', 960, 1441]];
+const PATRONES_AVISO_SIM = 'Es una estimación: solo se conocen la entrada y la salida. Una ganadora que antes bajó hasta tu corte también se habría cortado, y una perdedora que antes subió hasta tu toma también se habría cerrado en ganancia. Con tus datos, el resultado del corte puede cambiar hasta de signo.';
+const PATRONES_NOTA_DURACION = 'La duración depende del resultado: no sirve para decidir al entrar.';
+const PATRONES_NOTA_FILA = 'Con menos de 20 viajes, orientativo.';
+const PATRONES_NOTA_POCOS = 'Con menos de 30 operaciones los números son orientativos.';
+const PATRONES_NOTA_OCULTAS = 'Patrones cuenta todas tus operaciones, también las que el Diario oculta.';
+const PATRONES_SIN_VIAJES = 'Sin operaciones cerradas en este período.';
+
+// v75: PURA: la mediana de unos números (los que no son número no cuentan); null sin ninguno.
+function medianaPatrones(xs) {
+  const a = (Array.isArray(xs) ? xs : []).map(Number).filter(Number.isFinite).sort((p, q) => p - q);
+  if (!a.length) return null;
+  const m = a.length >> 1;
+  return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
+}
+// v75: PURA: la suma de los `pnl` al centavo (en centavos enteros: cientos de viajes no acumulan error de coma flotante).
+function sumaPnlPatrones(vs) {
+  return Math.round((Array.isArray(vs) ? vs : []).reduce((s, v) => s + Math.round((Number(v && v.pnl) || 0) * 100), 0)) / 100;
+}
+// v75: PURA: la fecha NY (YYYY-MM-DD), el día de la semana (0 = lunes … 6 = domingo) y el minuto del día NY CON segundos
+// (9:35:00 = 575, 9:34:59 < 575) de un instante. Una FECHA sin hora (medianoche exacta, la regla de sinHoraIso) da su día
+// como diaOpNY y min null. null si no es un instante.
+function partesNYViaje(iso) {
+  const ms = Date.parse(iso || '');
+  if (!Number.isFinite(ms)) return null;
+  const f = partesNYViaje._f || (partesNYViaje._f = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }));
+  const p = {}; f.formatToParts(new Date(ms)).forEach(x => { p[x.type] = x.value; });
+  const h = Number(p.hour) % 24, mi = Number(p.minute), s = Number(p.second), d = new Date(ms);
+  const sinHora = ms % 86400000 === 0 || (ms % 60000 === 0 && h === 0 && mi === 0);
+  const fecha = (sinHora && d.getUTCHours() === 0 && d.getUTCMinutes() === 0) ? d.toISOString().slice(0, 10) : `${p.year}-${p.month}-${p.day}`;
+  return { fecha, dia: (new Date(fecha + 'T12:00:00Z').getUTCDay() + 6) % 7, min: sinHora ? null : h * 60 + mi + s / 60, sinHora };
+}
+// v75: PURA: n, aciertos, acierto (%), $ por viaje y total de unos viajes.
+function grupoPatrones(vs) {
+  vs = Array.isArray(vs) ? vs : [];
+  const n = vs.length, total = sumaPnlPatrones(vs), k = vs.filter(v => Number(v.pnl) > 0).length;
+  return { n, aciertos: k, acierto: n ? Math.round(k / n * 1000) / 10 : null, por_viaje: n ? Math.round(total / n * 100) / 100 : null, total };
+}
+// v75: PURA (B3.1): el intervalo al 95 % de una media POR VIAJE contando por DÍAS (día de SALIDA, fecha_ny): los viajes de un
+// mismo día no son independientes. Estimador de razón: est = Σx_d / Σn_d; se = sqrt(D/(D−1) · Σ(x_d − est·n_d)²) / Σn_d;
+// [est − 1.96·se, est + 1.96·se]. campo: 'acierto' (x = 1 si pnl > 0), 'pnl', otro campo numérico o una función del viaje.
+// → { est, se, inf, sup, n, dias, pocos } (con menos de PATRONES_MIN_DIAS días: pocos = true y sin intervalo) o null sin viajes.
+function intervaloPorDias(viajes, campo) {
+  const val = typeof campo === 'function' ? campo : campo === 'acierto' ? (v => (Number(v.pnl) > 0 ? 1 : 0)) : (v => Number(v[campo || 'pnl']) || 0);
+  const dias = new Map();
+  (Array.isArray(viajes) ? viajes : []).forEach(v => {
+    const d = String((v && v.fecha_ny) || '').slice(0, 10); if (!d) return;
+    const x = dias.get(d) || { s: 0, n: 0 }; x.s += val(v); x.n += 1; dias.set(d, x);
+  });
+  let N = 0, S = 0; dias.forEach(x => { N += x.n; S += x.s; });
+  if (!N) return null;
+  const est = S / N, D = dias.size;
+  if (D < PATRONES_MIN_DIAS) return { est, se: null, inf: null, sup: null, n: N, dias: D, pocos: true };
+  let ss = 0; dias.forEach(x => { ss += Math.pow(x.s - est * x.n, 2); });
+  const se = Math.sqrt(D / (D - 1) * ss) / N;
+  return { est, se, inf: est - 1.96 * se, sup: est + 1.96 * se, n: N, dias: D, pocos: false };
+}
+// v75: PURA (B3.3): la racha más larga ESPERABLE de perdedoras seguidas en n viajes si cada uno pierde con probabilidad q
+// (independientes): mediana y p95 de su distribución EXACTA. P(racha ≤ k) por programación dinámica sobre la racha en curso
+// (0…k) y, con ella, la k más chica que llega al 50 % y al 95 % (búsqueda binaria: P crece con k). → { mediana, p95 } o null.
+function rachaMaximaEsperada(n, q) {
+  n = Math.floor(Number(n)); q = Number(q);
+  if (!(n > 0) || !Number.isFinite(q) || q < 0 || q > 1) return null;
+  const cdf = (k) => {
+    let est = new Float64Array(k + 1); est[0] = 1;
+    for (let i = 0; i < n; i++) {
+      const sig = new Float64Array(k + 1);
+      let vivo = 0; for (let j = 0; j <= k; j++) vivo += est[j];
+      sig[0] = vivo * (1 - q);                                      // gana (o queda en cero): la racha vuelve a 0
+      for (let j = 0; j < k; j++) sig[j + 1] = est[j] * q;          // pierde: la racha crece (pasar de k ya no cuenta)
+      est = sig;
+    }
+    let t = 0; for (let j = 0; j <= k; j++) t += est[j];
+    return t;
+  };
+  const cuantil = (meta) => { let a = 0, b = n; while (a < b) { const m = (a + b) >> 1; if (cdf(m) >= meta - 1e-12) b = m; else a = m + 1; } return a; };
+  return { mediana: cuantil(0.5), p95: cuantil(0.95) };
+}
+// v75: PURA: las COMPRAS de un viaje a partir de sus tramos. Cada lote de compra (ids.abre; sin ids, su instante y su precio)
+// cuenta una vez; y los lotes que se ejecutaron en el MISMO momento (a ≤ 1 s del anterior) son UNA compra: una orden que se
+// llenó en pedazos (casi siempre en el mismo instante, a veces a un centavo de diferencia) no es volver a comprar. Precio de
+// cada compra = el medio ponderado por contratos. → [{ at, precio, contratos }] en orden de compra.
+function comprasViajePatrones(v) {
+  const ts = (v && Array.isArray(v.tramos)) ? v.tramos : [], vistos = new Set(), lotes = [];
+  ts.forEach((t, i) => {
+    if (!t) return;
+    const id = t.ids && t.ids.abre != null ? 'id:' + t.ids.abre : 'at:' + String(t.entrada_at || '') + '|' + String(t.prima_entrada);
+    if (vistos.has(id)) return;
+    vistos.add(id);
+    // un lote del FIFO puede repartirse en varios tramos (varias salidas): sus contratos son la suma de esos tramos
+    const k = ts.filter(u => u && (u.ids && u.ids.abre != null ? 'id:' + u.ids.abre : 'at:' + String(u.entrada_at || '') + '|' + String(u.prima_entrada)) === id)
+      .reduce((s, u) => s + (Number(u.contratos) || 0), 0);
+    lotes.push({ at: Date.parse(t.entrada_at || '') || 0, precio: Number(t.prima_entrada), contratos: k, i });
+  });
+  lotes.sort((a, b) => a.at - b.at || a.i - b.i);
+  const compras = [];
+  lotes.forEach(l => {
+    const u = compras[compras.length - 1];
+    if (u && l.at - u.ult <= 1000) { u.c += l.precio * l.contratos; u.contratos += l.contratos; u.ult = l.at; }
+    else compras.push({ at: l.at, ult: l.at, c: l.precio * l.contratos, contratos: l.contratos, p0: l.precio });
+  });
+  return compras.map(x => ({ at: x.at, precio: x.contratos > 0 ? x.c / x.contratos : x.p0, contratos: x.contratos }));
+}
+// v75: PURA: ¿promedió a la baja? Dos o más compras y alguna POSTERIOR a la primera a un precio menor que el de la primera.
+function promedioALaBaja(v) {
+  const compras = comprasViajePatrones(v);
+  if (compras.length < 2) return false;
+  const p0 = compras[0].precio;
+  return Number.isFinite(p0) && compras.slice(1).some(c => Number.isFinite(c.precio) && c.precio < p0 - 1e-9);
+}
+// v75: PURA (B3.5): los rasgos de un viaje para los desgloses. tabla = RANGOS_TABLA (la fila del símbolo; SPXW = SPX).
+//   dte: días de calendario de la fecha NY de ENTRADA a la expiración ('0' | '1' | '2–7' | '8+'; una entrada ya vencida, '0')
+//   franja: la de PATRONES_FRANJAS por el minuto NY de entrada (sin hora: 'sin hora') · dia: el de la semana de la entrada
+//   prima: tramo de prima_entrada ('< 0.50' | '0.50–0.99' | '1.00–2.50' | '2.51–5.00' | '> 5.00', bordes 1.00 y 2.50 dentro)
+//   rango: 'dentro' | 'fuera' | 'sin tabla' (prima×100 en la tabla de la academia, bordes incluidos) · parte: 'sí' | 'no' |
+//   null (en la parte del día de ENTRADA, bandaDelDia) · tamano: '1–5' | '6–20' | '21+' contratos · compras: 'una sola' |
+//   'varias' | 'promedió a la baja' (compras de comprasViajePatrones) · duracion: '≤ 2 min' | '2–10 min' | '10–60 min' | '> 60 min' | 'venció' | 'sin hora'.
+function rasgosViajePatrones(v, tabla) {
+  v = v || {};
+  const p = partesNYViaje(v.entrada_at);
+  const dteN = p ? diasEntre(p.fecha, v.expiracion) : null;
+  const dte = dteN == null ? 'sin dato' : dteN <= 0 ? '0' : dteN === 1 ? '1' : dteN <= 7 ? '2–7' : '8+';
+  const fr = (p && p.min != null) ? (PATRONES_FRANJAS.find(f => p.min >= f[1] && p.min < f[2]) || [])[0] || 'sin hora' : 'sin hora';
+  const pe = Number(v.prima_entrada), e = 1e-9;
+  const prima = !(pe > 0) ? 'sin dato' : pe < 0.5 - e ? '< 0.50' : pe < 1 - e ? '0.50–0.99' : pe <= 2.5 + e ? '1.00–2.50' : pe <= 5 + e ? '2.51–5.00' : '> 5.00';
+  const fila = tabla ? tabla[normSimboloSenal(v.symbol)] : null;
+  let rango = 'sin tabla', parte = null;
+  if (fila && rangoValido(fila[0], fila[1]) && pe > 0) {
+    const c = pe * 100, lo = Number(fila[0]), hi = Number(fila[1]);
+    rango = (c >= lo - 1e-6 && c <= hi + 1e-6) ? 'dentro' : 'fuera';
+    if (p) { const b = bandaDelDia([lo, hi], p.dia); parte = (c >= b.banda[0] - 1e-6 && c <= b.banda[1] + 1e-6) ? 'sí' : 'no'; }
+  }
+  const k = Number(v.contratos) || 0, tamano = k <= 5 ? '1–5' : k <= 20 ? '6–20' : '21+';
+  const nc = (Array.isArray(v.tramos) && v.tramos.length) ? comprasViajePatrones(v).length : (Number(v.compras) || 1);
+  const compras = nc <= 1 ? 'una sola' : promedioALaBaja(v) ? 'promedió a la baja' : 'varias';
+  const dm = v.duracion_min == null ? null : Number(v.duracion_min);
+  const duracion = v.vencido ? 'venció' : (dm == null || v.sin_hora || (p && p.sinHora)) ? 'sin hora' : dm <= 2 ? '≤ 2 min' : dm <= 10 ? '2–10 min' : dm <= 60 ? '10–60 min' : '> 60 min';
+  return { p, dte, franja: fr, dia: p ? DIAS_ES[p.dia] : 'sin dato', prima, rango, parte, tamano, compras, duracion };
+}
+// v75: PURA: una tabla de desglose: filas { clave, n, aciertos, acierto, por_viaje, total, orientativo (n < PATRONES_MIN_FILA) }
+// en el orden de `orden` (las claves que no estén, después, de más a menos viajes). clave(v) null = el viaje no entra.
+function desglosePatrones(vs, clave, orden) {
+  const g = new Map();
+  (vs || []).forEach(v => { const k = clave(v); if (k == null) return; if (!g.has(k)) g.set(k, []); g.get(k).push(v); });
+  const ord = Array.isArray(orden) ? orden : [];
+  const ks = ord.filter(k => g.has(k)).concat([...g.keys()].filter(k => !ord.includes(k)).sort((a, b) => g.get(b).length - g.get(a).length || String(a).localeCompare(String(b))));
+  return ks.map(k => Object.assign({ clave: k }, grupoPatrones(g.get(k)), { orientativo: g.get(k).length < PATRONES_MIN_FILA }));
+}
+// v75: PURA (B3.6): qué pasa DESPUÉS DE UNA PÉRDIDA, por día NY de ENTRADA y en orden de entrada. Cada viaje es «primera del
+// día», «con otra aún abierta» (ninguno de ese día había cerrado al entrar), «tras una pérdida» (el último que cerró antes de
+// entrar perdió) o «tras una ganancia» (ganó o quedó en cero); tras una pérdida, los minutos hasta volver a entrar. Por días:
+// el resultado del día cuando paró tras la 1.ª pérdida, cuando siguió y cuando no hubo pérdidas. Los viajes sin hora no entran.
+function despuesDePerdidaPatrones(viajes) {
+  const porDia = new Map();
+  (viajes || []).forEach(v => {
+    const p = partesNYViaje(v.entrada_at), te = Date.parse(v.entrada_at || ''), ts = Date.parse(v.salida_at || '');
+    if (!p || p.sinHora || !Number.isFinite(te) || !Number.isFinite(ts)) return;
+    if (!porDia.has(p.fecha)) porDia.set(p.fecha, []);
+    porDia.get(p.fecha).push({ v, te, ts });
+  });
+  const cat = { primera: [], otra_abierta: [], tras_perdida: [], tras_ganancia: [] }, espera = [];
+  const dias = { paro: [], siguio: [], sin_perdidas: [] };
+  porDia.forEach(xs => {
+    xs.sort((a, b) => a.te - b.te || a.ts - b.ts);
+    let hubo = false, siguio = false;
+    xs.forEach((x, i) => {
+      const antes = xs.slice(0, i).filter(u => u.ts <= x.te);
+      if (i === 0) cat.primera.push(x.v);
+      else if (!antes.length) cat.otra_abierta.push(x.v);
+      else {
+        const ult = antes.reduce((a, b) => (b.ts > a.ts ? b : a));
+        if (Number(ult.v.pnl) < 0) { cat.tras_perdida.push(x.v); espera.push((x.te - ult.ts) / 60000); } else cat.tras_ganancia.push(x.v);
+      }
+      if (antes.some(u => Number(u.v.pnl) < 0)) siguio = true;
+      if (Number(x.v.pnl) < 0) hubo = true;
+    });
+    (hubo ? (siguio ? dias.siguio : dias.paro) : dias.sin_perdidas).push(sumaPnlPatrones(xs.map(x => x.v)));
+  });
+  const md = medianaPatrones(espera), porDiaTxt = (xs) => ({ dias: xs.length, por_dia: xs.length ? Math.round(xs.reduce((s, x) => s + x, 0) / xs.length * 100) / 100 : null });
+  return { tras_perdida: Object.assign(grupoPatrones(cat.tras_perdida), { espera_mediana: md == null ? null : Math.round(md * 10) / 10, en_5min: espera.filter(m => m <= 5).length }),
+    tras_ganancia: grupoPatrones(cat.tras_ganancia), primera: grupoPatrones(cat.primera), otra_abierta: grupoPatrones(cat.otra_abierta),
+    dias: { paro: porDiaTxt(dias.paro), siguio: porDiaTxt(dias.siguio), sin_perdidas: porDiaTxt(dias.sin_perdidas) } };
+}
+// v75: PURA (B3.8): con señal / sin señal / contra la señal. Un viaje SIGUE una señal si hay una del mismo símbolo (SPXW = SPX)
+// con creado_at ≤ entrada ≤ creado_at + PATRONES_SENAL_MIN y su misma dirección (direccionSenal: la columna `direccion` de
+// senales, 'CALL' | 'PUT', que el worker exige en toda señal; sin una dirección clara, la señal no clasifica); CONTRA si
+// solo las hay en la dirección opuesta; si no, SIN señal. Sin hora o sin CALL/PUT, el viaje no se clasifica.
+function senalesPatrones(viajes, senales) {
+  const porSym = {};
+  (Array.isArray(senales) ? senales : []).forEach(s => {
+    const d = direccionSenal(s), t = Date.parse((s && s.creado_at) || ''), sym = normSimboloSenal(s && s.symbol);
+    if (!d || !Number.isFinite(t) || !sym) return;
+    (porSym[sym] = porSym[sym] || []).push({ t, d });
+  });
+  const vent = PATRONES_SENAL_MIN * 60000, g = { con: [], sin: [], contra: [] };
+  let sinClasificar = 0;
+  (viajes || []).forEach(v => {
+    const p = partesNYViaje(v.entrada_at), te = Date.parse(v.entrada_at || ''), dir = String(v.direccion || '').toUpperCase();
+    if (!p || p.sinHora || (dir !== 'CALL' && dir !== 'PUT')) { sinClasificar++; return; }
+    let con = false, contra = false;
+    (porSym[normSimboloSenal(v.symbol)] || []).forEach(s => { if (te >= s.t && te <= s.t + vent) { if (s.d === dir) con = true; else contra = true; } });
+    g[con ? 'con' : contra ? 'contra' : 'sin'].push(v);
+  });
+  const grp = (vs) => Object.assign(grupoPatrones(vs), { pequeno: vs.length < PATRONES_MIN_N });
+  return { con: grp(g.con), sin: grp(g.sin), contra: grp(g.contra), sin_clasificar: sinClasificar };
+}
+// v75: PURA: el % BRUTO de un viaje, (venta − costo) / costo (sin comisiones; la regla del simulador y de «Tu corte»). null sin costo.
+function pctBrutoViaje(v) {
+  const c = Number(v && v.costo), s = Number(v && v.venta);
+  return c > 0 && Number.isFinite(s) ? (s - c) / c : null;
+}
+// v75: PURA: el corte y la toma del plan del usuario (PLANES: Plan 10% −20 % / +10 %; Plan 35% sin corte / +35 %), en %.
+function limitesPlanPatrones(plan) {
+  const sp = plan && Number(plan.stopPct), gp = plan && Number(plan.gtcPct);
+  return { corte: sp > 0 && sp < 100 ? sp : null, toma: gp > 0 ? gp : null };
+}
+// v75: PURA (B3.10): el simulador «Prueba otra salida». op = { corte (%, null = sin límite), toma (%, null = sin límite),
+// tamano: 'real' (como operaste) | 'fijo' (el mismo costo en todos: la mediana del costo de entrada) }. Con el % bruto del viaje
+// g = (venta − costo) / costo: si g ≤ −corte, resultado = −corte·costo − comisiones; si g ≥ +toma, +toma·costo − comisiones;
+// si no, el real (pnl). Tamaño fijo: costo, venta y comisiones escalados por mediana / costo (el resultado, igual). Solo
+// conoce la entrada y la salida (PATRONES_AVISO_SIM, siempre a la vista). → { real, simulado, cortados, tomados, costo_fijo,
+// por_viaje: [{ real, sim, regla: 'corte' | 'toma' | null, escala }] } (real = como operaste, sin escalar).
+function patronesSimular(viajes, op) {
+  op = op || {};
+  const corte = Number(op.corte) > 0 ? Number(op.corte) / 100 : null, toma = Number(op.toma) > 0 ? Number(op.toma) / 100 : null;
+  const vs = (Array.isArray(viajes) ? viajes : []).filter(v => v && Number.isFinite(Number(v.pnl)));
+  const fijo = op.tamano === 'fijo', med = medianaPatrones(vs.map(v => Number(v.costo)).filter(c => c > 0));
+  let cortados = 0, tomados = 0;
+  const por = vs.map(v => {
+    const real = Number(v.pnl), costo = Number(v.costo), com = Number(v.comisiones) || 0, g = pctBrutoViaje(v);
+    if (g == null) return { real, sim: real, regla: null, escala: 1 };
+    const esc = fijo && med > 0 ? med / costo : 1;
+    let sim = real, regla = null;
+    if (corte != null && g <= -corte + 1e-9) { sim = -corte * costo - com; regla = 'corte'; cortados++; }
+    else if (toma != null && g >= toma - 1e-9) { sim = toma * costo - com; regla = 'toma'; tomados++; }
+    return { real, sim: Math.round(sim * esc * 100) / 100, regla, escala: esc };
+  });
+  const resumen = (xs) => {
+    const n = xs.length, t = Math.round(xs.reduce((s, x) => s + Math.round(x * 100), 0)) / 100, gs = xs.filter(x => x > 0), ls = xs.filter(x => x < 0);
+    const media = (a) => a.length ? Math.round(a.reduce((s, x) => s + x, 0) / a.length * 100) / 100 : null;
+    return { n, total: t, por_viaje: n ? Math.round(t / n * 100) / 100 : null, acierto: n ? Math.round(gs.length / n * 1000) / 10 : null, gan_media: media(gs), perd_media: media(ls) };
+  };
+  return { real: resumen(por.map(x => x.real)), simulado: resumen(por.map(x => x.sim)), cortados, tomados,
+    costo_fijo: fijo && med > 0 ? Math.round(med * 100) / 100 : null, corte: corte == null ? null : corte * 100, toma: toma == null ? null : toma * 100,
+    tamano: fijo ? 'fijo' : 'real', aviso: PATRONES_AVISO_SIM, por_viaje: por };
+}
+// v75: PURA (B3.9): «Tu corte»: con el corte del plan (stopPct; sin corte, como el Plan 35%, null) cuántos viajes cerraron en
+// −stop % o peor (el % bruto, la regla del simulador: así «Tu corte» y el simulador con ese corte dan lo mismo), cuánto
+// sumaron y cuánto habrían sumado cortando EXACTAMENTE en −stop % (−stop·costo − comisiones; misma advertencia del simulador);
+// y cuántos vencieron sin valor (toda o parte) y cuánto sumaron.
+function cortePatrones(viajes, plan) {
+  const sp = limitesPlanPatrones(plan).corte;
+  if (sp == null) return null;
+  const x = sp / 100, vs = Array.isArray(viajes) ? viajes : [];
+  const peores = vs.filter(v => { const g = pctBrutoViaje(v); return g != null && g <= -x + 1e-9; });
+  const suma = sumaPnlPatrones(peores);
+  const conCorte = Math.round(peores.reduce((s, v) => s + Math.round((-x * Number(v.costo) - (Number(v.comisiones) || 0)) * 100), 0)) / 100;
+  const venc = vs.filter(v => v && v.vencido);
+  return { stop_pct: sp, n: peores.length, suma, con_corte: conCorte, diferencia: Math.round((conCorte - suma) * 100) / 100,
+    vencidos: { n: venc.length, suma: sumaPnlPatrones(venc) }, aviso: PATRONES_AVISO_SIM };
+}
+// v75: PURA (B3): TODO lo de «Patrones» de unos viajes (los del período; con «Ocultar pérdidas» también: F.viajes entero),
+// listo para pintar. senales: las del período (id, symbol, estrategia_id, direccion, fecha_ny, creado_at); plan: el de PLANES
+// del usuario (o null); tabla: RANGOS_TABLA. Orden de los viajes: el de su salida (como la curva del Diario).
+//   balanza (1), cero (2: dos formas de quedar en cero), curva (3: P&L acumulado, máxima caída con fechas, rachas y la racha
+//   esperable), cola (4), desgloses (5), despues (6), tamano (7), senal (8), corte (9), y para el simulador (10) el costo
+//   mediano y los límites del plan; el simulador es patronesSimular (estado de la pantalla, sin guardar).
+// Sin viajes: { n: 0, vacio: true, texto }.
+function patronesCalcular(viajes, senales, plan, tabla) {
+  const t = (iso) => Date.parse(iso || '') || 0;
+  const vs = (Array.isArray(viajes) ? viajes : []).filter(v => v && Number.isFinite(Number(v.pnl)))
+    .slice().sort((a, b) => t(a.salida_at) - t(b.salida_at) || t(a.entrada_at) - t(b.entrada_at));
+  const n = vs.length;
+  if (!n) return { n: 0, vacio: true, texto: PATRONES_SIN_VIAJES };
+  const r2 = (x) => (x == null || !Number.isFinite(x)) ? null : Math.round(x * 100) / 100, r1 = (x) => (x == null || !Number.isFinite(x)) ? null : Math.round(x * 10) / 10;
+  const pn = vs.map(v => Number(v.pnl)), gan = pn.filter(x => x > 0), per = pn.filter(x => x < 0);
+  const sG = gan.reduce((s, x) => s + x, 0), sP = per.reduce((s, x) => s + x, 0), total = sumaPnlPatrones(vs);
+  const W = gan.length ? sG / gan.length : null, L = per.length ? sP / per.length : null;   // L < 0
+  const acierto = gan.length / n * 100, necesario = (W != null && L != null) ? -L / (W - L) * 100 : null, media = total / n;
+  const fechas = [...new Set(vs.map(v => String(v.fecha_ny || '').slice(0, 10)).filter(Boolean))].sort();
+  // 1 · la balanza, con sus intervalos contando por días
+  const icA = intervaloPorDias(vs, 'acierto'), icM = intervaloPorDias(vs, 'pnl');
+  const ic = (x, k) => !x ? null : { est: r2(x.est * k), inf: x.pocos ? null : r2(x.inf * k), sup: x.pocos ? null : r2(x.sup * k), dias: x.dias, pocos: x.pocos };
+  const usdS = (x) => (x < 0 ? '-' : '+') + '$' + Math.abs(Math.round(x)).toLocaleString('en-US');
+  const lectura = [];
+  if (necesario != null && acierto < necesario) lectura.push(`Con estas medias, el acierto que necesitas para no perder es ${r1(necesario).toFixed(1)} %; el tuyo es ${r1(acierto).toFixed(1)} %.`);
+  if (icM && !icM.pocos && icM.inf < 0 && icM.sup > 0) lectura.push(`El resultado medio por viaje (${usdS(media)}) todavía no se distingue de cero: contando por días, al 95 % va de ${usdS(icM.inf)} a ${usdS(icM.sup)}.`);
+  const balanza = { n, ganadoras: gan.length, perdedoras: per.length, cero: n - gan.length - per.length, acierto: r1(acierto),
+    gan_media: r2(W), perd_media: r2(L), ratio: (W != null && L != null) ? r2(W / -L) : null, necesario: r1(necesario),
+    media: r2(media), diez: r2(10 * media), mediana: r2(medianaPatrones(pn)), pf: per.length ? r2(sG / -sP) : null, total,
+    ic_acierto: ic(icA, 100), ic_media: ic(icM, 1), dias: fechas.length, pocos_dias: fechas.length < PATRONES_MIN_DIAS, lectura };
+  // 2 · dos formas de quedar en cero con el MISMO acierto: con p = ganadoras / (ganadoras + perdedoras) (los viajes en $0 no
+  // inclinan la balanza), la perdedora media que no pase de W·p/(1−p) o la ganadora media de al menos |L|·(1−p)/p
+  const cero = (gan.length && per.length) ? { perd_max: r2(-(W * gan.length / per.length)), gan_min: r2(-L * per.length / gan.length),
+    p: r1(gan.length / (gan.length + per.length) * 100) } : null;
+  // 3 · la curva (en centavos), la máxima caída con la fecha del pico y del fondo, y las rachas
+  let acum = 0, pico = 0, picoF = null, dd = 0, ddPico = null, ddFondo = null, ddPicoV = 0, ddFondoV = 0, rg = 0, rp = 0, mejor = 0, peor = 0;
+  const puntos = vs.map(v => {
+    acum += Math.round(Number(v.pnl) * 100);
+    if (acum > pico) { pico = acum; picoF = v.fecha_ny || null; }
+    if (pico - acum > dd) { dd = pico - acum; ddPico = picoF; ddFondo = v.fecha_ny || null; ddPicoV = pico; ddFondoV = acum; }
+    const x = Number(v.pnl);
+    rg = x > 0 ? rg + 1 : 0; rp = x < 0 ? rp + 1 : 0; mejor = Math.max(mejor, rg); peor = Math.max(peor, rp);
+    return { fecha: v.fecha_ny || null, acum: acum / 100 };
+  });
+  const curva = { puntos, max_caida: dd / 100, pico_fecha: dd ? ddPico : null, pico_valor: dd ? ddPicoV / 100 : null, fondo_fecha: dd ? ddFondo : null,
+    fondo_valor: dd ? ddFondoV / 100 : null, mejor_racha: mejor, peor_racha: peor, esperada: rachaMaximaEsperada(n, 1 - gan.length / n) };
+  // 4 · la cola: los N peores viajes
+  const N = Math.min(n, Math.max(5, Math.round(n * PATRONES_COLA_PCT / 100)));
+  const peores = vs.map((v, i) => ({ v, i })).sort((a, b) => Number(a.v.pnl) - Number(b.v.pnl) || a.i - b.i).slice(0, N).map(x => x.v);
+  const sCola = sumaPnlPatrones(peores), resto = Math.round((total - sCola) * 100) / 100;
+  const cola = { N, suma: sCola, resto, media_sin: n > N ? r2(resto / (n - N)) : null,
+    lista: peores.map(v => ({ fecha: v.fecha_ny || null, symbol: v.symbol, direccion: v.direccion, strike: v.strike, expiracion: v.expiracion,
+      contratos: v.contratos, pnl: Number(v.pnl), vencido: !!v.vencido, broker: v.broker })) };
+  // 5 · desgloses
+  const R = new Map(vs.map(v => [v, rasgosViajePatrones(v, tabla)]));
+  const d = (id, titulo, f, orden, nota) => ({ id, titulo, filas: desglosePatrones(vs, f, orden), nota: nota || '' });
+  const desgloses = [
+    d('direccion', 'Call / Put', v => { const x = String(v.direccion || '').toUpperCase(); return x === 'CALL' ? 'Call' : x === 'PUT' ? 'Put' : null; }, ['Call', 'Put']),
+    d('simbolo', 'Símbolo', v => String(v.symbol || '').toUpperCase() || null, []),
+    d('dte', 'Días al vencimiento al entrar', v => R.get(v).dte, ['0', '1', '2–7', '8+', 'sin dato']),
+    d('franja', 'Franja de entrada (ET)', v => R.get(v).franja, PATRONES_FRANJAS.map(f => f[0]).concat(['sin hora'])),
+    d('dia', 'Día de la semana de entrada', v => R.get(v).dia, DIAS_ES.concat(['sin dato'])),
+    d('prima', 'Prima por contrato al entrar', v => R.get(v).prima, ['< 0.50', '0.50–0.99', '1.00–2.50', '2.51–5.00', '> 5.00', 'sin dato']),
+    d('rango', 'Rango de la academia', v => R.get(v).rango, ['dentro', 'fuera', 'sin tabla']),
+    d('parte', 'Parte del rango del día de entrada', v => R.get(v).parte, ['sí', 'no']),
+    d('tamano', 'Contratos', v => R.get(v).tamano, ['1–5', '6–20', '21+']),
+    d('compras', 'Compras', v => R.get(v).compras, ['una sola', 'varias', 'promedió a la baja']),
+    d('duracion', 'Duración', v => R.get(v).duracion, ['≤ 2 min', '2–10 min', '10–60 min', '> 60 min', 'venció', 'sin hora'], PATRONES_NOTA_DURACION),
+  ];
+  // 7 · tamaño cuando ganas y cuando pierdes
+  const tam = (xs) => !xs.length ? null : { n: xs.length, contratos_media: r2(xs.reduce((s, v) => s + (Number(v.contratos) || 0), 0) / xs.length),
+    contratos_mediana: medianaPatrones(xs.map(v => v.contratos)), costo_media: r2(xs.reduce((s, v) => s + (Number(v.costo) || 0), 0) / xs.length),
+    costo_mediana: r2(medianaPatrones(xs.map(v => v.costo))) };
+  const costoMed = medianaPatrones(vs.map(v => Number(v.costo)).filter(c => c > 0));
+  return { n, vacio: false, dias: fechas.length, desde: fechas[0] || null, hasta: fechas[fechas.length - 1] || null,
+    pocos: n < PATRONES_MIN_N, aviso_pocos: n < PATRONES_MIN_N ? PATRONES_NOTA_POCOS : '',
+    balanza, cero, curva, cola, desgloses, nota_filas: PATRONES_NOTA_FILA,
+    despues: despuesDePerdidaPatrones(vs),
+    tamano: { ganadoras: tam(vs.filter(v => Number(v.pnl) > 0)), perdedoras: tam(vs.filter(v => Number(v.pnl) < 0)) },
+    senal: senalesPatrones(vs, senales),
+    corte: cortePatrones(vs, plan),
+    simulador: { costo_mediana: r2(costoMed), plan: limitesPlanPatrones(plan), cortes: PATRONES_CORTES.slice(), tomas: PATRONES_TOMAS.slice(), aviso: PATRONES_AVISO_SIM } };
+}
+// v75: PURA (B2): los viajes del período del Diario (periodoDiarioSel / enPeriodoDiario, por la fecha NY de SALIDA, la del
+// viaje). Se le pasa F.viajes ENTERO: Patrones nunca usa lo que deja diarioSinPerdidas.
+function patronesViajesPeriodo(viajes, sel) {
+  return (Array.isArray(viajes) ? viajes : []).filter(v => v && enPeriodoDiario(sel, v.fecha_ny));
+}
 // ---- selector de período: {modo:'todo'} | {modo:'meses', vals:['2026-09']} |
 // {modo:'semanas', vals:['2026-09-21' (lunes)]} | {modo:'rango', desde, hasta}. Persistido en
 // localStorage (DIARIO_SEL_K): al volver, el Diario abre donde lo dejó. Meses y semanas se SUMAN.
@@ -14576,7 +14941,7 @@ function tarjetasResumenDiario(M, sel, cob, hoy) {
   const faltanCom = !!(C && (C.pendientes > 0 || C.sin_dato > 0));
   if (M.vencidas) pie.push(`<span style="color:var(--oro)">${nOps(M.vencidas)} ${M.vencidas > 1 ? 'vencieron' : 'venció'} sin venderse (toda o en parte): pérdida total el día del vencimiento</span>`);
   if (M.dias_operados) pie.push(`⚠ Las proyecciones extrapolan el promedio de ${M.dias_operados} día(s) operado(s): son una estimación del ritmo, no una promesa; un solo día malo las cambia por completo.`);
-  // v75 (spec77 C1): ACIERTOS dice su unidad (el viaje), que no es la de Cuentas (la operación agrupada del día)
+  // v75: spec77 C1 · ACIERTOS dice su unidad (el viaje), que no es la de Cuentas (la operación agrupada del día)
   return `<div class="dcards">
     ${tarjeta('TOTAL DEL PERÍODO', dineroD(M.total), esc(subtituloPeriodoDiario(sel, H, primera)) + (M.comisiones ? (faltanCom ? ' · neto de las comisiones conocidas' : ' · neto de comisiones') : ''), colD(M.total))}
     ${tarjeta('% GANADO POR $ OPERADO', pctD2(M.pct), `P&amp;L ÷ costo de ${nOps(M.ops, 'cerradas')}`, colD(M.pct))}

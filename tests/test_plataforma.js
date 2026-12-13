@@ -40,7 +40,7 @@ const PURAS = ['esDiaMercadoNY', 'minutoNY', 'plataformaNorm', 'cuentaNorm', 'pl
   'etiquetaPlataformaHtml', 'plataformaBotonesHtml', 'plataformaCuadroHtml', 'plataformaCuentaHtml', 'preciosOrdenLista', 'contratosPorSaldo', 'saldoPlataforma',
   'textoOrigenContratos', 'contratoOrdenTxt', 'askTicket', 'ordenListaCalc', 'textoCopiarTodo', 'textoSalidaMesa', 'salidaMesa', 'gtcLimite', 'corteDe', 'ordenListaCortaTxt', 'olValorCopiar', 'idDomSenal',
   'ordenListaResHtml', 'ordenListaSalidaHtml', 'ordenListaPuraHtml',
-  // v75 (spec77 A3): la línea de la prima frente al rango de la academia y la parte del día
+  // v75: spec77 A3 · la línea de la prima frente al rango de la academia y la parte del día
   'rangoOrdenLista', 'textoRangoOrdenLista', 'bandaDelDia', 'rangoValido',
   // las de la casa que usan (reales)
   'calcNum', 'calcArriba', 'calcLimitStop', 'fmtPrima', 'direccionSenal', 'fechaDiaMes', 'validezSenal', 'valeHastaSenal', 'horaCortaNY', 'horaNY', 'avisoCaducadaHtml'];
@@ -244,7 +244,7 @@ const WORKER = [process.env.MESA2_WORKER, path.join(RAIZ, '..', 'wt-w018'), path
     igual([P.ordenListaPuraHtml(base({ s: senal({ payload: {} }) })), P.ordenListaPuraHtml(base({ clave: '' })), P.ordenListaPuraHtml(null)], ['', '', ''], 'sin contrato completo o sin clave: no hay orden lista');
     igual(P.idDomSenal('2026-12-14|BRK.B|E9'), '2026_12_14_BRK_B_E9', 'el id de DOM de la clave');
     assert(!/recomiend|deberías|te conviene|mantén/i.test(m + e + cad), 'la orden lista dice hechos y valores, no recomienda');
-    // v75 (spec77 A3) · la prima POR CONTRATO del límite frente a la tabla de la academia y a la parte del día: una línea que
+    // v75: spec77 A3 · la prima POR CONTRATO del límite frente a la tabla de la academia y a la parte del día: una línea que
     // solo informa (sin tabla del símbolo, nada), en moomoo y en E*TRADE / Schwab, y que no cambia precios ni contratos
     const TSLA = [100, 250, 90, 250, '2026-05-19'];
     const LINEA = /<div class="olorig olrango">[^<]*<\/div>/;
@@ -753,7 +753,7 @@ const WORKER = [process.env.MESA2_WORKER, path.join(RAIZ, '..', 'wt-w018'), path
     assert(/\.ordlista\{[^}]*overflow-wrap:anywhere/.test(css) && /\.platbtn\{[^}]*overflow-wrap:anywhere/.test(css) && /\.platdia\{[^}]*overflow-wrap:anywhere/.test(css), 'a 375 px nada desborda de lado');
     assert(/config\.js\?v=75"/.test(INDEX) && /app\/main\.js\?v=75"/.test(INDEX) && /const VER = 'mesa2-v64';/.test(SW), 'la versión es la v75 (index ?v=75, sw mesa2-v64)');
     const corr = fs.readFileSync(path.join(__dirname, 'correr_suites.sh'), 'utf8');
-    assert(/ test_plataforma\.js;/.test(corr), 'correr_suites.sh corre esta suite');
+    assert(/ test_plataforma\.js[ ;]/.test(corr), 'correr_suites.sh corre esta suite');
   }
 
   // ════════════════ 9. sw.js · el aviso de las 9:00 ════════════════

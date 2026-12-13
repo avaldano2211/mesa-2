@@ -158,7 +158,7 @@ const CH = construir(['chartSvg', 'bollingerApp', 'smaApp', 'serieExtM', 'medias
 {
   const R = construir(['textoRangoTarjeta', 'componerRango', 'rangoValido'], { esc }, { consts: ['RANGOS_TABLA'] });
   igual(R.textoRangoTarjeta({}, 'ZZZZ'), '', 'sin rango de ninguna fuente no sale la línea');
-  // v75 (spec77 A1): manda la TABLA de la academia; el método solo manda en un símbolo sin tabla
+  // v75: spec77 A1 · manda la TABLA de la academia; el método solo manda en un símbolo sin tabla
   const a = R.textoRangoTarjeta({ rango_academia: { lo: 40, hi: 80 }, rango_vivo: { lo: 30, hi: 60, exp: '2026-10-02', spot: 231.5 } }, 'ZZZZ');
   assert(/\$40–\$80/.test(a) && /método academia/.test(a) && /exp 10-02/.test(a) && /spot \$231\.5/.test(a), 'sin tabla del símbolo manda el método de la academia; el rango por delta aporta exp y spot', a);
   const at = R.textoRangoTarjeta({ rango_academia: { lo: 40, hi: 80 }, rango_vivo: { lo: 30, hi: 60, exp: '2026-10-02', spot: 231.5 } }, 'AAPL');
