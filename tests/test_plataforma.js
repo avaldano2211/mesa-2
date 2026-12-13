@@ -248,7 +248,8 @@ const WORKER = [process.env.MESA2_WORKER, path.join(RAIZ, '..', 'wt-w018'), path
         $: (s) => (s === '#modalPlataforma' && st.modal ? {} : null), document: { querySelector: (s) => (s === '.modal' && st.modal ? {} : null), activeElement: null },
         abrirPlataformaDia: (o) => { reg.abiertos.push(o); return true; },
       }, { consts: ['_platDia', 'CIERRES_NYSE', 'PLATAFORMAS_DIA', 'CUENTAS_MOOMOO', 'PLAT_PREGUNTA_DESDE_MIN', 'PLAT_PREGUNTA_HASTA_MIN'],
-        prefijo: 'let sesionActiva = { user: { id: "u1" } }; const _plan = { ts: 0 };', sufijo: 'const __st = (ts) => { _plan.ts = ts; };', extras: ['__st'] });
+        prefijo: 'let sesionActiva = { user: { id: "u1" } }; const _plan = { ts: 0, leidaOk: 0, vuelo: null };',
+        sufijo: 'const __st = (ts) => { _plan.ts = ts; _plan.leidaOk = ts; }; const __plan = () => _plan;', extras: ['__st', '__plan'] });
       M.__st(st.ts);
       return { M, reg, st };
     };
@@ -293,8 +294,48 @@ const WORKER = [process.env.MESA2_WORKER, path.join(RAIZ, '..', 'wt-w018'), path
       const K = armar({ ts: 0 }); K.M._platDia.listo = true;
       igual(await K.M.preguntarPlataformaSiToca('ruta'), false, 'con solo la caché del equipo (quizá de ayer: otro equipo pudo confirmarla hoy), el redibujo no pregunta: espera a leer plan_usuario');
     }
+    // rev (jueces) · «leida» = una lectura que TERMINÓ bien en esta carga, y la que va en camino al abrir se espera
+    {
+      // la del primer ruta() va en camino (red lenta del arranque); el equipo tiene la fila de AYER y Andrés ya confirmó hoy en el iPhone
+      const { M, reg, st } = armar({ ts: 0 }); M._platDia.listo = true;
+      const pl = M.__plan(); pl.ts = Date.now();   // empezada (el tope de 20 s) pero sin respuesta
+      let soltar; pl.vuelo = new Promise(r => { soltar = r; });
+      const q = M.preguntarPlataformaSiToca('abrir');
+      await respirar();
+      igual([reg.abiertos, reg.lecturas], [[], 0], 'al abrir con la lectura de plan_usuario EN CAMINO: espera a esa (ni cuadro con la fila de ayer ni otra lectura)');
+      st.fila = { user_id: 'u1', plataforma: 'moomoo', plataforma_cuenta: 'MARGIN', plataforma_fecha: DIA }; pl.leidaOk = Date.now(); soltar(st.fila);
+      igual([await q, reg.abiertos], [false, []], '…llega confirmada hoy (en otro equipo): no sale el cuadro que se abría y se cerraba solo');
+    }
+    {
+      const { M, reg } = armar({ ts: 0 }); M._platDia.listo = true;
+      const pl = M.__plan(); pl.ts = Date.now();
+      let soltar; pl.vuelo = new Promise(r => { soltar = r; });
+      const q = M.preguntarPlataformaSiToca('volver');
+      soltar(null);   // la lectura FALLA (sin red): _plan.ts quedó puesto, leidaOk no
+      igual([await q, reg.abiertos, reg.lecturas], [false, [], 0], 'la lectura en camino falla: sin una lectura buena, no se pregunta con la caché del equipo (quizá de ayer)');
+      igual([await M.preguntarPlataformaSiToca('ruta'), reg.abiertos], [false, []], '…ni en el redibujo de cada minuto (antes bastaba con _plan.ts > 0, que se pone ANTES del await)');
+      pl.leidaOk = Date.now();
+      igual([await M.preguntarPlataformaSiToca('ruta'), reg.abiertos], [true, ['auto']], 'con la primera lectura buena (la de la vista siguiente), el redibujo pregunta');
+    }
     const pr = extraer('preguntarPlataformaSiToca');
-    assert(/if \(motivo === 'abrir' \|\| motivo === 'volver'\) \{\s*_platDia\.masTarde = '';\s*try \{ await cargarPlanUsuario\(\); \}/.test(pr) && (pr.match(/await /g) || []).length === 1, 'solo «abrir» y «volver» leen la red; «ruta» decide con lo que hay');
+    assert(/if \(motivo === 'abrir' \|\| motivo === 'volver'\) \{\s*_platDia\.masTarde = '';[\s\S]*?try \{ await \(_plan\.vuelo \|\| cargarPlanUsuario\(\)\); \}/.test(pr) && (pr.match(/await /g) || []).length === 1, 'solo «abrir» y «volver» leen la red (o esperan la lectura en camino); «ruta» decide con lo que hay');
+    assert(/leida: _plan\.leidaOk > 0/.test(pr) && !/_plan\.ts > 0/.test(pr), 'leida = leidaOk (una lectura que terminó bien), no _plan.ts');
+    {
+      // cargarPlanUsuario anota la lectura en camino y leidaOk SOLO con una respuesta buena (la real, con un supabase de juguete)
+      let soltarR; const resp = { data: { user_id: 'u1', plan: 'PLAN_10', plataforma: 'moomoo', plataforma_cuenta: 'MARGIN', plataforma_fecha: DIA }, error: null };
+      const sbL = { from: () => ({ select: () => ({ eq: () => ({ maybeSingle: () => new Promise(r => { soltarR = r; }) }) }) }) };
+      const G = construir(['cargarPlanUsuario', 'planUid', 'planGuardarCache', 'planFilaCache'], { sb: sbL, localStorage: C.localStorageFalso() },
+        { consts: ['_plan', 'PLAN_K'], prefijo: 'const sesionActiva = { user: { id: "u1" } };' });
+      const q1 = G.cargarPlanUsuario();
+      igual([G._plan.ts > 0, G._plan.leidaOk, G._plan.vuelo === null], [true, 0, false], 'empezada: _plan.ts puesto (el tope), leidaOk aún 0 y la lectura en _plan.vuelo');
+      igual(await G.cargarPlanUsuario(), null, 'otra llamada sin forzar dentro de los 20 s: la caché (sin esperar), como siempre');
+      soltarR(resp); await q1;
+      igual([G._plan.leidaOk > 0, G._plan.vuelo, G.planFilaCache().plataforma_fecha], [true, null, DIA], 'terminada bien: leidaOk, sin vuelo y la fila nueva');
+      const G2 = construir(['cargarPlanUsuario', 'planUid', 'planGuardarCache', 'planFilaCache'], { sb: { from: () => ({ select: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve({ data: null, error: { message: 'sin red' } }) }) }) }) }, localStorage: C.localStorageFalso() },
+        { consts: ['_plan', 'PLAN_K'], prefijo: 'const sesionActiva = { user: { id: "u1" } };' });
+      await G2.cargarPlanUsuario();
+      igual([G2._plan.ts > 0, G2._plan.leidaOk, G2._plan.vuelo, G2._plan.err], [true, 0, null, 'sin red'], 'una lectura que FALLA: leidaOk sigue en 0 (no cuenta como leída)');
+    }
   }
 
   // ════════════════ 8. el módulo ENTERO (elegir, cuadro, etiqueta, orden lista, aviso de las 9:00, ⚙) ════════════════
@@ -421,9 +462,10 @@ const WORKER = [process.env.MESA2_WORKER, path.join(RAIZ, '..', 'wt-w018'), path
     R.ev(`olLimite('${claveHoy}', 'x')`); R.ev(`olCopiar('${claveHoy}', 'sl')`);
     igual([R.copias.length, R.toasts.includes('Aún no hay ese valor: pon un límite válido.')], [3, true], 'sin un límite válido no se copia nada (ni «undefined»)');
     R.ev(`olLimite('${claveHoy}', '1.9')`);
-    // la orden de E*TRADE/Schwab desde la tarjeta: con el límite y los contratos de la orden lista
+    // rev (jueces): lo tocado en la orden lista de MOOMOO no pasa a la orden de E*TRADE (el «Operar en E*TRADE» de la fila del
+    // Copiloto sigue ahí con la del día en moomoo): antes abría con estos contratos (calculados con el saldo de moomoo) y el límite
     igual(R.ev(`JSON.stringify(ordenListaPre({ senal_id: 101, symbol: 'TSLA', direccion: 'CALL', proposito: 'entrada', limitPrice: '1.85', broker: 'etrade' }))`),
-      JSON.stringify({ senal_id: 101, symbol: 'TSLA', direccion: 'CALL', proposito: 'entrada', limitPrice: '1.90', broker: 'etrade', cantidad: 2 }), '«Operar en…» de esa señal abre la orden con el límite (1.90) y los contratos (2) de su orden lista');
+      JSON.stringify({ senal_id: 101, symbol: 'TSLA', direccion: 'CALL', proposito: 'entrada', limitPrice: '1.85', broker: 'etrade' }), 'orden lista de moomoo (2 contratos y 1.90 tocados) y orden de E*TRADE: intacta (el formulario prearma con el saldo de E*TRADE)');
     const intacta = { proposito: 'salida_gtc', posicion_id: 5, senal_id: 101, limitPrice: '2.06' };
     igual(R.ev(`JSON.stringify(ordenListaPre(${JSON.stringify(intacta)}))`), JSON.stringify(intacta), 'una salida (o cualquier orden que no sea la entrada de una señal) pasa intacta');
     igual(R.ev(`JSON.stringify(ordenListaPre({ proposito: 'entrada', senal_id: 999, limitPrice: '1.00' }))`), JSON.stringify({ proposito: 'entrada', senal_id: 999, limitPrice: '1.00' }), 'otra señal sin orden lista tocada: intacta (el formulario prearma como siempre)');
@@ -438,11 +480,69 @@ const WORKER = [process.env.MESA2_WORKER, path.join(RAIZ, '..', 'wt-w018'), path
     assert(/Orden lista · E\*TRADE<\/b><span class="fresco">solo en pantalla<\/span>/.test(alt) && /Conecta E\*TRADE para operar/.test(alt), 'armar para otra plataforma: E*TRADE (sin sesión aquí: «Conecta E*TRADE para operar»), solo en pantalla');
     igual([R.ev('plataformaDiaActual().plataforma'), R.sb.llamadas.filter(l => l.cadena.some(c => ['insert', 'update', 'upsert', 'delete'].includes(c[0]))).length], ['moomoo', 0], '…no guarda nada: la del día sigue siendo moomoo');
     assert(/<span class="avsenol">Orden lista · moomoo · margen/.test(R.ev('pintarAvisosSenal()')), 'la tarjeta flotante sigue con la del día');
+    assert(/<b class="mono">1<\/b>/.test(alt) && /sin saldo de E\*TRADE en la Mesa: 1 contrato/.test(alt) && !/a mano/.test(alt) && /value="1\.85"/.test(alt),
+      'lo tocado en moomoo (2 contratos, 1.90) no se ve en la de E*TRADE (la suya: sin saldo, 1 contrato, el ask): lo tecleado va POR PLATAFORMA', alt);
+    igual(R.ev(`JSON.stringify(ordenListaPre({ senal_id: 101, proposito: 'entrada', limitPrice: '1.85', broker: 'etrade' }))`), JSON.stringify({ senal_id: 101, proposito: 'entrada', limitPrice: '1.85', broker: 'etrade' }),
+      'armada para E*TRADE pero SIN sesión aquí (el formulario abriría otro bróker): intacta');
     R.ev(`olLimite('${claveHoy}', '2.00')`);
     igual(R.N('#ols_' + idHoy).innerHTML, 'al llenarse: GTC a 2.22 (+10 %) · si baja a 1.60 (−20 %) te aviso con Cortar', 'E*TRADE: teclear el límite (2.00) repinta en sitio la salida (GTC 2.22 · corte 1.60)');
     R.ev(`olLimite('${claveHoy}', '1.9')`);
     R.ev(`olAlternar('${claveHoy}')`); R.ev(`olAlternar('${claveHoy}')`);
     assert(/Orden lista · moomoo · margen<\/b><a /.test(R.ev(`tarjetaSenalInforme(${JSON.stringify(s)}, PLANES.PLAN_10)`)), 'E*TRADE → Schwab → moomoo: de vuelta a la del día (sin «solo en pantalla»)');
+  }
+  {
+    // d2) rev (jueces): la orden de E*TRADE sale con lo que DICE su orden lista (la de E*TRADE): el límite y los contratos, también
+    // los del presupuesto sin tocar; y el formulario REAL (abrirOrden) no los recalcula con su propia lectura del saldo
+    const R = cargar({ hash: '#/informe', almacen: { mz_et_tok: 't', mz_et_sec: 's', mz_et_dia: HOY },
+      enrutar: (t) => (t === 'cuenta_snapshots' ? { data: [{ broker: 'etrade', saldo_neto: 20000 }], error: null } : { data: [], error: null }) });
+    await respirar();
+    R.ev("sesionActiva = { user: { id: 'u1' } };");
+    igual(R.ev('JSON.stringify(brokersOperables())'), '["etrade"]', 'E*TRADE con sesión en este equipo');
+    R.almacen.mz_plan_usuario = filaPlan({ plataforma: 'etrade', plataforma_cuenta: null });
+    R.ev("olUsuario('u1'); _ol.saldos.filas = [{ broker: 'etrade', saldo_neto: 5000, capturado_at: new Date().toISOString() }, { broker: 'moomoo', saldo_neto: 10000, capturado_at: new Date().toISOString() }]; _ol.saldos.ts = Date.now();");
+    const s = senHoy();
+    const inf = R.ev(`tarjetaSenalInforme(${JSON.stringify(s)}, PLANES.PLAN_10)`);
+    assert(/Orden lista · E\*TRADE<\/b>/.test(inf) && /<b class="mono">9<\/b>/.test(inf) && /Operar en E\*TRADE/.test(inf), 'la del día es E*TRADE: 9 contratos (35 % de $5,000 ÷ $185) y «Operar en E*TRADE»');
+    const base = { senal_id: 101, symbol: 'TSLA', direccion: 'CALL', proposito: 'entrada', limitPrice: '1.85', broker: 'etrade' };
+    igual(R.ev(`JSON.stringify(ordenListaPre(${JSON.stringify(base)}))`), JSON.stringify(Object.assign({}, base, { cantidad: 9, cantidad_lista: true })),
+      'sin tocar nada: la orden abre con los 9 de la tarjeta (los del presupuesto: cantidad_lista) y su límite');
+    R.ev(`olMas('${claveHoy}', 1)`); R.ev(`olLimite('${claveHoy}', '1,80')`);
+    igual(R.ev(`JSON.stringify(ordenListaPre(${JSON.stringify(base)}))`), JSON.stringify(Object.assign({}, base, { limitPrice: '1.80', cantidad: 10 })), 'tocados (+ y 1,80): a mano, con el límite tecleado');
+    igual(R.ev(`JSON.stringify(ordenListaPre(${JSON.stringify(Object.assign({}, base, { broker: 'schwab' }))}))`), JSON.stringify(Object.assign({}, base, { broker: 'schwab' })), 'la orden de OTRO bróker (Schwab): intacta');
+    // la tarjeta alternada a moomoo: lo de E*TRADE no se ve ahí ni pasa; la flotante sigue con la del día (E*TRADE, lo tocado)
+    R.ev(`olAlternar('${claveHoy}')`); R.ev(`olAlternar('${claveHoy}')`);
+    const moo = R.ev(`tarjetaSenalInforme(${JSON.stringify(s)}, PLANES.PLAN_10)`);
+    assert(/Orden lista · moomoo<\/b><span class="fresco">solo en pantalla/.test(moo) && /<b class="mono">18<\/b>/.test(moo) && /value="1\.85"/.test(moo), 'alternada a moomoo: sus 18 (35 % de $10,000) y el ask, no lo tocado para E*TRADE');
+    igual(R.ev(`JSON.stringify(ordenListaPre(${JSON.stringify(base)}))`), JSON.stringify(base), 'y «Operar en E*TRADE» con la tarjeta armada para moomoo: intacta');
+    R.ev(`_senAv.avisos.set('${claveHoy}', { modo: 'nueva', s: ${JSON.stringify(s)}, mov: null, sinSonido: false }); senalesVistasLeer = () => ({}); senalQuitada = () => false;`);
+    assert(/<span class="avsenol">Orden lista · E\*TRADE: 10 × límite 1\.80 · al llenarse GTC 2\.00 · corte 1\.44<\/span>/.test(R.ev('pintarAvisosSenal()')), 'la tarjeta flotante: la del día (E*TRADE) con lo tocado PARA ELLA', R.ev('pintarAvisosSenal()'));
+    R.ev(`olAlternar('${claveHoy}')`);   // moomoo → E*TRADE (la del día)
+    // sin saldo de E*TRADE en la tarjeta: solo el límite (el formulario prearma con lo que lea, como siempre)
+    R.ev("_ol.saldos.filas = [{ broker: 'moomoo', saldo_neto: 10000, capturado_at: new Date().toISOString() }]; _ol.est.clear();");
+    igual(R.ev(`JSON.stringify(ordenListaPre(${JSON.stringify(base)}))`), JSON.stringify(base), 'sin saldo de E*TRADE en la tarjeta («…: 1 contrato»): ningún N (el formulario prearma con el que lea)');
+    // el formulario REAL: abre con los 9 de la tarjeta y la lectura de cuenta_snapshots del formulario ($20,000) no los pisa
+    R.ev("_ol.saldos.filas = [{ broker: 'etrade', saldo_neto: 5000, capturado_at: new Date().toISOString() }];");
+    R.N('#oPt').options = []; R.N('#oPt').value = 'LIMIT'; R.N('#oTipo').value = 'CALL'; R.N('#oAcc').value = 'compra'; R.N('#oPrecio').value = '1.85'; R.N('#oQty').value = '';
+    R.ev(`abrirOrden(${JSON.stringify(base)})`);
+    const hoja = R.vivo('modalOrden');
+    assert(hoja && /id="oQty" type="number" inputmode="numeric" min="1" step="1" value="9"/.test(hoja.innerHTML) && /id="oPrecio" type="number" inputmode="decimal" step="0\.01" value="1\.85"/.test(hoja.innerHTML),
+      'abrirOrden: la hoja de E*TRADE abre con 9 contratos y el límite 1.85 de la tarjeta');
+    igual([R.ev('_ord.qtyManual'), R.ev('_ord.qtyLista')], [true, true], 'los de la tarjeta sin tocar: no se prearman encima…');
+    R.N('#oQty').value = '9';
+    await respirar(); await respirar(); await respirar();
+    igual([R.ev('!!_ord.ctx'), R.ev('_ord.ctx.saldoBroker'), R.N('#oQty').value], [true, 20000, '9'], '…ni cuando el formulario lee su saldo ($20,000): sigue diciendo 9, lo mismo que la tarjeta');
+    hoja.listeners.input({ target: { id: 'oPrecio' } });
+    igual([R.ev('_ord.qtyManual'), R.ev('_ord.qtyLista'), R.N('#oQty').value], [false, false, 37], 'cambiar el límite EN el formulario: se prearma como siempre (35 % de $20,000 ÷ $185 = 37)');
+    R.ev('cerrarOrden()');
+    R.ev(`abrirOrden(${JSON.stringify(Object.assign({}, base, { cantidad: 10 }))})`);
+    igual([R.ev('_ord.qtyManual'), R.ev('_ord.qtyLista')], [true, false], 'los tocados con − / + en la tarjeta (sin cantidad_lista) son «a mano»…');
+    R.vivo('modalOrden').listeners.input({ target: { id: 'oPrecio' } });
+    igual(R.ev('_ord.qtyManual'), true, '…y cambiar el límite en el formulario no los toca');
+    R.ev(`abrirOrden(${JSON.stringify(Object.assign({}, base, { cantidad: 9, cantidad_lista: true }))})`);
+    R.vivo('modalOrden').listeners.input({ target: { id: 'oQty' } });
+    R.vivo('modalOrden').listeners.input({ target: { id: 'oPrecio' } });
+    igual([R.ev('_ord.qtyManual'), R.ev('_ord.qtyLista')], [true, false], 'teclear la cantidad en el formulario: a mano (ya no se suelta con el límite)');
+    R.ev('cerrarOrden()');
   }
   {
     // e) el Copiloto: la orden lista debajo de «Operar en…», y ese botón para la plataforma del día con sesión aquí
@@ -457,6 +557,10 @@ const WORKER = [process.env.MESA2_WORKER, path.join(RAIZ, '..', 'wt-w018'), path
     if (ops.includes('schwab')) assert(/Operar en Charles Schwab<\/button><\/div>/.test(cop), 'el día es Schwab y tiene sesión aquí: «Operar en Charles Schwab» (aunque este equipo tuviera E*TRADE)', cop.slice(0, 200));
     else assert(/Operar en E\*TRADE<\/button><\/div>/.test(cop), 'sin sesión de Schwab aquí: el de siempre');
     assert(/<\/button><\/div>(<div class="sencadav">[^<]*<\/div>)?<div class="ordlista" id="ol_[^"]+" data-plat="schwab">/.test(cop) && /«Operar en…» \(arriba\)/.test(cop) && !/olbtn/.test(cop), 'la orden lista va debajo de la fila (Registrar mi fill · Operar en…), sin un botón repetido');
+    // rev (jueces): sin sesión de esa plataforma aquí, la nota no promete que «Operar en…» (el de otro bróker) lleve estos contratos
+    const pS = R.ev(`ordenListaPuraHtml(Object.assign(olContexto('${claveHoy}', ${JSON.stringify(s)}, 'copiloto'), { operable: false }))`);
+    assert(/Sin sesión de Schwab en este equipo: conéctala \(Cuentas\) para comprar aquí con estos contratos y este límite\./.test(pS) && !/«Operar en…» \(arriba\)/.test(pS), 'sin sesión de Schwab aquí: «conéctala», no «Operar en… abre la orden con estos contratos»');
+    igual(R.ev(`olContexto('${claveHoy}', ${JSON.stringify(s)}, 'copiloto').operable`), ops.includes('schwab'), 'olContexto dice si la plataforma de la orden lista tiene sesión aquí');
     const reg = R.ev(`tarjetaSenal(${JSON.stringify(s)}, [{ senal_id: ${s.id} }], { elegida: 'etrade', ops: [] })`);
     assert(!/ordlista/.test(reg) && /ya registraste tu fill/.test(reg), 'con el fill ya registrado: sin orden lista');
     R.almacen.mz_plan_usuario = filaPlan({ plataforma: null, plataforma_cuenta: null, plataforma_fecha: null });
@@ -470,7 +574,51 @@ const WORKER = [process.env.MESA2_WORKER, path.join(RAIZ, '..', 'wt-w018'), path
     igual([R.ev('ordenListaEnUso()'), R.ev('copilotoEnUso()')], [true, true], 'con el límite de una orden lista enfocado: en uso (el Copiloto no se repinta entero)');
     R.win.document.activeElement = null;
     igual([R.ev('ordenListaEnUso()'), R.ev('copilotoEnUso()')], [false, false], 'sin foco: no');
-    assert(/if \(!ordenListaEnUso\(\)\) \$\('#vista'\)\.innerHTML = h;/.test(extraer('vistaInforme')), 'el Informe tampoco pisa el campo (espera al siguiente redibujo)');
+    assert(/if \(!ordenListaEnUso\('informe'\)\) \{ \$\('#vista'\)\.innerHTML = h; vistaAnotar\('informe'\); \}/.test(extraer('vistaInforme')), 'el Informe tampoco pisa el campo (espera al siguiente redibujo) y anota que #vista es el Informe');
+    assert(/pintarConservandoFoco\(\$\('#vista'\), h\); vistaAnotar\('copiloto'\);/.test(extraer('vistaCopiloto')), '…y el Copiloto, que lo es él');
+    // rev (jueces) · el foco OLVIDADO en un .olin no congela nada ni frena otra pestaña
+    R.win.document.activeElement = campo; R.ev('_ol.foco = null;');
+    vista.dataset = { tab: 'informe' };
+    igual([R.ev("ordenListaEnUso('informe')"), R.ev("ordenListaEnUso('copiloto')"), R.ev('copilotoEnUso()')], [true, false, false],
+      'el .olin del INFORME enfocado: frena el Informe, no el Copiloto (el aviso tocado ya no deja el Informe con el título «Copiloto» y la señal sin abrir)');
+    vista.dataset = { tab: 'copiloto' };
+    igual([R.ev("ordenListaEnUso('informe')"), R.ev('copilotoEnUso()')], [false, true], 'el del COPILOTO: frena el Copiloto, no el Informe (en el iPhone ruta() no vacía #vista)');
+    const gin = { tagName: 'INPUT', classList: { contains: (c) => c === 'gin' }, id: 'g_x' };
+    vista.contains = (a) => a === campo || a === gin;
+    R.win.document.activeElement = gin;
+    igual(R.ev('copilotoEnUso()'), true, 'un .gin del gestor en el Copiloto: en uso como siempre (sin tope de tiempo)');
+    vista.dataset = { tab: 'informe' };
+    igual(R.ev('copilotoEnUso()'), false, '…pero no si #vista ya no es el Copiloto');
+    R.win.document.activeElement = campo; vista.dataset = { tab: 'informe' };
+    R.ev('_ol.foco = null;'); igual(R.ev("ordenListaEnUso('informe')"), true, 'foco recién visto: en uso');
+    R.ev('_ol.tecla = Date.now() - 14000;'); igual(R.ev("ordenListaEnUso('informe')"), true, 'a los 14 s sin teclas: todavía');
+    R.ev('_ol.tecla = Date.now() - 16000;'); igual(R.ev("ordenListaEnUso('informe')"), false, 'a los 16 s sin teclas (en el iPhone el teclado decimal no tiene «Listo»): el Informe se vuelve a pintar (la E5 de 9:45, «caducada», los tickers)');
+    R.ev(`olLimite('${claveHoy}', '1.8')`);
+    igual([R.ev("ordenListaEnUso('informe')"), R.ev('OL_EN_USO_MS')], [true, 15000], 'una tecla (olLimite) lo vuelve a frenar 15 s');
+    // al CAMBIAR de pestaña, el campo enfocado de la que se deja se suelta (blur)
+    let blurs = 0; campo.blur = () => { blurs++; }; gin.blur = () => { blurs++; };
+    igual([R.ev('soltarCampoVista()'), blurs], [true, 1], 'soltarCampoVista: blur del .olin enfocado en #vista');
+    R.win.document.activeElement = gin; igual([R.ev('soltarCampoVista()'), blurs], [true, 2], '…y del .gin del gestor');
+    R.win.document.activeElement = { tagName: 'INPUT', classList: { contains: () => false }, blur: () => { blurs++; } };
+    igual([R.ev('soltarCampoVista()'), blurs], [false, 2], 'otro campo (la hoja de la orden, la calculadora): no se toca');
+    R.win.document.activeElement = null;
+    const ru = extraer('ruta');
+    assert(/const vengo = _rutaTab; _rutaTab = tab;\n  if \(vengo !== tab && typeof soltarCampoVista === 'function'\) soltarCampoVista\(\);/.test(ru) && ru.indexOf('soltarCampoVista()') < ru.indexOf('return vistaInforme'), 'ruta(): al cambiar de pestaña suelta el campo ANTES de pintar la de destino');
+    {
+      // de punta a punta: Informe con el .olin enfocado → el aviso tocado lleva al Copiloto → se pinta y la señal se resalta
+      const R2 = cargar({ hash: '#/informe' });
+      await respirar();
+      R2.ev("sesionActiva = { user: { id: 'u1' } }; _rutaTab = 'informe';");
+      const v2 = R2.N('#vista'); v2.dataset = { tab: 'informe' }; v2.innerHTML = '<informe>';
+      const olin = { tagName: 'INPUT', classList: { contains: (c) => c === 'olin' }, id: 'olL_x', blur() { R2.win.document.activeElement = null; } };
+      v2.contains = (a) => a === olin; R2.win.document.activeElement = olin;
+      let resaltado = 0; R2.ev('resaltarSenalPendiente = () => {};'); R2.win.__res = () => { resaltado++; }; R2.ev('resaltarSenalPendiente = () => { __res(); };');
+      R2.win.location.hash = '#/copiloto';
+      await R2.ev('ruta()').catch(() => {});
+      for (let i = 0; i < 6; i++) await respirar();
+      igual([R2.win.document.activeElement, v2.dataset.tab, v2.innerHTML !== '<informe>', resaltado > 0], [null, 'copiloto', true, true],
+        'el .olin del Informe quedó enfocado y se toca el aviso: el Copiloto SE PINTA (data-tab copiloto) y resalta la señal (B2)');
+    }
   }
   {
     // f) el aviso de las 9:00: el mensaje del SW abre el cuadro; ?plataforma=1 al cargar lo deja para cuando haya sesión
@@ -510,9 +658,11 @@ const WORKER = [process.env.MESA2_WORKER, path.join(RAIZ, '..', 'wt-w018'), path
     igual(R.ev('pintarPlataformaDia()'), '', 'en Cuentas, nada');
     R.win.location.hash = '#/copiloto';
     assert(/Hoy operas en: <b>moomoo · margen<\/b>/.test(R.ev('pintarPlataformaDia()')), 'en el Copiloto, «Hoy operas en: moomoo · margen · Cambiar»');
-    delete R.almacen.mz_plan_usuario; R.ev('_plan.fila = undefined; _plan.ts = 0;');
+    delete R.almacen.mz_plan_usuario; R.ev('_plan.fila = undefined; _plan.ts = 0; _plan.leidaOk = 0;');
     igual(R.ev('pintarPlataformaDia()'), '', 'sin haber leído el plan: nada (no un «sin elegir» falso)');
-    R.ev('_plan.ts = 1; _plan.fila = null;');
+    R.ev('_plan.ts = 1;');
+    igual(R.ev('pintarPlataformaDia()'), '', 'rev (jueces): una lectura EMPEZADA (o fallida) tampoco cuenta como leída');
+    R.ev('_plan.leidaOk = 1; _plan.fila = null;');
     assert(/sin elegir/.test(R.ev('pintarPlataformaDia()')), 'leído y sin fila: «sin elegir · Elegir»');
     // la pregunta que salió sola se va cuando la de hoy queda confirmada (en otro equipo: llega con la lectura del plan)
     R.ev("abrirPlataformaDia('auto')");
@@ -523,6 +673,21 @@ const WORKER = [process.env.MESA2_WORKER, path.join(RAIZ, '..', 'wt-w018'), path
     R.ev("abrirPlataformaDia('cambiar')");
     R.ev(`planGuardarCache({ user_id: 'u1', plan: 'PLAN_10', plataforma: 'moomoo', plataforma_cuenta: 'MARGIN', plataforma_fecha: hoyNY() })`);
     assert(R.vivo('modalPlataforma'), '…pero el que abrió Andrés con «Cambiar» no se toca');
+    R.ev('cerrarPlataformaDia()');
+    // rev (jueces): la etiqueta va SIEMPRE justo encima de #vista, debajo de las franjas: #avisoPush llega después (espera su
+    // consulta) y se insertaba DEBAJO de la etiqueta (con la franja fija de «versión nueva», la etiqueta quedaba primera y tapada)
+    const padre = { hijos: [], insertBefore(n, ref) { this.hijos = this.hijos.filter(x => x !== n); const i = this.hijos.indexOf(ref); this.hijos.splice(i < 0 ? this.hijos.length : i, 0, n); n.parentNode = this; this.movidas = (this.movidas || 0) + 1; } };
+    const pd = R.N('#platDia'), ap = R.N('#avisoPush'), vi = R.N('#vista');
+    padre.hijos = [pd, ap, vi]; [pd, ap, vi].forEach(n => { n.parentNode = padre; });
+    Object.defineProperty(pd, 'nextSibling', { get: () => padre.hijos[padre.hijos.indexOf(pd) + 1] || null, configurable: true });
+    R.ev('pintarPlataformaDia()');
+    igual(padre.hijos.map(n => n.id), ['#avisoPush', '#platDia', '#vista'], 'la franja de avisos llegó después y quedó debajo: la etiqueta se mueve justo encima de #vista');
+    R.ev('pintarPlataformaDia()');
+    igual(padre.movidas, 1, 'ya en su sitio: no se vuelve a tocar el DOM');
+    R.win.location.hash = '#/cuentas'; padre.hijos = [pd, ap, vi];
+    R.ev('pintarPlataformaDia()');
+    igual([padre.hijos.map(n => n.id), padre.movidas], [['#platDia', '#avisoPush', '#vista'], 1], 'sin etiqueta (en Cuentas, vacía): no se mueve nada');
+    R.win.location.hash = '#/copiloto';
   }
   {
     // h) window.MZ, doctrina (nada envía órdenes ni escribe salvo la plataforma), CSS, versión, sw.js
@@ -547,6 +712,11 @@ const WORKER = [process.env.MESA2_WORKER, path.join(RAIZ, '..', 'wt-w018'), path
     const css = (INDEX.match(/<style>[\s\S]*?<\/style>/) || [''])[0];
     ['.platdiaw{', '.platdiaw:empty{display:none}', '.platbtns{display:grid;grid-template-columns:1fr 1fr', '.platbtn.on{', '.ordlista{', '.ordlista.cad{opacity:.75}', '.olfila{', 'input.olin{', '.olcp{', '.olcptodo{', '.avsent .avsenol{']
       .forEach(x => assert(css.includes(x), 'CSS: ' + x));
+    assert(css.includes('body.con-vernueva #platDia:not(:empty){margin-top:calc(var(--vernueva-alto,48px) + 8px)}'),
+      'rev (jueces): con la franja fija de «versión nueva», la etiqueta (si es la primera visible) empieza DEBAJO de ella');
+    assert(css.includes('body.con-vernueva :is(#avisoBrk,#avisoPush,#platDia):not(:empty)~:is(#avisoBrk,#avisoPush,#platDia):not(:empty){margin-top:2px}')
+      && css.indexOf(':is(#avisoBrk,#avisoPush,#platDia):not(:empty)~') > css.indexOf('body.con-vernueva #avisoPush:not(:empty){'),
+      '…y las que van debajo de la primera visible, pegadas (2 px, el de siempre): sin el hueco repetido bajo una franja');
     assert(/\.ordlista\{[^}]*overflow-wrap:anywhere/.test(css) && /\.platbtn\{[^}]*overflow-wrap:anywhere/.test(css) && /\.platdia\{[^}]*overflow-wrap:anywhere/.test(css), 'a 375 px nada desborda de lado');
     assert(/config\.js\?v=74"/.test(INDEX) && /app\/main\.js\?v=74"/.test(INDEX) && /const VER = 'mesa2-v63';/.test(SW), 'la versión sigue v74 (index ?v=74, sw mesa2-v63)');
     const corr = fs.readFileSync(path.join(__dirname, 'correr_suites.sh'), 'utf8');

@@ -582,6 +582,7 @@ async function ruta() {
   // v63 rev: al ENTRAR en el Informe desde otra pestaña en la computadora, .inf/.ancho ya ensanchan #app en este tick; lo
   // de la pestaña anterior (selectores y gráficos de Tickers…) no se queda estirado a 1350 px mientras el Informe carga.
   const vengo = _rutaTab; _rutaTab = tab;
+  if (vengo !== tab && typeof soltarCampoVista === 'function') soltarCampoVista();   // v74 parte 2 rev: el campo enfocado de la pestaña que se deja
   if (tab === 'informe' && vengo !== 'informe' && typeof informeGrande === 'function' && informeGrande()) { const v = $('#vista'); if (v) v.innerHTML = ''; }
   if (tab === 'copiloto' && typeof copilotoAncho === 'function') copilotoAncho(true);           // v55: …y del Copiloto (la tabla del gestor), en el mismo tick: sin salto de ancho
   document.querySelectorAll('#nav a').forEach(a =>
@@ -671,7 +672,8 @@ async function vistaInforme(hb, velasSinTope) {
   _inf.grande = grande;
   informeAncho(true);
   // v74 parte 2 (E2): con el límite de una «Orden lista» enfocado, el redibujo automático espera (como el gestor del Copiloto)
-  if (!ordenListaEnUso()) $('#vista').innerHTML = h;
+  // rev (jueces): solo el del Informe ya pintado y hasta OL_EN_USO_MS sin teclas (ordenListaEnUso('informe'))
+  if (!ordenListaEnUso('informe')) { $('#vista').innerHTML = h; vistaAnotar('informe'); }
   // las velas que pasaron del tope: al terminar su lectura, UN repintado (aunque en medio lleguen varios redibujos por
   // Realtime; sin tope: con la caché ya fresca es inmediato; si falló, pregunta una vez más y dice «sin velas todavía»:
   // nunca un bucle)
@@ -2340,7 +2342,9 @@ function textoReglasPlan(plan) {
 }
 // ---- plan_usuario: fila PERSONAL cacheada en memoria y en el equipo (offline) ----
 const PLAN_K = 'mz_plan_usuario', PLAN_CACHE_MS = 20000;
-const _plan = { fila: undefined, ts: 0, err: null };
+// ts: la última lectura EMPEZADA (el tope de 20 s); leidaOk: la última fila que vino de la base (una lectura buena o lo que
+// devolvió una escritura) en ESTA carga, 0 = aún ninguna; vuelo: la lectura en camino (v74 parte 2 rev, la pregunta de la mañana).
+const _plan = { fila: undefined, ts: 0, err: null, leidaOk: 0, vuelo: null };
 function planUid() { return (typeof sesionActiva !== 'undefined' && sesionActiva && sesionActiva.user && sesionActiva.user.id) || null; }
 function planFilaCache() {
   const uid = planUid();
@@ -2349,7 +2353,7 @@ function planFilaCache() {
   return null;
 }
 function planGuardarCache(fila) {
-  _plan.fila = fila || null; _plan.ts = Date.now();
+  _plan.fila = fila || null; _plan.ts = Date.now(); _plan.leidaOk = Date.now();
   try { if (fila) localStorage.setItem(PLAN_K, JSON.stringify(fila)); else localStorage.removeItem(PLAN_K); } catch (_) {}
   // v74 parte 2 (E1): la etiqueta «Hoy operas en: …» (y ⚙) con la fila recién leída o guardada (otro equipo pudo cambiarla)
   try { if (typeof pintarPlataformaDia === 'function') pintarPlataformaDia(); } catch (_) {}
@@ -2369,14 +2373,19 @@ async function cargarPlanUsuario(forzar) {
   // v73 rev (jueces): una lectura que se CRUZA con una escritura (empezó antes de que la escritura terminara) no pisa la
   // fila recién guardada con la foto de antes; guardarPlanUsuario sube _plan.wseq al empezar y al terminar
   const w0 = _plan.wseq || 0;
-  try {
-    const { data, error } = await sb.from('plan_usuario').select('*').eq('user_id', uid).maybeSingle();
-    if (error) { _plan.err = error.message || String(error); return planFilaCache(); }
-    _plan.err = null;
-    if ((_plan.wseq || 0) !== w0) return planFilaCache();
-    planGuardarCache(data || null);
-  } catch (e) { _plan.err = String((e && e.message) || e); }
-  return planFilaCache();
+  // v74 parte 2 rev (jueces): la lectura en camino queda en _plan.vuelo (la pregunta de la plataforma al abrir la espera)
+  const p = (async () => {
+    try {
+      const { data, error } = await sb.from('plan_usuario').select('*').eq('user_id', uid).maybeSingle();
+      if (error) { _plan.err = error.message || String(error); return planFilaCache(); }
+      _plan.err = null;
+      if ((_plan.wseq || 0) !== w0) return planFilaCache();
+      planGuardarCache(data || null);
+    } catch (e) { _plan.err = String((e && e.message) || e); }
+    return planFilaCache();
+  })();
+  _plan.vuelo = p;
+  try { return await p; } finally { if (_plan.vuelo === p) _plan.vuelo = null; }
 }
 // Upsert PERSONAL en plan_usuario (onConflict user_id); devuelve la fila guardada.
 async function guardarPlanUsuario(cambios) {
@@ -2621,7 +2630,7 @@ async function vistaCopiloto(hb) {
   // → blur… sin fin; y el cursor se perdía. Se refrescan en sitio las celdas «Salta en» (los marks nuevos ya
   // están en _gestor.filas) y el gráfico sigue su camino; el redibujo entero llega al soltar el campo.
   if (copilotoEnUso()) { (_gestor.filas || []).forEach(p => pintarSaltaEnSitio(p.id)); }
-  else { pintarConservandoFoco($('#vista'), h); if (typeof resaltarSenalPendiente === 'function') resaltarSenalPendiente(true); }   // v74 (B2): el aviso tocado
+  else { pintarConservandoFoco($('#vista'), h); vistaAnotar('copiloto'); if (typeof resaltarSenalPendiente === 'function') resaltarSenalPendiente(true); }   // v74 (B2): el aviso tocado
   // v69: sin repintar #vista, la liquidez y sus insignias van EN SITIO; repintado, se anotan las líneas que quedaron en
   // #liq_lineas (el repintado en sitio solo las vuelve a escribir si cambian)
   if (copilotoEnUso()) pintarLiquidezEnSitio(); else _liq.pintadas = liqHtml ? lineasLiquidezHtml(_liq.L, gfvL, ctxL) : null;
@@ -2642,11 +2651,14 @@ async function vistaCopiloto(hb) {
 }
 // ¿Andrés está tecleando un parámetro del gestor (.gin) dentro de #vista? Entonces el Copiloto no se repinta entero.
 // v74 parte 2 (E2): …o el límite de una «Orden lista» (.olin): su campo no se pisa mientras se teclea.
+// rev (jueces): solo si #vista tiene pintado el Copiloto (data-tab), y el .olin con el tope de ordenListaEnUso.
 function copilotoEnUso() {
   try {
     const a = document.activeElement; if (!a || !a.tagName) return false;
     if (String(a.tagName).toUpperCase() !== 'INPUT' || !(a.classList && (a.classList.contains('gin') || a.classList.contains('olin')))) return false;
-    const v = $('#vista'); return !!(v && typeof v.contains === 'function' && v.contains(a));
+    const v = $('#vista'); if (!(v && typeof v.contains === 'function' && v.contains(a))) return false;
+    if (v.dataset && v.dataset.tab && v.dataset.tab !== 'copiloto') return false;
+    return a.classList.contains('gin') ? true : ordenListaEnUso('copiloto');
   } catch (_) { return false; }
 }
 // Tarjeta «Plan del día» del Plan 10%: N / 1, objetivo y corte, compañía de hoy
@@ -4285,6 +4297,7 @@ const OL_FEE = 0.02;                   // la doctrina «+$0.02» (el FEE_ORDEN d
 const OL_TICK = 0.01;                  // el centavo (TICK_ORDEN del worker)
 const OL_MAX_N = 999;                  // tope del «+» de contratos (un número de teclado, no una regla)
 const OL_SALDOS_TTL_MS = 60000;        // la lectura de cuenta_snapshots para los contratos (una consulta pequeña por minuto)
+const OL_EN_USO_MS = 15000;            // rev (jueces): el límite enfocado de una orden lista frena el redibujo hasta 15 s sin teclas
 // La pregunta sale de 4:00 a 16:00 ET (minutos NY: desde la pre-apertura y hasta el cierre). Después no hay sesión que operar y,
 // de madrugada, la Mac que pasa días a la vista no deja un cuadro abierto toda la noche (taparía la GTC automática de las 9:31).
 const PLAT_PREGUNTA_DESDE_MIN = 240;
@@ -4529,7 +4542,8 @@ function ordenListaSalidaHtml(o) {
 }
 // PURA (E2): la «Orden lista» de una tarjeta de señal. o = { clave, s, plataforma (null = sin elegir), cuenta, alt (se ve otra
 // que la del día: solo en pantalla), plan, pct, saldo, ahoraMs, limiteTxt, n, donde ('informe' | 'copiloto'), boton (el
-// «Operar en…» del Informe para E*TRADE/Schwab) }. '' si la señal no trae un contrato completo.
+// «Operar en…» del Informe para E*TRADE/Schwab), operable (E*TRADE/Schwab: false = sin sesión en este equipo) }. '' si la señal
+// no trae un contrato completo.
 //   moomoo: contrato, límite (editable), contratos con − / +, Profit Taker y Stop Loss, un «Copiar» por valor, «Copiar todo» y
 //           la nota del Bracket (se envía con la compra llena; el stop, solo en sesión regular y a mercado).
 //   E*TRADE / Schwab: contrato, límite, contratos, «Operar en…» (el de siempre: en el Copiloto es el de la fila de arriba, que
@@ -4561,7 +4575,11 @@ function ordenListaPuraHtml(o) {
     // el botón de compra de siempre (en el Copiloto es el de la fila de arriba) y, DEBAJO, la salida que pondrá la Mesa
     if (o.donde !== 'copiloto' && o.boton) h += `<div class="olbtn">${o.boton}</div>`;
     h += `<div class="olsal" id="ols_${id}">${ordenListaSalidaHtml(o)}</div>`;
-    h += o.donde === 'copiloto' ? '<div class="olnota">«Operar en…» (arriba) abre la orden con estos contratos y este límite: vista previa y PIN, como siempre.</div>'
+    // rev (jueces): sin sesión de ESA plataforma aquí (o.operable false), el «Operar en…» de la fila es el de otro bróker y abre
+    // su orden prearmada con SU saldo (ordenListaPre ya no le pasa estos contratos): no se promete lo que no hará
+    h += o.donde === 'copiloto' ? (o.operable === false
+      ? `<div class="olnota">Sin sesión de ${esc(PLAT_NOMBRE[o.plataforma] || o.plataforma)} en este equipo: conéctala (Cuentas) para comprar aquí con estos contratos y este límite.</div>`
+      : '<div class="olnota">«Operar en…» (arriba) abre la orden con estos contratos y este límite: vista previa y PIN, como siempre.</div>')
       : '<div class="olnota">Vista previa y PIN, como siempre.</div>';
   }
   if (cad && o.donde !== 'copiloto') h += avisoCaducadaHtml(s, o.ahoraMs);
@@ -4574,10 +4592,15 @@ function ordenListaPuraHtml(o) {
 // próxima apertura: abrir la app o volver a primer plano tras ≥ 30 s fuera). listo: arrancar() ya corrió con sesión (antes, la
 // pregunta no sale). directo: llegó por el aviso de las 9:00 (data.tipo 'plataforma'): el cuadro se abre sin más.
 const _platDia = { pend: null, n: 0, cola: Promise.resolve(), masTarde: '', listo: false, directo: false };
-// _ol: lo tecleado en cada orden lista (est: clave → { limite (texto), n }), la plataforma alternada «solo en pantalla» (alt:
-// clave → { plataforma, cuenta }), la última fila pintada de cada señal (sen: para Copiar y para la orden) y la lectura de
-// cuenta_snapshots (saldos). Por usuario y por día NY: con otro usuario u otro día empieza de cero.
-const _ol = { uid: null, dia: '', est: new Map(), alt: new Map(), sen: new Map(), saldos: { filas: null, ts: 0, vuelo: null, err: null } };
+// _ol: lo tecleado en cada orden lista (est: olEstK(clave, plataforma) → { limite (texto), n }), la plataforma alternada «solo en
+// pantalla» (alt: clave → { plataforma, cuenta }), la última fila pintada de cada señal (sen: para Copiar y para la orden) y la
+// lectura de cuenta_snapshots (saldos). Por usuario y por día NY: con otro usuario u otro día empieza de cero.
+// rev (jueces): lo tecleado va POR PLATAFORMA: los 13 contratos tocados con «+» para el saldo de moomoo no son los de E*TRADE (ni
+// se ven en su orden lista ni pasan a su formulario). foco/tecla: el .olin enfocado y la hora de su última tecla (o de cuando se
+// vio el foco): un foco olvidado deja de frenar el redibujo a los OL_EN_USO_MS.
+const _ol = { uid: null, dia: '', est: new Map(), alt: new Map(), sen: new Map(), saldos: { filas: null, ts: 0, vuelo: null, err: null }, foco: null, tecla: 0 };
+// PURA: la clave de lo tecleado en la orden lista de la señal `c` armada para `plat`.
+function olEstK(c, plat) { return String(c == null ? '' : c) + '·' + String(plat || ''); }
 function olUsuario(uid) {
   const hoy = hoyNY();
   if (_ol.uid === uid && _ol.dia === hoy) return;
@@ -4601,7 +4624,7 @@ function pintarPlataformaDia() {
   let html = '';
   try {
     const tab = (location.hash.replace('#/', '') || 'informe');
-    if (sesionActiva && (tab === 'informe' || tab === 'copiloto') && (_plan.ts > 0 || planFilaCache() || _platDia.pend)) html = etiquetaPlataformaHtml(plataformaDiaActual(), hoyNY());
+    if (sesionActiva && (tab === 'informe' || tab === 'copiloto') && (_plan.leidaOk > 0 || planFilaCache() || _platDia.pend)) html = etiquetaPlataformaHtml(plataformaDiaActual(), hoyNY());
   } catch (_) { html = ''; }
   try {
     let el = $('#platDia');
@@ -4614,6 +4637,12 @@ function pintarPlataformaDia() {
       }
     }
     if (el && el._html !== html) { el.innerHTML = html; el._html = html; }
+  } catch (_) {}
+  // rev (jueces): siempre JUSTO encima de #vista, debajo de las franjas (#avisoBrk, #avisoPush): la de avisos llega después (espera
+  // su consulta) y se metía debajo de la etiqueta; con la franja fija de «versión nueva» la etiqueta quedaba primera y tapada
+  try {
+    const el = $('#platDia'), v = $('#vista');
+    if (html && el && v && v.parentNode && el.parentNode === v.parentNode && el.nextSibling !== v) v.parentNode.insertBefore(el, v);
   } catch (_) {}
   pintarCuentaPlataforma();
   // la pregunta que salió sola y sigue abierta se va si la de hoy ya está confirmada (p. ej. en el iPhone; la Mac lo ve en la
@@ -4687,7 +4716,10 @@ async function preguntarPlataformaSiToca(motivo) {
     if (!sesionActiva || !_platDia.listo) return false;
     if (motivo === 'abrir' || motivo === 'volver') {
       _platDia.masTarde = '';
-      try { await cargarPlanUsuario(); } catch (_) {}
+      // rev (jueces): con una lectura de plan_usuario EN CAMINO (la del primer ruta(), con la red lenta del arranque) se espera
+      // a ESA: sin forzar, cargarPlanUsuario() veía la caché «fresca» y devolvía la fila de ayer del equipo, y el cuadro salía y
+      // se cerraba solo al llegar la lectura (Andrés ya la había confirmado hoy en otro equipo). Sin ninguna, la de siempre
+      try { await (_plan.vuelo || cargarPlanUsuario()); } catch (_) {}
       if (!sesionActiva) return false;
     }
     if (_platDia.directo) { _platDia.directo = false; return abrirPlataformaDia('push'); }
@@ -4695,8 +4727,9 @@ async function preguntarPlataformaSiToca(motivo) {
     const hoy = hoyNY();
     let ocupado = false;
     try { ocupado = !!document.querySelector('.modal') || campoConTexto(document.activeElement); } catch (_) { ocupado = true; }
-    // leida: plan_usuario leído en ESTA carga (la caché del equipo puede ser de ayer: otro equipo pudo confirmarla hoy)
-    if (!debePreguntarPlataforma({ est: plataformaDiaActual(), hoy, min: minutoNY(), leida: _plan.ts > 0, masTarde: _platDia.masTarde === hoy, ocupado })) return false;
+    // leida: plan_usuario leído en ESTA carga (la caché del equipo puede ser de ayer: otro equipo pudo confirmarla hoy). rev
+    // (jueces): una lectura que TERMINÓ bien (leidaOk), no una empezada (ts se pone antes del await, también si falla)
+    if (!debePreguntarPlataforma({ est: plataformaDiaActual(), hoy, min: minutoNY(), leida: _plan.leidaOk > 0, masTarde: _platDia.masTarde === hoy, ocupado })) return false;
     return abrirPlataformaDia('auto');
   } catch (_) { return false; }
 }
@@ -4747,13 +4780,16 @@ function olBoton(plat, s) {
   if (ops.includes(plat)) return botonOrden({ elegida: plat, ops }, preOrdenDeSenal(s), 'Operar en');
   return `<button class="pri" onclick="MZ.conectar('${esc(plat)}')">Conecta ${esc(BROKER_NOMBRE[plat] || plat)} para operar</button>`;
 }
-// Todo lo que la orden lista de la señal necesita, de la memoria (sin red).
-function olContexto(c, s, donde) {
-  const { ver, alt } = olVer(c);
-  const plan = planActivo(), e = _ol.est.get(c) || {}, plat = (ver && ver.plataforma) || null;
+// Todo lo que la orden lista de la señal necesita, de la memoria (sin red). forzada = { plataforma, cuenta }: armada para esa (la
+// tarjeta flotante, la del día) y no para la que se ve en la tarjeta.
+function olContexto(c, s, donde, forzada) {
+  const vv = olVer(c), ver = forzada && forzada.plataforma ? { plataforma: forzada.plataforma, cuenta: forzada.cuenta || null } : vv.ver;
+  const alt = forzada && forzada.plataforma ? false : vv.alt;
+  const plat = (ver && ver.plataforma) || null, plan = planActivo(), e = _ol.est.get(olEstK(c, plat)) || {};
   const o = { clave: c, s, plataforma: plat, cuenta: ver ? ver.cuenta : null, alt, plan, pct: presupuestoPct(plan),
     saldo: plat ? saldoPlataforma(_ol.saldos.filas, plat, olSaldosLocales()) : null, ahoraMs: Date.now(),
     limiteTxt: e.limite != null ? e.limite : null, n: Number.isInteger(e.n) ? e.n : null, donde: donde || 'informe', boton: '' };
+  if (plat && PLATAFORMAS_ORDEN.includes(plat)) { try { o.operable = brokersOperables().includes(plat); } catch (_) { o.operable = false; } }
   if (plat && PLATAFORMAS_ORDEN.includes(plat) && o.donde === 'informe') o.boton = olBoton(plat, s);
   return o;
 }
@@ -4775,8 +4811,8 @@ function olCortaDeSenal(s) {
     const dia = plataformaDiaActual(); if (!dia.plataforma) return '';
     olUsuario(planUid());
     if (!_ol.saldos.vuelo && (!_ol.saldos.ts || Date.now() - _ol.saldos.ts > OL_SALDOS_TTL_MS)) cargarSaldosOL(false).catch(() => {});
-    const o = Object.assign(olContexto(c, s, 'aviso'), { plataforma: dia.plataforma, cuenta: dia.cuenta, boton: '' });
-    o.saldo = saldoPlataforma(_ol.saldos.filas, o.plataforma, olSaldosLocales());   // la del día, aunque en la tarjeta se vea otra
+    // la del día (su saldo y lo tecleado PARA ELLA), aunque en la tarjeta se vea otra
+    const o = Object.assign(olContexto(c, s, 'aviso', { plataforma: dia.plataforma, cuenta: dia.cuenta }), { boton: '' });
     const k = ordenListaCalc(o);
     return ordenListaCortaTxt(o.plataforma, o.cuenta, k.n, k.pr);
   } catch (_) { return ''; }
@@ -4798,19 +4834,21 @@ function olRepintarTodo() { [..._ol.sen.keys()].forEach(olRepintarRes); try { pi
 // El límite tecleado (texto tal cual: «1,9» del teclado del iPhone vale): se recalculan la salida y los contratos.
 function olLimite(clave, v) {
   const c = claveSenalValida(clave); if (!c) return;
-  const e = _ol.est.get(c) || {};
+  const ek = olEstK(c, (olVer(c).ver || {}).plataforma), e = _ol.est.get(ek) || {};
   e.limite = String(v == null ? '' : v).slice(0, 16);
-  _ol.est.set(c, e);
+  _ol.est.set(ek, e);
+  _ol.tecla = Date.now();   // rev (jueces): Andrés teclea: el redibujo espera (ordenListaEnUso) hasta OL_EN_USO_MS sin teclas
+  try { const a = document.activeElement; if (a && a.classList && a.classList.contains('olin')) _ol.foco = a; } catch (_) {}
   olRepintarRes(c);
 }
 // − / + de los contratos: desde los que se ven (los del presupuesto o los ya tocados), mínimo 1.
 function olMas(clave, d) {
   const c = claveSenalValida(clave); if (!c) return;
   const s = _ol.sen.get(c); if (!s) return;
-  const k = ordenListaCalc(olContexto(c, s, 'informe'));
-  const e = _ol.est.get(c) || {};
+  const o = olContexto(c, s, 'informe'), k = ordenListaCalc(o);
+  const ek = olEstK(c, o.plataforma), e = _ol.est.get(ek) || {};
   e.n = Math.max(1, Math.min(OL_MAX_N, k.n + (Number(d) < 0 ? -1 : 1)));
-  _ol.est.set(c, e);
+  _ol.est.set(ek, e);
   olRepintarRes(c);
 }
 // «armar para otra plataforma»: la siguiente (moomoo → E*TRADE → Schwab → moomoo), SOLO en pantalla (no se guarda nada).
@@ -4835,18 +4873,28 @@ function olCopiar(clave, que) {
   } catch (_) { toast('Copia manual: ' + v); }
 }
 // La compra desde la tarjeta de una señal («Operar en…» del Informe o de la fila del Copiloto) sale con lo que dice su orden
-// lista: el límite tecleado y los contratos tocados con − / + (sin tocar, el formulario los prearma como siempre). Solo
-// entradas de una señal; cualquier otra orden pasa intacta.
+// lista: su límite y sus contratos. Solo entradas de una señal; cualquier otra orden pasa intacta.
+// rev (jueces): SOLO si esa orden lista está armada para el bróker de la orden (y tiene sesión aquí, o el formulario abriría
+// otro): con la del día en moomoo, el «Operar en E*TRADE» de la fila abría la orden con los 13 contratos tocados para el saldo
+// de moomoo (y, con cantidad, el formulario ya no los recalculaba con el de E*TRADE). Y pasa los contratos que DICE la tarjeta
+// aunque no estén tocados (los del presupuesto, marcados cantidad_lista: el formulario no los recalcula con su propia lectura del
+// saldo hasta que cambies el límite allí); sin saldo en la tarjeta («sin saldo …: 1 contrato») no pasa ninguno: el formulario
+// prearma con lo que lea, como siempre.
 function ordenListaPre(pre) {
   try {
     if (!pre || pre.proposito !== 'entrada' || pre.senal_id == null || pre.cantidad != null || pre.accion === 'venta') return pre;
     const id = idSenal(pre.senal_id); if (!id) return pre;
-    const hit = [..._ol.sen.entries()].find(([, s]) => idSenal(s && s.id) === id);
-    const e = hit && _ol.est.get(hit[0]); if (!e) return pre;
+    const hit = [..._ol.sen.entries()].find(([, s]) => idSenal(s && s.id) === id); if (!hit) return pre;
+    const [c, s] = hit;
+    const plat = (olVer(c).ver || {}).plataforma;
+    if (!plat || !PLATAFORMAS_ORDEN.includes(plat) || pre.broker !== plat) return pre;
+    let ops = []; try { ops = brokersOperables(); } catch (_) { ops = []; }
+    if (!ops.includes(plat)) return pre;
+    const k = ordenListaCalc(olContexto(c, s, 'orden'));
     const out = Object.assign({}, pre);
-    const l = calcNum(e.limite);
-    if (e.limite != null && l > 0) out.limitPrice = l.toFixed(2);
-    if (Number.isInteger(e.n) && e.n >= 1) out.cantidad = e.n;
+    if (k.pr) out.limitPrice = k.pr.limite.toFixed(2);
+    if (k.manual) out.cantidad = k.n;
+    else if (k.auto != null) { out.cantidad = k.n; out.cantidad_lista = true; }
     return out;
   } catch (_) { return pre; }
 }
@@ -4862,11 +4910,36 @@ function plOrdenLista(pl, s) {
   return pl;
 }
 // ¿Andrés está tecleando el límite de una orden lista dentro de #vista? Entonces el redibujo automático no pisa el campo.
-function ordenListaEnUso() {
+// rev (jueces): tab = la pestaña que va a pintar: solo cuenta si #vista tiene pintada ESA (vistaEsDe; el .olin del Informe que
+// quedó enfocado no frena al Copiloto: antes, el aviso tocado dejaba el Informe con el título «Copiloto» y la señal sin abrir), y
+// solo durante OL_EN_USO_MS desde la última tecla (o desde que se vio el foco): en el iPhone el teclado decimal no tiene «Listo»
+// y un foco olvidado congelaba el Informe (ni la E5 de 9:45 ni «caducada» ni los tickers). Lo tecleado no se pierde (_ol.est).
+function ordenListaEnUso(tab) {
   try {
     const a = document.activeElement; if (!a || !a.tagName) return false;
     if (String(a.tagName).toUpperCase() !== 'INPUT' || !(a.classList && a.classList.contains('olin'))) return false;
-    const v = $('#vista'); return !!(v && typeof v.contains === 'function' && v.contains(a));
+    const v = $('#vista'); if (!(v && typeof v.contains === 'function' && v.contains(a))) return false;
+    if (tab && !vistaEsDe(tab)) return false;
+    const ahora = Date.now();
+    if (_ol.foco !== a) { _ol.foco = a; _ol.tecla = ahora; }   // un foco nuevo: cuenta desde ahora
+    return ahora - (Number(_ol.tecla) || 0) < OL_EN_USO_MS;
+  } catch (_) { return false; }
+}
+// ¿#vista tiene pintada la pestaña `tab`? vistaInforme y vistaCopiloto la anotan (data-tab) al pintar; sin anotación, sí.
+function vistaEsDe(tab) {
+  try { const v = $('#vista'), t = v && v.dataset ? v.dataset.tab : ''; return !t || t === tab; } catch (_) { return true; }
+}
+// Anota en #vista la pestaña que se acaba de pintar.
+function vistaAnotar(tab) { try { const v = $('#vista'); if (v && v.dataset) v.dataset.tab = tab; } catch (_) {} }
+// rev (jueces): al CAMBIAR de pestaña, el límite de una «Orden lista» (.olin) o el parámetro del gestor (.gin) que quedó enfocado
+// en #vista se suelta (blur): la pestaña de destino ya no cree que Andrés sigue tecleando ahí. Devuelve si soltó alguno.
+function soltarCampoVista() {
+  try {
+    const a = document.activeElement;
+    if (!a || !a.classList || !(a.classList.contains('olin') || a.classList.contains('gin'))) return false;
+    const v = $('#vista'); if (!(v && typeof v.contains === 'function' && v.contains(a))) return false;
+    if (typeof a.blur === 'function') a.blur();
+    return true;
   } catch (_) { return false; }
 }
 window.MZ = Object.assign(window.MZ || {}, { plataformaElegir, plataformaMasTarde, plataformaCambiar, olLimite, olMas, olAlternar, olCopiar });
@@ -11056,12 +11129,13 @@ function abrirOrden(pre) {
   document.body.appendChild(m);
   _ord = { pre, broker, brokerFijo: fijo, ctx: null, f: null, orden: null, previewIds: null, filaId: null, accountIdKey: null, caduca: 0, timer: null, avisos: [], avisosTxt: '',
     cadena: null, cadenaSym: null, cadenaExp: null, cadenaClave: '', cadenaTs: 0, cadenaTimer: null, cadenaErr: null, cadenaCargando: false, cadenaGen: 0, cotiz: null, cotizTs: 0, vencs: [],
-    qtyManual: pre.cantidad != null };            // cantidad explícita (p. ej. salida de una posición) → no se prearma
+    qtyManual: pre.cantidad != null,              // cantidad explícita (p. ej. salida de una posición) → no se prearma
+    qtyLista: pre.cantidad != null && pre.cantidad_lista === true };   // v74 parte 2 rev: los de la «Orden lista» sin tocar (soltarQtyLista)
   m.addEventListener('input', (e) => {
     const id = e && e.target && e.target.id;
-    if (id === 'oQty') _ord.qtyManual = true;                       // el usuario manda: no se vuelve a prearmar
+    if (id === 'oQty') { _ord.qtyManual = true; _ord.qtyLista = false; }   // el usuario manda: no se vuelve a prearmar
     if (id === 'oGtcAuto') gtcAutoGuardarDefecto(e.target.checked);
-    if (id === 'oPrecio') autoCantidad();
+    if (id === 'oPrecio') { soltarQtyLista(); autoCantidad(); }
     if (id === 'oSym' || id === 'oTipo') pintarRangoOrden();
     ajustarFormOrden(); pintarAvisosOrden(); pintarTotalOrden();
   });
@@ -11080,6 +11154,15 @@ function abrirOrden(pre) {
   cargarCtxOrden().then(() => { autoCantidad(); pintarAvisosOrden(); pintarTotalOrden(); pintarRangoOrden(); pintarCadena(); });
   cargarCadena();
   setTimeout(() => { const i = $('#oSym'); if (i && !i.value) i.focus(); }, 60);
+}
+// v74 parte 2 rev (jueces): los contratos que llegaron de la «Orden lista» SIN tocar (los del presupuesto de la tarjeta,
+// ordenListaPre) mandan al abrir —el formulario no los recalcula con su propia lectura del saldo: dice lo mismo que la tarjeta—,
+// pero si Andrés cambia el límite AQUÍ se vuelven a prearmar como siempre. Los tocados con − / + en la tarjeta son «a mano» y se
+// quedan (como los que teclea aquí). Devuelve si soltó algo.
+function soltarQtyLista() {
+  if (!_ord || !_ord.qtyLista) return false;
+  _ord.qtyLista = false; _ord.qtyManual = false;
+  return true;
 }
 // Cambio de bróker dentro del formulario: cadena, presupuesto y textos del bróker nuevo.
 function cambiarBrokerOrden(b) {
