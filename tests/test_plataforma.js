@@ -503,7 +503,10 @@ const WORKER = [process.env.MESA2_WORKER, path.join(RAIZ, '..', 'wt-w018'), path
     // la tarjeta flotante lleva la línea de la orden lista (la plataforma del día)
     R.ev(`_senAv.avisos.set('${claveHoy}', { modo: 'nueva', s: ${JSON.stringify(s)}, mov: null, sinSonido: false }); senalesVistasLeer = () => ({}); senalQuitada = () => false;`);
     const fl = R.ev('pintarAvisosSenal()');
-    assert(/<span class="avsenol">Orden lista · moomoo · margen: 2 × límite 1\.90 · Bracket TP 2\.11 · SL 1\.52<\/span>/.test(fl), 'la tarjeta flotante: «Orden lista · moomoo · margen: 2 × límite 1.90 · Bracket TP 2.11 · SL 1.52»', fl);
+    // v75 (rev jueces, spec77 A3): + la prima del límite frente al rango de la academia, en corto (la parte depende del día de hoy)
+    const rgFl = R.ev("textoRangoOrdenListaCorto(rangoOrdenLista(1.90, RANGOS_TABLA.TSLA, diaSemanaNY()))");
+    assert(/^prima \$190: dentro del rango de la academia(, fuera de la parte| y de la parte) de (hoy|la próxima sesión)$/.test(rgFl), '(v75) la prima de $190 de TSLA: dentro del rango de la academia, con la parte de hoy', rgFl);
+    assert(fl.includes('<span class="avsenol">Orden lista · moomoo · margen: 2 × límite 1.90 · Bracket TP 2.11 · SL 1.52 · ' + rgFl + '</span>'), 'la tarjeta flotante: «Orden lista · moomoo · margen: 2 × límite 1.90 · Bracket TP 2.11 · SL 1.52 · prima $190: …»', fl);
     // alternar SOLO en pantalla
     R.ev(`olAlternar('${claveHoy}')`);
     const alt = R.ev(`tarjetaSenalInforme(${JSON.stringify(s)}, PLANES.PLAN_10)`);
@@ -545,7 +548,9 @@ const WORKER = [process.env.MESA2_WORKER, path.join(RAIZ, '..', 'wt-w018'), path
     assert(/Orden lista · moomoo<\/b><span class="fresco">solo en pantalla/.test(moo) && /<b class="mono">18<\/b>/.test(moo) && /value="1\.85"/.test(moo), 'alternada a moomoo: sus 18 (35 % de $10,000) y el ask, no lo tocado para E*TRADE');
     igual(R.ev(`JSON.stringify(ordenListaPre(${JSON.stringify(base)}))`), JSON.stringify(base), 'y «Operar en E*TRADE» con la tarjeta armada para moomoo: intacta');
     R.ev(`_senAv.avisos.set('${claveHoy}', { modo: 'nueva', s: ${JSON.stringify(s)}, mov: null, sinSonido: false }); senalesVistasLeer = () => ({}); senalQuitada = () => false;`);
-    assert(/<span class="avsenol">Orden lista · E\*TRADE: 10 × límite 1\.80 · al llenarse GTC 2\.00 · corte 1\.44<\/span>/.test(R.ev('pintarAvisosSenal()')), 'la tarjeta flotante: la del día (E*TRADE) con lo tocado PARA ELLA', R.ev('pintarAvisosSenal()'));
+    const rgEt = R.ev("textoRangoOrdenListaCorto(rangoOrdenLista(1.80, RANGOS_TABLA.TSLA, diaSemanaNY()))");
+    assert(R.ev('pintarAvisosSenal()').includes('<span class="avsenol">Orden lista · E*TRADE: 10 × límite 1.80 · al llenarse GTC 2.00 · corte 1.44 · ' + rgEt + '</span>') && /^prima \$180: /.test(rgEt),
+      'la tarjeta flotante: la del día (E*TRADE) con lo tocado PARA ELLA (y su prima, $180, frente al rango)', R.ev('pintarAvisosSenal()'));
     R.ev(`olAlternar('${claveHoy}')`);   // moomoo → E*TRADE (la del día)
     // sin saldo de E*TRADE en la tarjeta: solo el límite (el formulario prearma con lo que lea, como siempre)
     R.ev("_ol.saldos.filas = [{ broker: 'moomoo', saldo_neto: 10000, capturado_at: new Date().toISOString() }]; _ol.est.clear();");

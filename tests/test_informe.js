@@ -91,11 +91,11 @@ const HOY_FIJO = '2026-10-12';   // lunes
     assert(/<div class="infdet">/.test(h) && /estrategia <b>E8 · CT15A<\/b> cambio de tendencia 15 min/.test(h), 'la estrategia con su nombre corto', h);
     assert(/sonó <b>09:31 ET<\/b>/.test(h), 'la hora NY a la que sonó (13:31Z → 09:31 ET)');
     assert(/acción al sonar <b>\$736\.80<\/b>/.test(h), 'el spot de la acción al sonar (senales.spot)');
-    assert(/rango óptimo <b>—<\/b> rango inválido \(mín &gt; máx\)/.test(h) && !/\$208–\$104/.test(h) && !/\$104–\$208/.test(h), 'un rango_vivo invertido (lo 208 > hi 104, el de la captura) NUNCA se pinta: «—» y «rango inválido»');
+    assert(/referencia por delta <b>—<\/b> rango inválido \(mín &gt; máx\)/.test(h) && !/\$208–\$104/.test(h) && !/\$104–\$208/.test(h), 'un rango_vivo invertido (lo 208 > hi 104, el de la captura) NUNCA se pinta: «—» y «rango inválido»');
     assert(/contrato sugerido <b>CALL 737\.5<\/b> · vence 10-12 · ask al sonar \$5\.45/.test(h), 'el contrato sugerido del payload.ticket (v63 rev: «ask al sonar», la foto de las 9:31, no el ask de ahora)', h);
     assert(!/· ask \$/.test(h), 'v63 rev: el ask nunca sale a secas (se leía como el de ahora)');
     const ok = D.detalleSenalInforme({ ...meta, rango_vivo: { lo: 104, hi: 208.4, exp: '2026-10-14' } });
-    assert(/rango óptimo <b>\$104–\$208<\/b> por contrato · por delta · exp 10-14/.test(ok), 'un rango válido: lo–hi por contrato (redondeado, como la tarjeta del ticker) y su expiración', ok);
+    assert(/referencia por delta <b>\$104–\$208<\/b> por contrato · exp 10-14/.test(ok) && !/rango óptimo/.test(ok), 'un rango válido: lo–hi por contrato (redondeado, como la tarjeta del ticker) y su expiración; (v75 rev jueces) rotulado «referencia por delta» (el rango óptimo es la tabla de la academia)', ok);
     const sin = D.detalleSenalInforme({ id: 5, symbol: 'SPY', estrategia_id: 'E5', titulo: 'E5 · COMPRAR PUT · SPY', creado_at: '2026-10-12T13:45:31Z' });
     assert(/estrategia <b>E5<\/b><\/span>/.test(sin) && /sonó <b>09:45 ET<\/b>/.test(sin) && !/acción al sonar/.test(sin) && !/rango óptimo/.test(sin) && !/contrato sugerido/.test(sin), 'sin spot, rango ni ticket: solo estrategia y hora (nada inventado)', sin);
     igual(D.detalleSenalInforme({ id: 6, symbol: 'SPY' }), '', 'sin nada que decir: cadena vacía');

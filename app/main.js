@@ -870,7 +870,7 @@ function estrategiaSenal(s) {
   return { id, codigo, nombre: codigo ? ESTRATEGIA_NOMBRE[codigo] : '' };
 }
 // B1 · Detalle de una señal en el Informe: estrategia, hora NY a la que sonó, la acción al sonar (senales.spot), el rango
-// óptimo de la señal (rango_vivo: lo–hi; uno invertido NUNCA se pinta, como textoRangoTarjeta) y el contrato sugerido del
+// por delta de la señal (rango_vivo: lo–hi; v75: «referencia por delta»; uno invertido NUNCA se pinta, como textoRangoTarjeta) y el contrato sugerido del
 // ticket. Lo que falta no sale (jamás un número inventado). v63 rev: el ask del ticket es la foto de cuando SONÓ (9:31),
 // no el de ahora: «ask al sonar», como «acción al sonar».
 function detalleSenalInforme(s) {
@@ -891,11 +891,14 @@ function detalleSenalInforme(s) {
   // v66 (A2): con rangoValido — un lo/hi presente que no es número, o ≤ 0, también es «rango inválido» (antes no salía nada
   // con un texto y salía «$-5–$100» con un negativo). Faltar (null / vacío) sigue sin pintar la línea.
   const hay = (v) => v != null && v !== '';
+  // v75 (rev jueces): el rango_vivo de la señal es el rango POR DELTA: con spec77 A1 el «rango óptimo» es el de la tabla de la
+  // academia (lo dice la línea de la Orden lista de esta misma tarjeta), así que este se rotula como referencia, igual que en el
+  // formulario de orden (textoRangoOrden). Solo cambia el texto.
   if (rv && hay(rv.lo) && hay(rv.hi)) {
     const exp = rv.exp ? ' · exp ' + esc(String(rv.exp).slice(5)) : '';
     it.push(!rangoValido(rv.lo, rv.hi)
-      ? `<span>rango óptimo <b>—</b> rango inválido${Number(rv.lo) > Number(rv.hi) ? ' (mín &gt; máx)' : ''}</span>`
-      : `<span>rango óptimo <b>$${esc(Math.round(Number(rv.lo)))}–$${esc(Math.round(Number(rv.hi)))}</b> por contrato · por delta${exp}</span>`);
+      ? `<span>referencia por delta <b>—</b> rango inválido${Number(rv.lo) > Number(rv.hi) ? ' (mín &gt; máx)' : ''}</span>`
+      : `<span>referencia por delta <b>$${esc(Math.round(Number(rv.lo)))}–$${esc(Math.round(Number(rv.hi)))}</b> por contrato${exp}</span>`);
   }
   const tk = (s.payload && s.payload.ticket) || null;
   if (tk && num(tk.strike) != null) {
@@ -2793,8 +2796,9 @@ function textoTicket(s) {
   // invertido y aquí salía «rango $208–$104» mientras el Informe decía «rango inválido»: ahora pasa por rangoValido.
   const r = Array.isArray(tk.rango) ? tk.rango : null;
   const hay = (v) => v != null && v !== '';
+  // v75 (rev jueces): es el rango POR DELTA (rango_vivo): «referencia por delta», no el rango óptimo (spec77 A1: la tabla)
   const rango = (r && (hay(r[0]) || hay(r[1])))
-    ? (rangoValido(r[0], r[1]) ? ` · rango $${Math.round(Number(r[0]))}–$${Math.round(Number(r[1]))}` : ' · rango inválido') : '';
+    ? (rangoValido(r[0], r[1]) ? ` · referencia por delta $${Math.round(Number(r[0]))}–$${Math.round(Number(r[1]))}` : ' · referencia por delta: rango inválido') : '';
   return `<div class="mut mono" style="margin-top:6px">Ticket armado: ${esc(s.symbol)} ${esc(s.direccion || '')} ${esc(tk.strike)} · vence ${esc(tk.exp || '—')}${tk.ask != null ? ' · ask $' + Number(tk.ask).toFixed(2) : ''}${rango}</div>`;
 }
 // v74 (B4): + la validez de la señal (atenuada al caducar) y, caducada, «Operar en…» sigue con la advertencia «la señal caducó
@@ -4492,8 +4496,12 @@ function rangoOrdenLista(limite, tabla, dia) {
   if (!(l > 0) || !tabla || !rangoValido(tabla[0], tabla[1])) return null;
   const lo = Number(tabla[0]), hi = Number(tabla[1]), prima = Math.round(l * 10000) / 100;   // $ por contrato, al centavo
   const finde = dia === 5 || dia === 6, b = bandaDelDia([lo, hi], finde ? 0 : dia);
+  // v75 (rev jueces): la parte del día en DÓLARES ENTEROS, los mismos que se pintan (como semaforoRango con lo/hi): en las filas
+  // cuyos tercios no son enteros (AAPL 35–90 el miércoles: 53.33–71.67) una prima de $53 salía «fuera de la parte (media,
+  // $53–$72)»
+  const banda = [Math.round(b.banda[0]), Math.round(b.banda[1])];
   const entre = (x, a, z) => x >= a - 1e-9 && x <= z + 1e-9;
-  return { prima, lo, hi, dentro: entre(prima, lo, hi), parte: b.parte, banda: b.banda, enParte: entre(prima, b.banda[0], b.banda[1]), finde };
+  return { prima, lo, hi, dentro: entre(prima, lo, hi), parte: b.parte, banda, enParte: entre(prima, banda[0], banda[1]), finde };
 }
 // v75: spec77 A3 · PURA: «Prima $185 por contrato: dentro del rango de la academia ($100–$250) y de la parte de hoy (alta,
 // $200–$250)» / «…: dentro del rango de la academia (…), fuera de la parte de hoy (…)» / «…: fuera del rango de la academia (…)
@@ -4506,6 +4514,15 @@ function textoRangoOrdenLista(r) {
   const parte = `la parte de ${r.finde ? 'la próxima sesión' : 'hoy'} (${r.parte}, ${d$(r.banda[0])}–${d$(r.banda[1])})`;
   if (!r.dentro) return `Prima ${prima} por contrato: fuera ${rango} y de ${parte}`;
   return `Prima ${prima} por contrato: dentro ${rango}${r.enParte ? ' y de ' : ', fuera de '}${parte}`;
+}
+// v75 (rev jueces): spec77 A3 · PURA: la versión CORTA de esa línea para la tarjeta flotante de la señal (va detrás de la
+// «Orden lista» corta, que ya es larga: sin los $ del rango ni de la parte): «prima $185: dentro del rango de la academia y de
+// la parte de hoy» / «…, fuera de la parte de hoy» / «prima $300: fuera del rango de la academia». '' sin dato. Texto plano.
+function textoRangoOrdenListaCorto(r) {
+  if (!r || !rangoValido(r.lo, r.hi) || !(Number(r.prima) > 0)) return '';
+  const p = Number(r.prima), prima = Number.isInteger(p) ? '$' + p : '$' + p.toFixed(2), hoy = r.finde ? 'de la próxima sesión' : 'de hoy';
+  if (!r.dentro) return `prima ${prima}: fuera del rango de la academia`;
+  return `prima ${prima}: dentro del rango de la academia${r.enParte ? ' y de la parte ' : ', fuera de la parte '}${hoy}`;
 }
 // PURA (E2): «Comprar 3 TSLA 12-dic 355 CALL · Límite 1.85 · Attached Order → Bracket · Profit Taker 2.06 · Stop Loss 1.48» (el
 // «Copiar todo» de moomoo: los pasos en el orden de su pantalla). Sin stop (Plan 35%): Attached Order → Profit Taker.
@@ -4855,7 +4872,9 @@ function olCortaDeSenal(s) {
     // la del día (su saldo y lo tecleado PARA ELLA), aunque en la tarjeta se vea otra
     const o = Object.assign(olContexto(c, s, 'aviso', { plataforma: dia.plataforma, cuenta: dia.cuenta }), { boton: '' });
     const k = ordenListaCalc(o);
-    return ordenListaCortaTxt(o.plataforma, o.cuenta, k.n, k.pr);
+    // v75 (rev jueces): spec77 A3 también en la tarjeta flotante: la prima del límite frente al rango de la academia, en corto
+    const t = ordenListaCortaTxt(o.plataforma, o.cuenta, k.n, k.pr), rg = t && k.rango ? textoRangoOrdenListaCorto(k.rango) : '';
+    return t + (rg ? ' · ' + rg : '');
   } catch (_) { return ''; }
 }
 // Repinta EN SITIO lo calculado (#olr_…) de la orden lista de `c`; el campo del límite no se toca.
@@ -11470,6 +11489,17 @@ function cadenaElegir(lado, strike, ask, bid) {
   ajustarFormOrden(); pintarAvisosOrden(); pintarTotalOrden(); pintarCadena();
   toast(`${lado} ${strike} elegido${p != null ? ' a $' + Number(p).toFixed(2) : ''}`);
 }
+// v75 (rev jueces): PURA · el rango de cada símbolo para el contexto del formulario de orden (_ord.ctx.rangos): el de cada fila
+// de ticker_estado (componerRango: tabla → método → delta) y, para los símbolos de la tabla de la academia SIN fila (el worker
+// no los vigila, pero el formulario acepta cualquier símbolo con su aviso), la tabla sola. Con A1 la tabla manda y #oRango la
+// pinta como «Rango óptimo»: sin esto ni el aviso «FUERA del rango óptimo», ni el semáforo del preview (_mz →
+// posiciones.fuera_de_rango), ni las marcas y la leyenda de la cadena la aplicaban para esos símbolos.
+function rangosContextoOrden(est) {
+  const rangos = {};
+  (Array.isArray(est) ? est : []).forEach(e => { if (!e || !e.symbol) return; const p = e.payload || {}; rangos[e.symbol] = componerRango(p.rango_vivo || null, p.rango_academia || null, RANGOS_TABLA[e.symbol] || null); });
+  Object.keys(RANGOS_TABLA).forEach(k => { if (!rangos[k]) rangos[k] = componerRango(null, null, RANGOS_TABLA[k]); });
+  return rangos;
+}
 // Contexto de doctrina (rango por ticker, cupo semanal y del día, saldo, hora, plan): una consulta.
 async function cargarCtxOrden() {
   const hoyCtx = hoyNY();
@@ -11485,8 +11515,7 @@ async function cargarCtxOrden() {
   const libroOrd = await libroParaUnir();   // v62 rev4
   const est = te.data || [];
   const merc = est.find(e => e.symbol === 'MERCADO');
-  const rangos = {};
-  est.forEach(e => { const p = e.payload || {}; rangos[e.symbol] = componerRango(p.rango_vivo || null, p.rango_academia || null, RANGOS_TABLA[e.symbol] || null); });
+  const rangos = rangosContextoOrden(est);   // v75 (rev jueces): también los símbolos de la tabla sin fila en ticker_estado
   const lun = lunesNY(), hoy = hoyNY();
   const unidas = unirOperaciones(pos.data || [], bt.data || [], libroOrd).ops;
   const opsSemana = unidas.filter(p => (p.abierta_fecha_ny || '') >= lun).length;
@@ -14400,6 +14429,8 @@ function grupoPatrones(vs) {
 // mismo día no son independientes. Estimador de razón: est = Σx_d / Σn_d; se = sqrt(D/(D−1) · Σ(x_d − est·n_d)²) / Σn_d;
 // [est − 1.96·se, est + 1.96·se]. campo: 'acierto' (x = 1 si pnl > 0), 'pnl', otro campo numérico o una función del viaje.
 // → { est, se, inf, sup, n, dias, pocos } (con menos de PATRONES_MIN_DIAS días: pocos = true y sin intervalo) o null sin viajes.
+// v75 (rev jueces): el del ACIERTO es una proporción: se recorta a [0, 1] (con 11 de 12 en 5 días la aproximación normal daba
+// un tope de 108.8 %). Lo que ya caía dentro no cambia; la media en $ no se recorta.
 function intervaloPorDias(viajes, campo) {
   const val = typeof campo === 'function' ? campo : campo === 'acierto' ? (v => (Number(v.pnl) > 0 ? 1 : 0)) : (v => Number(v[campo || 'pnl']) || 0);
   const dias = new Map();
@@ -14412,8 +14443,9 @@ function intervaloPorDias(viajes, campo) {
   const est = S / N, D = dias.size;
   if (D < PATRONES_MIN_DIAS) return { est, se: null, inf: null, sup: null, n: N, dias: D, pocos: true };
   let ss = 0; dias.forEach(x => { ss += Math.pow(x.s - est * x.n, 2); });
-  const se = Math.sqrt(D / (D - 1) * ss) / N;
-  return { est, se, inf: est - 1.96 * se, sup: est + 1.96 * se, n: N, dias: D, pocos: false };
+  const se = Math.sqrt(D / (D - 1) * ss) / N, prop = campo === 'acierto';
+  const inf = est - 1.96 * se, sup = est + 1.96 * se;
+  return { est, se, inf: prop ? Math.max(0, inf) : inf, sup: prop ? Math.min(1, sup) : sup, n: N, dias: D, pocos: false };
 }
 // v75: PURA (B3.3): la racha más larga ESPERABLE de perdedoras seguidas en n viajes si cada uno pierde con probabilidad q
 // (independientes): mediana y p95 de su distribución EXACTA. P(racha ≤ k) por programación dinámica sobre la racha en curso
@@ -14488,7 +14520,8 @@ function rasgosViajePatrones(v, tabla) {
   if (fila && rangoValido(fila[0], fila[1]) && pe > 0) {
     const c = pe * 100, lo = Number(fila[0]), hi = Number(fila[1]);
     rango = (c >= lo - 1e-6 && c <= hi + 1e-6) ? 'dentro' : 'fuera';
-    if (p) { const b = bandaDelDia([lo, hi], p.dia); parte = (c >= b.banda[0] - 1e-6 && c <= b.banda[1] + 1e-6) ? 'sí' : 'no'; }
+    // v75 (rev jueces): la parte en dólares enteros, como la línea de la Orden lista (rangoOrdenLista): el mismo criterio en los dos
+    if (p) { const b = bandaDelDia([lo, hi], p.dia), b0 = Math.round(b.banda[0]), b1 = Math.round(b.banda[1]); parte = (c >= b0 - 1e-6 && c <= b1 + 1e-6) ? 'sí' : 'no'; }
   }
   const k = Number(v.contratos) || 0, tamano = k <= 5 ? '1–5' : k <= 20 ? '6–20' : '21+';
   const nc = (Array.isArray(v.tramos) && v.tramos.length) ? comprasViajePatrones(v).length : (Number(v.compras) || 1);
@@ -14506,35 +14539,47 @@ function desglosePatrones(vs, clave, orden) {
   const ks = ord.filter(k => g.has(k)).concat([...g.keys()].filter(k => !ord.includes(k)).sort((a, b) => g.get(b).length - g.get(a).length || String(a).localeCompare(String(b))));
   return ks.map(k => Object.assign({ clave: k }, grupoPatrones(g.get(k)), { orientativo: g.get(k).length < PATRONES_MIN_FILA }));
 }
-// v75: PURA (B3.6): qué pasa DESPUÉS DE UNA PÉRDIDA, por día NY de ENTRADA y en orden de entrada. Cada viaje es «primera del
-// día», «con otra aún abierta» (ninguno de ese día había cerrado al entrar), «tras una pérdida» (el último que cerró antes de
-// entrar perdió) o «tras una ganancia» (ganó o quedó en cero); tras una pérdida, los minutos hasta volver a entrar. Por días:
-// el resultado del día cuando paró tras la 1.ª pérdida, cuando siguió y cuando no hubo pérdidas. Los viajes sin hora no entran.
+// v75: PURA (B3.6): qué pasa DESPUÉS DE UNA PÉRDIDA, en orden de entrada. Lo que cuenta es lo que ya se había CERRADO ese día NY
+// al entrar, sea cual sea el día en que entró (v75 rev jueces: un viaje de la víspera que se cierra hoy en pérdida también
+// cuenta; antes solo se miraban los que habían entrado el mismo día). Cada viaje es:
+//   «tras una pérdida»: el último viaje que se cerró ese mismo día NY antes de entrar (salida ≤ entrada) perdió;
+//   «tras una ganancia»: ese último ganó o quedó en cero;
+//   «primera del día»: la primera ENTRADA del día, sin ningún cierre antes ese día;
+//   «con otra aún abierta»: no es la primera entrada del día y todavía no se había cerrado nada ese día.
+// Tras una pérdida, los minutos hasta volver a entrar. Por días (el día NY en que se CIERRAN los viajes, el del Diario): el
+// resultado del día cuando no hubo ninguna entrada después de cerrarse su 1.ª pérdida («paraste»), cuando sí la hubo
+// («seguiste») y cuando no se cerró ninguna pérdida. Los viajes sin hora de entrada no entran; un cierre sin hora no se
+// puede poner antes ni después de una entrada: tampoco cuenta.
 function despuesDePerdidaPatrones(viajes) {
-  const porDia = new Map();
+  const porEntrada = new Map(), porSalida = new Map();
   (viajes || []).forEach(v => {
-    const p = partesNYViaje(v.entrada_at), te = Date.parse(v.entrada_at || ''), ts = Date.parse(v.salida_at || '');
+    const p = partesNYViaje(v.entrada_at), q = partesNYViaje(v.salida_at), te = Date.parse(v.entrada_at || ''), ts = Date.parse(v.salida_at || '');
     if (!p || p.sinHora || !Number.isFinite(te) || !Number.isFinite(ts)) return;
-    if (!porDia.has(p.fecha)) porDia.set(p.fecha, []);
-    porDia.get(p.fecha).push({ v, te, ts });
+    const x = { v, te, ts };
+    if (!porEntrada.has(p.fecha)) porEntrada.set(p.fecha, []);
+    porEntrada.get(p.fecha).push(x);
+    if (q && !q.sinHora) { if (!porSalida.has(q.fecha)) porSalida.set(q.fecha, []); porSalida.get(q.fecha).push(x); }
   });
   const cat = { primera: [], otra_abierta: [], tras_perdida: [], tras_ganancia: [] }, espera = [];
   const dias = { paro: [], siguio: [], sin_perdidas: [] };
-  porDia.forEach(xs => {
+  porEntrada.forEach((xs, dia) => {
     xs.sort((a, b) => a.te - b.te || a.ts - b.ts);
-    let hubo = false, siguio = false;
+    const cierres = porSalida.get(dia) || [];
     xs.forEach((x, i) => {
-      const antes = xs.slice(0, i).filter(u => u.ts <= x.te);
-      if (i === 0) cat.primera.push(x.v);
-      else if (!antes.length) cat.otra_abierta.push(x.v);
-      else {
+      const antes = cierres.filter(u => u !== x && u.ts <= x.te);
+      if (antes.length) {
         const ult = antes.reduce((a, b) => (b.ts > a.ts ? b : a));
         if (Number(ult.v.pnl) < 0) { cat.tras_perdida.push(x.v); espera.push((x.te - ult.ts) / 60000); } else cat.tras_ganancia.push(x.v);
-      }
-      if (antes.some(u => Number(u.v.pnl) < 0)) siguio = true;
-      if (Number(x.v.pnl) < 0) hubo = true;
+      } else if (i === 0) cat.primera.push(x.v);
+      else cat.otra_abierta.push(x.v);
     });
-    (hubo ? (siguio ? dias.siguio : dias.paro) : dias.sin_perdidas).push(sumaPnlPatrones(xs.map(x => x.v)));
+  });
+  porSalida.forEach((cierres, dia) => {
+    const perd = cierres.filter(u => Number(u.v.pnl) < 0), res = sumaPnlPatrones(cierres.map(u => u.v));
+    if (!perd.length) { dias.sin_perdidas.push(res); return; }
+    const t1 = Math.min(...perd.map(u => u.ts));   // cuándo se cerró la 1.ª pérdida del día
+    const siguio = (porEntrada.get(dia) || []).some(x => x.te >= t1 && !(x.ts === t1 && Number(x.v.pnl) < 0));   // (esa misma pérdida no cuenta)
+    (siguio ? dias.siguio : dias.paro).push(res);
   });
   const md = medianaPatrones(espera), porDiaTxt = (xs) => ({ dias: xs.length, por_dia: xs.length ? Math.round(xs.reduce((s, x) => s + x, 0) / xs.length * 100) / 100 : null });
   return { tras_perdida: Object.assign(grupoPatrones(cat.tras_perdida), { espera_mediana: md == null ? null : Math.round(md * 10) / 10, en_5min: espera.filter(m => m <= 5).length }),
@@ -14545,7 +14590,12 @@ function despuesDePerdidaPatrones(viajes) {
 // con creado_at ≤ entrada ≤ creado_at + PATRONES_SENAL_MIN y su misma dirección (direccionSenal: la columna `direccion` de
 // senales, 'CALL' | 'PUT', que el worker exige en toda señal; sin una dirección clara, la señal no clasifica); CONTRA si
 // solo las hay en la dirección opuesta; si no, SIN señal. Sin hora o sin CALL/PUT, el viaje no se clasifica.
-function senalesPatrones(viajes, senales) {
+// v75 (rev jueces): `desde` = la fecha NY ('YYYY-MM-DD') de la PRIMERA señal guardada en la tabla `senales` (la Mesa 2.0 las
+// guarda desde el 14-sep; el libro de fills empieza antes). Un viaje que entró antes de esa fecha no pudo seguir ninguna señal
+// guardada: no va ni a «con», ni a «sin», ni a «contra», se cuenta aparte (sin_cobertura) y la pantalla lo dice. desde === false:
+// no hay ninguna señal guardada (todos sin cobertura). Sin `desde` (null / undefined): no se sabe y se clasifica todo.
+function senalesPatrones(viajes, senales, desde) {
+  const cob = (typeof desde === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(desde)) ? desde : null, ninguna = desde === false;
   const porSym = {};
   (Array.isArray(senales) ? senales : []).forEach(s => {
     const d = direccionSenal(s), t = Date.parse((s && s.creado_at) || ''), sym = normSimboloSenal(s && s.symbol);
@@ -14553,16 +14603,18 @@ function senalesPatrones(viajes, senales) {
     (porSym[sym] = porSym[sym] || []).push({ t, d });
   });
   const vent = PATRONES_SENAL_MIN * 60000, g = { con: [], sin: [], contra: [] };
-  let sinClasificar = 0;
+  let sinClasificar = 0, sinCobertura = 0;
   (viajes || []).forEach(v => {
     const p = partesNYViaje(v.entrada_at), te = Date.parse(v.entrada_at || ''), dir = String(v.direccion || '').toUpperCase();
+    const fEnt = p ? p.fecha : String((v && v.fecha_ny) || '').slice(0, 10);
+    if (ninguna || (cob && /^\d{4}-\d{2}-\d{2}$/.test(fEnt) && fEnt < cob)) { sinCobertura++; return; }
     if (!p || p.sinHora || (dir !== 'CALL' && dir !== 'PUT')) { sinClasificar++; return; }
     let con = false, contra = false;
     (porSym[normSimboloSenal(v.symbol)] || []).forEach(s => { if (te >= s.t && te <= s.t + vent) { if (s.d === dir) con = true; else contra = true; } });
     g[con ? 'con' : contra ? 'contra' : 'sin'].push(v);
   });
   const grp = (vs) => Object.assign(grupoPatrones(vs), { pequeno: vs.length < PATRONES_MIN_N });
-  return { con: grp(g.con), sin: grp(g.sin), contra: grp(g.contra), sin_clasificar: sinClasificar };
+  return { con: grp(g.con), sin: grp(g.sin), contra: grp(g.contra), sin_clasificar: sinClasificar, sin_cobertura: sinCobertura, desde: cob, ninguna };
 }
 // v75: PURA: el % BRUTO de un viaje, (venta − costo) / costo (sin comisiones; la regla del simulador y de «Tu corte»). null sin costo.
 function pctBrutoViaje(v) {
@@ -14626,7 +14678,8 @@ function cortePatrones(viajes, plan) {
 //   esperable), cola (4), desgloses (5), despues (6), tamano (7), senal (8), corte (9), y para el simulador (10) el costo
 //   mediano y los límites del plan; el simulador es patronesSimular (estado de la pantalla, sin guardar).
 // Sin viajes: { n: 0, vacio: true, texto }.
-function patronesCalcular(viajes, senales, plan, tabla) {
+// v75 (rev jueces): senalesDesde = la fecha NY de la primera señal guardada (o false si no hay ninguna): lo de senalesPatrones.
+function patronesCalcular(viajes, senales, plan, tabla, senalesDesde) {
   const t = (iso) => Date.parse(iso || '') || 0;
   const vs = (Array.isArray(viajes) ? viajes : []).filter(v => v && Number.isFinite(Number(v.pnl)))
     .slice().sort((a, b) => t(a.salida_at) - t(b.salida_at) || t(a.entrada_at) - t(b.entrada_at));
@@ -14642,11 +14695,15 @@ function patronesCalcular(viajes, senales, plan, tabla) {
   const icA = intervaloPorDias(vs, 'acierto'), icM = intervaloPorDias(vs, 'pnl');
   const ic = (x, k) => !x ? null : { est: r2(x.est * k), inf: x.pocos ? null : r2(x.inf * k), sup: x.pocos ? null : r2(x.sup * k), dias: x.dias, pocos: x.pocos };
   const usdS = (x) => (x < 0 ? '-' : '+') + '$' + Math.abs(Math.round(x)).toLocaleString('en-US');
+  // v75 (rev jueces): el acierto necesario |L| / (W + |L|) se mide sobre los viajes con resultado (ganadoras + perdedoras): se
+  // compara con el acierto en esa MISMA unidad, G / (G + P) (los viajes en $0 no inclinan la balanza, como en «Dos formas»). Así
+  // la frase sale justo cuando el resultado medio es negativo; con viajes en $0 se dice que es «de los que no quedaron en $0».
+  const aciertoRes = (gan.length + per.length) ? gan.length / (gan.length + per.length) * 100 : null, hayCero = n - gan.length - per.length > 0;
   const lectura = [];
-  if (necesario != null && acierto < necesario) lectura.push(`Con estas medias, el acierto que necesitas para no perder es ${r1(necesario).toFixed(1)} %; el tuyo es ${r1(acierto).toFixed(1)} %.`);
+  if (necesario != null && aciertoRes != null && aciertoRes < necesario - 1e-9) lectura.push(`Con estas medias, el acierto que necesitas para no perder es ${r1(necesario).toFixed(1)} %; el tuyo es ${r1(aciertoRes).toFixed(1)} %${hayCero ? ' (de los viajes que no quedaron en $0)' : ''}.`);
   if (icM && !icM.pocos && icM.inf < 0 && icM.sup > 0) lectura.push(`El resultado medio por viaje (${usdS(media)}) todavía no se distingue de cero: contando por días, al 95 % va de ${usdS(icM.inf)} a ${usdS(icM.sup)}.`);
   const balanza = { n, ganadoras: gan.length, perdedoras: per.length, cero: n - gan.length - per.length, acierto: r1(acierto),
-    gan_media: r2(W), perd_media: r2(L), ratio: (W != null && L != null) ? r2(W / -L) : null, necesario: r1(necesario),
+    gan_media: r2(W), perd_media: r2(L), ratio: (W != null && L != null) ? r2(W / -L) : null, necesario: r1(necesario), acierto_resultado: r1(aciertoRes),
     media: r2(media), diez: r2(10 * media), mediana: r2(medianaPatrones(pn)), pf: per.length ? r2(sG / -sP) : null, total,
     ic_acierto: ic(icA, 100), ic_media: ic(icM, 1), dias: fechas.length, pocos_dias: fechas.length < PATRONES_MIN_DIAS, lectura };
   // 2 · dos formas de quedar en cero con el MISMO acierto: con p = ganadoras / (ganadoras + perdedoras) (los viajes en $0 no
@@ -14667,7 +14724,9 @@ function patronesCalcular(viajes, senales, plan, tabla) {
   });
   const curva = { puntos, max_caida: dd / 100, pico_fecha: dd ? ddPico : null, pico_valor: dd ? ddPicoV / 100 : null, fondo_fecha: dd ? ddFondo : null,
     fondo_valor: dd ? ddFondoV / 100 : null, pico_i: dd ? ddPicoI : null, fondo_i: dd ? ddFondoI : null,
-    mejor_racha: mejor, peor_racha: peor, esperada: rachaMaximaEsperada(n, 1 - gan.length / n) };
+    // v75 (rev jueces): la racha esperable con q = perdedoras / n: un viaje en $0 corta la racha, igual que en la observada
+    // (antes q = 1 − acierto contaba los $0 como perdedoras: con 3 viajes en $0 esperaba una racha de 3 y la observada era 0)
+    mejor_racha: mejor, peor_racha: peor, esperada: rachaMaximaEsperada(n, per.length / n), pct_perdedoras: r1(per.length / n * 100) };
   // 4 · la cola: los N peores viajes
   const N = Math.min(n, Math.max(5, Math.round(n * PATRONES_COLA_PCT / 100)));
   const peores = vs.map((v, i) => ({ v, i })).sort((a, b) => Number(a.v.pnl) - Number(b.v.pnl) || a.i - b.i).slice(0, N).map(x => x.v);
@@ -14701,7 +14760,7 @@ function patronesCalcular(viajes, senales, plan, tabla) {
     balanza, cero, curva, cola, desgloses, nota_filas: PATRONES_NOTA_FILA,
     despues: despuesDePerdidaPatrones(vs),
     tamano: { ganadoras: tam(vs.filter(v => Number(v.pnl) > 0)), perdedoras: tam(vs.filter(v => Number(v.pnl) < 0)) },
-    senal: senalesPatrones(vs, senales),
+    senal: senalesPatrones(vs, senales, senalesDesde),
     corte: cortePatrones(vs, plan),
     simulador: { costo_mediana: r2(costoMed), plan: limitesPlanPatrones(plan), cortes: PATRONES_CORTES.slice(), tomas: PATRONES_TOMAS.slice(), aviso: PATRONES_AVISO_SIM } };
 }
@@ -14772,7 +14831,7 @@ function bloqueBalanzaPatrones(R) {
   return `<section class="card pfull pbal" data-b="balanza"><div class="fila"><h3>La balanza</h3><span class="fresco">${plPat(b.n, 'viaje', 'viajes')} · ${plPat(b.dias, 'día', 'días')}</span></div>
     <div class="dcards" style="margin-top:8px">
       ${casillaPat('ACIERTO', pctPat(b.acierto), `${b.ganadoras} de ${b.n} en verde${icA}`)}
-      ${casillaPat('ACIERTO NECESARIO', pctPat(b.necesario), 'para no perder con estas medias: |perdedora| ÷ (ganadora + |perdedora|)')}
+      ${casillaPat('ACIERTO NECESARIO', pctPat(b.necesario), `para no perder con estas medias: |perdedora| ÷ (ganadora + |perdedora|)${b.cero && b.acierto_resultado != null ? ` · el tuyo, sin los ${b.cero} en $0: ${pctPat(b.acierto_resultado)}` : ''}`)}
       ${casillaPat('GANADORA MEDIA', dineroPat(b.gan_media), plPat(b.ganadoras, 'ganadora', 'ganadoras'), 'var(--verde)')}
       ${casillaPat('PERDEDORA MEDIA', dineroPat(b.perd_media), `${plPat(b.perdedoras, 'perdedora', 'perdedoras')}${b.ratio != null ? ` · ratio ${b.ratio.toFixed(2)}` : ''}${b.cero ? ` · ${b.cero} en $0` : ''}`, 'var(--rojo)')}
       ${casillaPat('POR VIAJE', dineroPat(b.media), `resultado medio${icM} · cada 10 viajes ${dineroPat(b.diez)}`, colD(b.media))}
@@ -14816,7 +14875,8 @@ function bloqueCurvaPatrones(R) {
   const caida = c.max_caida > 0
     ? `Máxima caída: <b style="color:var(--rojo)">${dineroPat(-c.max_caida)}</b>, ${c.pico_fecha ? `del pico del ${esc(fechaDiaMes(c.pico_fecha))} (${dineroPat(c.pico_valor)})` : 'desde el inicio ($0)'} al fondo del ${esc(fechaDiaMes(c.fondo_fecha))} (${dineroPat(c.fondo_valor)}).`
     : 'Sin caídas: la curva no bajó nunca de su máximo.';
-  const esp = c.esperada ? ` Con tu acierto (${pctPat(b.acierto)}), en ${plPat(R.n, 'viaje', 'viajes')} lo normal es una peor racha de ${c.esperada.mediana} (hasta ${c.esperada.p95} en el 95 % de los casos).` : '';
+  // v75 (rev jueces): la racha esperable sale de la proporción de PERDEDORAS (un viaje en $0 corta la racha, como en la observada)
+  const esp = c.esperada ? ` Si cada viaje perdiera con tu frecuencia de perdedoras (${pctPat(c.pct_perdedoras)}), en ${plPat(R.n, 'viaje', 'viajes')} lo normal sería una peor racha de ${c.esperada.mediana} (hasta ${c.esperada.p95} en el 95 % de los casos).` : '';
   return `<section class="card" data-b="curva"><div class="fila"><h3>Curva y caída</h3><span class="fresco">acumulado viaje a viaje, en orden de salida</span></div>
     ${svgCurvaPatrones(c)}
     <div class="fresco" style="display:flex;justify-content:space-between;gap:8px"><span>mín. ${dineroPat(Math.min(...vals))}</span><span>final ${dineroPat(vals[vals.length - 1])}</span><span>máx. ${dineroPat(Math.max(...vals))}</span></div>
@@ -14845,6 +14905,7 @@ function bloqueCortePatrones(R, plan) {
     ${avisoSimPatrones()}</section>`;
 }
 // 6 · después de una pérdida (mismo día NY), frente a después de una ganancia y a la primera del día; y por días. PURA.
+// v75 (rev jueces): los días son los de CIERRE (los del Diario): «Por día de cierre».
 function bloqueDespuesPatrones(R) {
   const d = R.despues, tp = d.tras_perdida;
   const filas = [{ txt: 'Tras una pérdida', g: tp }, { txt: 'Tras una ganancia', g: d.tras_ganancia }, { txt: 'Primera del día', g: d.primera }]
@@ -14853,7 +14914,7 @@ function bloqueDespuesPatrones(R) {
   return `<section class="card" data-b="despues"><div class="fila"><h3>Después de una pérdida</h3><span class="fresco">la siguiente entrada del mismo día</span></div>
     ${tablaGruposPatrones('Entrada', filas, false)}
     ${tp.n ? `<div class="mut" style="margin-top:6px">Tras una pérdida, la siguiente entrada llegó a los ${esc(tp.espera_mediana)} min (mediana); ${plPat(tp.en_5min, 'vez', 'veces')} en 5 min o menos.</div>` : ''}
-    <div class="tw" style="margin-top:6px"><table class="tbl"><tr><th>Por días</th><th>Días</th><th>$ por día</th></tr>
+    <div class="tw" style="margin-top:6px"><table class="tbl"><tr><th>Por día de cierre</th><th>Días</th><th>$ por día</th></tr>
       ${dia('Paraste tras la 1.ª pérdida', d.dias.paro)}${dia('Seguiste tras una pérdida', d.dias.siguio)}${dia('Sin pérdidas', d.dias.sin_perdidas)}</table></div></section>`;
 }
 // 7 · tamaño cuando ganas y cuando pierdes. PURA.
@@ -14868,13 +14929,20 @@ function bloqueTamanoPatrones(R) {
       ${fila('Costo medio', 'costo_media', dineroD)}${fila('Costo mediano', 'costo_mediana', dineroD)}</table></div></section>`;
 }
 // 8 · con señal / sin señal / contra la señal (n < 30: «n pequeño»). Si las señales no se pudieron leer, se dice y no se calcula. PURA.
+// v75 (rev jueces): los viajes que entraron antes de la primera señal guardada no se comparan (senalesPatrones: sin_cobertura) y
+// se dice cuántos son; si TODO el período es anterior (o no hay ninguna señal guardada), el bloque lo dice en vez de la tabla.
 function bloqueSenalPatrones(R, errSen) {
   const cab = `<div class="fila"><h3>Con señal / sin señal</h3><span class="fresco">señales de la Mesa del período</span></div>`;
   if (errSen) return `<section class="card" data-b="senal">${cab}<div class="mut" style="color:var(--oro)">⚠ No se pudieron leer las señales (${esc(errSen)}): este bloque sale en el próximo repintado.</div></section>`;
   const s = R.senal, peq = (g) => (g.pequeno ? 'n pequeño' : '');
+  const desde = s.desde ? `Las señales de la Mesa se guardan desde el ${esc(fechaDiaMes(s.desde))}` : '';
+  const comparados = (s.con.n || 0) + (s.sin.n || 0) + (s.contra.n || 0);
+  if (s.ninguna) return `<section class="card" data-b="senal">${cab}<div class="mut" data-cob="0">Todavía no hay señales de la Mesa guardadas: no hay con qué comparar.</div></section>`;
+  if (s.sin_cobertura && !comparados) return `<section class="card" data-b="senal">${cab}<div class="mut" data-cob="0">${desde}: ${s.sin_cobertura === 1 ? 'el viaje de este período es anterior y no se compara' : `los ${s.sin_cobertura} viajes de este período son anteriores y no se comparan`}.</div></section>`;
+  const cob = s.sin_cobertura ? `<div class="fresco" style="margin-top:6px" data-cob="${esc(s.sin_cobertura)}">${desde}: ${plPat(s.sin_cobertura, 'viaje anterior no se compara', 'viajes anteriores no se comparan')}.</div>` : '';
   return `<section class="card" data-b="senal">${cab}
     ${tablaGruposPatrones('Entrada', [{ txt: 'Siguiendo una señal', g: s.con, extra: peq(s.con) }, { txt: 'Sin señal', g: s.sin, extra: peq(s.sin) }, { txt: 'Contra la señal', g: s.contra, extra: peq(s.contra) }], false)}
-    <div class="fresco" style="margin-top:6px">Sigue una señal: mismo símbolo y misma dirección, entrando en los ${PATRONES_SENAL_MIN} min siguientes a que sonó; contra: solo las había en la dirección opuesta.${s.sin_clasificar ? ` ${plPat(s.sin_clasificar, 'viaje sin hora o sin Call/Put no se clasifica', 'viajes sin hora o sin Call/Put no se clasifican')}.` : ''}</div></section>`;
+    <div class="fresco" style="margin-top:6px">Sigue una señal: mismo símbolo y misma dirección, entrando en los ${PATRONES_SENAL_MIN} min siguientes a que sonó; contra: solo las había en la dirección opuesta.${s.sin_clasificar ? ` ${plPat(s.sin_clasificar, 'viaje sin hora o sin Call/Put no se clasifica', 'viajes sin hora o sin Call/Put no se clasifican')}.` : ''}</div>${cob}</section>`;
 }
 // 9 · los desgloses (filas con menos de 20 viajes en gris: orientativas). PURA.
 const PATRONES_ETQ = { dentro: 'dentro del rango', fuera: 'fuera del rango', 'sí': 'en la parte', no: 'fuera de la parte', '0': '0 (mismo día)', '8+': '8 o más' };
@@ -15945,7 +16013,7 @@ async function vistaDiario(forzar) {
 // guardan. Solo LEE: nada de aquí escribe en la base ni arma órdenes. posiciones y broker_trades no entran en ningún cálculo
 // de Patrones: no se leen.
 const PATRONES_SEN_TTL_MS = 120000;   // v75: las señales del período se releen como mucho cada 2 min (el repintado de 60 s no martillea la base)
-const _patr = { gen: 0, sim: { corte: null, toma: null, tamano: 'real' }, cola: false, sen: null, u: null };
+const _patr = { gen: 0, sim: { corte: null, toma: null, tamano: 'real' }, cola: false, sen: null, senIni: null, u: null };   // v75 (rev jueces): + senIni (leerPrimeraSenal)
 function enVistaPatrones() { return (location.hash.replace('#/', '') || 'informe') === 'cuentas' && _cuentasVista === 'patrones'; }
 // v75 (B2): las señales (tabla de MERCADO, común a todos) desde `desde` (fecha NY), solo las columnas que hacen falta. Paginado
 // por CLAVE (id > el último leído, de 1000 en 1000, tope 30 páginas), como leerBrokerTradesTodos. Caché de 2 min por `desde`.
@@ -15972,6 +16040,24 @@ async function leerSenalesPatrones(desde) {
   _patr.sen = { desde, ts: Date.now(), filas };
   return { filas, error: null };
 }
+// v75 (rev jueces): desde qué día NY hay señales GUARDADAS (la primera fila de `senales` por creado_at; la Mesa 2.0 las guarda
+// desde el 14-sep, el libro de fills empieza antes): los viajes anteriores no se comparan con ninguna (senalesPatrones). Una
+// lectura de una fila; la fecha encontrada se guarda 12 h (no cambia), «ninguna» solo lo que las señales del período (2 min).
+// → { desde: 'YYYY-MM-DD' | false (no hay ninguna), error }
+const PATRONES_SEN_INI_TTL_MS = 12 * 3600000;
+async function leerPrimeraSenal() {
+  const c = _patr.senIni;
+  if (c && Date.now() - c.ts < (c.desde ? PATRONES_SEN_INI_TTL_MS : PATRONES_SEN_TTL_MS)) return { desde: c.desde, error: null };
+  let r;
+  try { r = await sb.from('senales').select('fecha_ny,creado_at').order('creado_at', { ascending: true }).limit(1); } catch (e) { r = { error: e }; }
+  if (!r || r.error) return { desde: null, error: textoErrorTabla((r && r.error) || { message: 'sin respuesta' }, 'senales') };
+  const f = (Array.isArray(r.data) ? r.data : r.data ? [r.data] : [])[0] || null;
+  const p = f ? partesNYViaje(f.creado_at) : null;
+  const fny = f && /^\d{4}-\d{2}-\d{2}$/.test(String(f.fecha_ny || '').slice(0, 10)) ? String(f.fecha_ny).slice(0, 10) : (p ? p.fecha : null);
+  const desde = fny || false;
+  _patr.senIni = { desde, ts: Date.now() };
+  return { desde, error: null };
+}
 // `forzar` = un toque de Andrés (selector, período): se repinta aunque haya un campo con el foco. Sin él (timer de 60 s, Realtime
 // del libro, vuelta del fondo) un campo en uso de la vista frena el repintado, como en el Diario.
 async function vistaPatrones(forzar) {
@@ -15985,14 +16071,16 @@ async function vistaPatrones(forzar) {
   const F = emparejarFillsFIFO(fills, hoy);
   const sel = periodoDiarioSel();
   const viajes = patronesViajesPeriodo(F.viajes, sel);                    // F.viajes ENTERO: también lo que el Diario oculta
-  const sen = await leerSenalesPatrones(desdeSenalesPatrones(viajes));
+  // v75 (rev jueces): + desde cuándo hay señales guardadas (sin viajes no hace falta: no hay nada que comparar)
+  const [sen, ini] = await Promise.all([leerSenalesPatrones(desdeSenalesPatrones(viajes)), viajes.length ? leerPrimeraSenal() : { desde: null, error: null }]);
   if (gen !== _patr.gen || !enVistaPatrones()) return;
   if (!forzar && diarioEnUso()) return;                                   // empezó a escribir mientras cargaba
   diarioCapturarCampos();
   const plan = planActivo();                                              // PLANES[plan_usuario.plan] (sin fila, Plan 35%)
-  _patr.u = { R: patronesCalcular(viajes, sen.error ? [] : sen.filas, plan, RANGOS_TABLA), viajes, plan, sel, hoy,
+  const errSen = sen.error || ini.error || null;                         // sin saber desde cuándo hay señales, no se compara
+  _patr.u = { R: patronesCalcular(viajes, errSen ? [] : sen.filas, plan, RANGOS_TABLA, errSen ? null : ini.desde), viajes, plan, sel, hoy,
     meses: resumenPorPeriodo(F.cerradas, 'mes', null, null, F.viajes, fills), semanas: resumenPorPeriodo(F.cerradas, 'semana', null, null, F.viajes, fills),
-    ocOn: ocultarPerdidasActivo(), errFills: fillsR.error || null, errSen: sen.error || null };
+    ocOn: ocultarPerdidasActivo(), errFills: fillsR.error || null, errSen };
   cuentasAncho(false);   // si se llegó desde la vista Cuentas, su .cta se va ahora (con lo nuevo listo para pintar: sin salto)
   pintarPatrones();
 }

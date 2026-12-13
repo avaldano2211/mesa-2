@@ -62,7 +62,7 @@ if (RV.length) {
   assert(!/\$208/.test(h) && !/\$104/.test(h), 'el rango invertido de META 12-oct NO se pinta: ni «$208–$104» ni «$104–$208» (sin inventar orden)', h);
   assert(/rango inválido/.test(h), 'dice «rango inválido», como el Informe', h);
   const ok = T.textoTicket({ ...meta, payload: { ticket: { ...meta.payload.ticket, rango: [104.4, 207.6] } } });
-  assert(/ · rango \$104–\$208<\/div>$/.test(ok) && !/inválido/.test(ok), 'un rango válido se pinta como siempre (redondeado)', ok);
+  assert(/ · referencia por delta \$104–\$208<\/div>$/.test(ok) && !/inválido/.test(ok) && !/rango óptimo/.test(ok), 'un rango válido se pinta como siempre (redondeado); (v75 rev jueces) rotulado «referencia por delta»: el rango óptimo es la tabla (spec77 A1)', ok);
   const cero = T.textoTicket({ ...meta, payload: { ticket: { ...meta.payload.ticket, rango: [0, 50] } } });
   assert(/rango inválido/.test(cero) && !/\$0–\$50/.test(cero), 'lo = 0: «rango inválido», nunca «$0–$50»', cero);
   const neg = T.textoTicket({ ...meta, payload: { ticket: { ...meta.payload.ticket, rango: [-5, 100] } } });
@@ -83,17 +83,17 @@ if (RV.length) {
   const D = construir(['detalleSenalInforme', 'estrategiaSenal', 'horaNY'].concat(RV), { esc }, { consts: ['decDe', 'ESTRATEGIA_NOMBRE'] });
   const s = { id: 29, symbol: 'META', estrategia_id: 'E8', titulo: 'CT15A · META', creado_at: '2026-10-12T13:31:27+00:00' };
   const inv = D.detalleSenalInforme({ ...s, rango_vivo: { lo: 208, hi: 104 } });
-  assert(/rango óptimo <b>—<\/b> rango inválido \(mín &gt; máx\)/.test(inv) && !/\$208|\$104/.test(inv), 'invertido: «—», «rango inválido (mín > máx)» y ningún número', inv);
+  assert(/referencia por delta <b>—<\/b> rango inválido \(mín &gt; máx\)/.test(inv) && !/\$208|\$104/.test(inv), 'invertido: «—», «rango inválido (mín > máx)» y ningún número', inv);
   const neg = D.detalleSenalInforme({ ...s, rango_vivo: { lo: -5, hi: 100 } });
-  assert(/rango óptimo <b>—<\/b> rango inválido/.test(neg) && !/\$-5|\$100|mín &gt; máx/.test(neg), 'un negativo: «rango inválido» (sin decir «mín > máx», que no es el motivo) y nunca «$-5–$100»', neg);
+  assert(/referencia por delta <b>—<\/b> rango inválido/.test(neg) && !/\$-5|\$100|mín &gt; máx/.test(neg), 'un negativo: «rango inválido» (sin decir «mín > máx», que no es el motivo) y nunca «$-5–$100»', neg);
   const cero = D.detalleSenalInforme({ ...s, rango_vivo: { lo: 0, hi: 0 } });
   assert(/rango inválido/.test(cero) && !/\$0–\$0/.test(cero), 'lo = hi = 0: «rango inválido», nunca «$0–$0»', cero);
   const txt = D.detalleSenalInforme({ ...s, rango_vivo: { lo: 'abc', hi: 100 } });
   assert(/rango inválido/.test(txt), 'un extremo que no es número también se dice (antes desaparecía la línea sin explicación)', txt);
   const ok = D.detalleSenalInforme({ ...s, rango_vivo: { lo: '104', hi: '208.4', exp: '2026-10-14' } });
-  assert(/rango óptimo <b>\$104–\$208<\/b> por contrato · por delta · exp 10-14/.test(ok), 'uno válido (aunque llegue como texto) se pinta como siempre', ok);
+  assert(/referencia por delta <b>\$104–\$208<\/b> por contrato · exp 10-14/.test(ok) && !/rango óptimo/.test(ok), 'uno válido (aunque llegue como texto) se pinta como siempre; (v75 rev jueces) como «referencia por delta», no «rango óptimo» (spec77 A1: la tabla)', ok);
   const hueco = D.detalleSenalInforme({ ...s, rango_vivo: { lo: null, hi: 100 } });
-  assert(!/rango óptimo/.test(hueco), 'con un extremo que FALTA (null) no sale la línea, como antes: faltar no es un dato malo', hueco);
+  assert(!/rango óptimo|referencia por delta/.test(hueco), 'con un extremo que FALTA (null) no sale la línea, como antes: faltar no es un dato malo', hueco);
 
   const R = construir(['textoRangoTarjeta', 'componerRango'].concat(RV), { esc }, { consts: ['RANGOS_TABLA'] });
   const c0 = R.textoRangoTarjeta({ rango_vivo: { lo: 0, hi: 50 } }, 'ZZZZ');
@@ -196,7 +196,7 @@ if (RV.length) {
 
 // ════════════════ 5c. v75 (spec77 A3) · Orden lista: la prima del límite frente a la tabla y a la parte del día ════════════════
 {
-  const O = construir(['rangoOrdenLista', 'textoRangoOrdenLista', 'bandaDelDia', 'calcNum'].concat(RV), {}, { consts: ['RANGOS_TABLA'] });
+  const O = construir(['rangoOrdenLista', 'textoRangoOrdenLista', 'textoRangoOrdenListaCorto', 'bandaDelDia', 'calcNum'].concat(RV), {}, { consts: ['RANGOS_TABLA'] });
   const T = O.RANGOS_TABLA.TSLA;
   const r = O.rangoOrdenLista(1.85, T, 3);   // jueves: alta $200–$250
   igual(r, { prima: 185, lo: 100, hi: 250, dentro: true, parte: 'alta', banda: [200, 250], enParte: false, finde: false }, 'límite 1.85 el jueves: $185, dentro del rango, fuera de la parte alta');
@@ -213,6 +213,47 @@ if (RV.length) {
   igual([O.rangoOrdenLista(1.85, null, 3), O.rangoOrdenLista(0, T, 3), O.rangoOrdenLista('x', T, 3), O.rangoOrdenLista(1.85, [250, 100], 3)], [null, null, null, null], 'sin tabla, sin límite > 0 o con una tabla que no vale: null');
   igual([O.textoRangoOrdenLista(null), O.textoRangoOrdenLista({ prima: 185, lo: 250, hi: 100, banda: [0, 0] })], ['', ''], 'sin dato (o con un rango que no vale): nada');
   assert(!/recomiend|deberías|conviene|compra|vende/i.test(O.textoRangoOrdenLista(r) + O.textoRangoOrdenLista(O.rangoOrdenLista(3, T, 4))), 'solo describe: no dice qué hacer');
+  // v75 (rev jueces): filas cuyos tercios NO son enteros (AAPL 35–90, SPX 400–600, QQQ 35–55): la parte del día se decide con
+  // los MISMOS dólares enteros que se pintan; antes la misma frase decía «fuera de la parte (media, $53–$72)» con una prima de $53
+  const TB = O.RANGOS_TABLA;
+  igual(O.rangoOrdenLista(0.53, TB.AAPL, 2).banda, [53, 72], 'AAPL el miércoles: la parte media en dólares enteros ($53.33–$71.67 → $53–$72)');
+  igual(O.textoRangoOrdenLista(O.rangoOrdenLista(0.53, TB.AAPL, 2)), 'Prima $53 por contrato: dentro del rango de la academia ($35–$90) y de la parte de hoy (media, $53–$72)', 'AAPL $53 el miércoles: dentro de la parte que se pinta ($53–$72)');
+  igual(O.textoRangoOrdenLista(O.rangoOrdenLista(0.72, TB.AAPL, 2)), 'Prima $72 por contrato: dentro del rango de la academia ($35–$90) y de la parte de hoy (media, $53–$72)', 'AAPL $72 el miércoles: también (borde)');
+  igual(O.textoRangoOrdenLista(O.rangoOrdenLista(0.73, TB.AAPL, 2)), 'Prima $73 por contrato: dentro del rango de la academia ($35–$90), fuera de la parte de hoy (media, $53–$72)', 'AAPL $73 el miércoles: fuera de la parte (control)');
+  igual([O.rangoOrdenLista(4.67, TB.SPX, 0).enParte, O.rangoOrdenLista(5.33, TB.SPX, 3).enParte, O.rangoOrdenLista(0.42, TB.QQQ, 1).enParte, O.rangoOrdenLista(4.68, TB.SPX, 0).enParte],
+    [true, true, true, false], 'SPX $467 el lunes ($400–$467), SPX $533 el jueves ($533–$600) y QQQ $42 el martes ($35–$42): dentro de la parte que se pinta; SPX $468 el lunes, fuera');
+  const frases = [[0.53, 'AAPL', 2], [0.72, 'AAPL', 2], [4.67, 'SPX', 0], [5.33, 'SPX', 3], [0.42, 'QQQ', 1]].map(([l, sym, d]) => O.textoRangoOrdenLista(O.rangoOrdenLista(l, TB[sym], d)));
+  const contradice = frases.filter(f => { const m = /Prima \$(\d+) por contrato: .*fuera de la parte de hoy \(\w+, \$(\d+)–\$(\d+)\)/.exec(f); return m && Number(m[1]) >= Number(m[2]) && Number(m[1]) <= Number(m[3]); });
+  igual(contradice, [], 'ninguna frase dice «fuera de la parte» con una prima que cae entre los dólares que pinta');
+  // v75 (rev jueces): la versión CORTA, para la tarjeta flotante de la señal (detrás de la «Orden lista» corta)
+  igual([O.textoRangoOrdenListaCorto(O.rangoOrdenLista(1.85, T, 3)), O.textoRangoOrdenListaCorto(O.rangoOrdenLista(2.1, T, 4)), O.textoRangoOrdenListaCorto(O.rangoOrdenLista(3, T, 4)),
+    O.textoRangoOrdenListaCorto(O.rangoOrdenLista(1.2, T, 6)), O.textoRangoOrdenListaCorto(O.rangoOrdenLista(1.855, T, 1))],
+  ['prima $185: dentro del rango de la academia, fuera de la parte de hoy', 'prima $210: dentro del rango de la academia y de la parte de hoy', 'prima $300: fuera del rango de la academia',
+    'prima $120: dentro del rango de la academia y de la parte de la próxima sesión', 'prima $185.50: dentro del rango de la academia, fuera de la parte de hoy'],
+  'la línea corta: dentro / fuera del rango y de la parte (de hoy o de la próxima sesión), sin los $ del rango');
+  igual([O.textoRangoOrdenListaCorto(null), O.textoRangoOrdenListaCorto({ prima: 185, lo: 250, hi: 100, banda: [0, 0] })], ['', ''], 'la corta, sin dato: nada');
+  assert(!/recomiend|deberías|conviene|compra|vende/i.test(O.textoRangoOrdenListaCorto(r)), 'la corta tampoco dice qué hacer');
+  assert(/textoRangoOrdenListaCorto\(k\.rango\)/.test(extraer('olCortaDeSenal')) && /t \+ \(rg \? ' · ' \+ rg : ''\)/.test(extraer('olCortaDeSenal')), 'la tarjeta flotante (olCortaDeSenal) la añade detrás de la Orden lista corta');
+}
+
+// ════════════════ 5d. v75 (rev jueces) · el contexto del formulario de orden: la tabla también sin fila en ticker_estado ════════════════
+{
+  const X = construir(['rangosContextoOrden', 'componerRango', 'avisosOrden', 'semaforoRango', 'requiereOverride', 'enRangoCadena'].concat(RV), { usd: C.usd },
+    { consts: ['RANGOS_TABLA', 'PLANES', 'TICKERS', 'OPS_SEMANA', 'TAMANO_PCT', 'SPREAD_MAX_PCT'] });
+  const est = [{ symbol: 'TSLA', payload: { rango_vivo: { lo: 100, hi: 233, exp: '2026-12-14' }, rango_academia: { lo: 20, hi: 30 } } }, { symbol: 'MERCADO', payload: {} }, { symbol: 'ZZZ', payload: { rango_vivo: { lo: 10, hi: 20 } } }];
+  const rg = X.rangosContextoOrden(est);
+  igual([rg.TSLA.fuente, rg.TSLA.lo, rg.TSLA.hi, rg.TSLA.exp, rg.TSLA.academia.lo], ['tabla', 100, 250, '2026-12-14', 20], 'con fila: lo de siempre (componerRango: la tabla manda, el método y el delta de referencia)');
+  igual([rg.ZZZ.fuente, rg.ZZZ.lo, rg.ZZZ.hi, rg.MERCADO], ['delta', 10, 20, null], 'una fila sin tabla: su delta; MERCADO, nada (como antes)');
+  igual([rg.AMD && rg.AMD.fuente, rg.AMD && rg.AMD.lo, rg.AMD && rg.AMD.hi, rg.AMD && rg.AMD.academia, rg.AMD && rg.AMD.delta], ['tabla', 150, 235, null, null],
+    'AMD está en la tabla de la academia y el worker no lo vigila (sin fila en ticker_estado): su rango es la tabla sola ($150–$235)');
+  igual(Object.keys(X.RANGOS_TABLA).filter(k => !rg[k]), [], 'todos los símbolos de la tabla tienen rango en el contexto');
+  const f = { symbol: 'AMD', tipo: 'CALL', accion: 'compra', strike: 160, expiracion: '2026-12-18', cantidad: 1, priceType: 'LIMIT', limitPrice: 3, orderTerm: 'DAY' };
+  assert(X.avisosOrden(f, { plan: X.PLANES.PLAN_35, rango: rg[f.symbol] || null }).some(a => /Prima \$300 FUERA del rango óptimo \$150–\$235/.test(a)),
+    'AMD CALL a 3.00 ($300): el formulario ya avisa «FUERA del rango óptimo $150–$235», el mismo rango que pinta #oRango (antes, sin fila, no avisaba)');
+  igual([X.semaforoRango(3, rg.AMD), X.semaforoRango(1.9, rg.AMD)], ['alto', 'ok'], 'y el semáforo del preview (_mz → posiciones.fuera_de_rango) la aplica: $300 FUERA, $190 dentro');
+  igual(X.enRangoCadena({ bid: 1.8, ask: 2 }, rg.AMD), 'ok', 'y las marcas «en rango» de la cadena');
+  igual(X.rangosContextoOrden(null).TSLA.fuente, 'tabla', 'sin ticker_estado (lectura vacía): la tabla igual');
+  assert(/const rangos = rangosContextoOrden\(est\);/.test(extraer('cargarCtxOrden')), 'cargarCtxOrden arma _ord.ctx.rangos con rangosContextoOrden');
 }
 
 // ════════════════ 6. hlinesLista: mínimo–máximo de ayer y bajo–alto del target ════════════════

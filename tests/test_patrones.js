@@ -16,6 +16,10 @@
         sitios que miran _cuentasVista), las señales paginadas por clave, la vista entera sobre un libro de fills de juguete con
         «Ocultar pérdidas» encendido (su línea fija y las perdedoras contadas), el orden de los bloques, el simulador sin red
         con su advertencia siempre, «Tu plan», «Sin operaciones…», el aviso de pocos y la curva con el tramo de la caída
+    v75 (rev jueces): el intervalo del acierto recortado a [0, 100 %]; los viajes en $0 contados igual en lo que se compara (el
+        acierto necesario frente a G/(G+P), la racha esperable con q = perdedoras/n); «después de una pérdida» con lo que ya se
+        había CERRADO ese día (también un viaje de la víspera) y los días por el día en que se cierran; las señales solo se
+        comparan desde la primera guardada (antes, «no se comparan»), en el cálculo y en la pantalla
    Uso: node test_patrones.js mesa-2-app/app/main.js */
 'use strict';
 const path = require('path');
@@ -53,7 +57,10 @@ const B6 = [['07', 100], ['08', 200], ['09', -300], ['10', 50], ['11', 0], ['14'
   igual([b.n, b.ganadoras, b.perdedoras, b.cero, b.acierto], [6, 3, 2, 1, 50], 'n 6: 3 ganadoras, 2 perdedoras, 1 en $0; acierto 50 % (pnl > 0 sobre todos)');
   igual([b.gan_media, b.perd_media, b.ratio, b.necesario], [116.67, -200, 0.58, 63.2], 'W = 350/3 = 116.67, L = −200, W/|L| = 0.58, necesario = 200/(116.67+200) = 63.2 %');
   igual([b.media, b.diez, b.mediana, b.pf, b.total], [-8.33, -83.33, 25, 0.88, -50], 'media −50/6 = −8.33, «cada 10» −83.33, mediana (0+50)/2 = 25, PF 350/400 = 0.88, total −50');
-  igual(b.lectura[0], 'Con estas medias, el acierto que necesitas para no perder es 63.2 %; el tuyo es 50.0 %.', 'lectura neutra: el acierto necesario y el tuyo');
+  // v75 (rev jueces): el necesario es en la unidad de los viajes con resultado (G + P): se compara con G / (G + P) = 3/5 = 60 %, no
+  // con el 50 % que cuenta el viaje en $0 como no acierto; y lo dice
+  igual(b.acierto_resultado, 60, 'el acierto de los viajes que no quedaron en $0: 3 / (3 + 2) = 60 %');
+  igual(b.lectura[0], 'Con estas medias, el acierto que necesitas para no perder es 63.2 %; el tuyo es 60.0 % (de los viajes que no quedaron en $0).', 'lectura neutra: el acierto necesario y el tuyo, en la misma unidad');
   assert(/todavía no se distingue de cero/.test(b.lectura[1] || ''), 'y el IC de la media cruza 0: «todavía no se distingue de cero»', b.lectura[1]);
   igual([R.pocos, R.aviso_pocos], [true, 'Con menos de 30 operaciones los números son orientativos.'], 'con n < 30: aviso de orientativo');
   // dos formas: p = ganadoras / (ganadoras + perdedoras) = 3/5 (el viaje en $0 no inclina la balanza)
@@ -67,6 +74,24 @@ const B6 = [['07', 100], ['08', 200], ['09', -300], ['10', 50], ['11', 0], ['14'
   igual(P.sumaPnlPatrones([{ pnl: 0.1 }, { pnl: 0.2 }]), 0.3, 'las sumas van en centavos: 0.1 + 0.2 = 0.3 exacto');
   const sinLect = P.patronesCalcular(B6.map(v => Object.assign({}, v, { pnl: Math.abs(v.pnl) + 1 })), [], null, TABLA).balanza;
   igual(sinLect.lectura, [], 'sin pérdidas y con un IC de la media lejos de 0: sin textos de lectura');
+  // v75 (rev jueces): los viajes en $0, contados igual en lo que se compara. 10 viajes en 10 días: 4 de +$100, 3 de −$100, 3 en $0
+  const Z = [100, 100, 100, 100, -100, -100, -100, 0, 0, 0].map((p, i) => viaje({ pnl: p, entrada_at: `2026-12-${String(1 + i).padStart(2, '0')}T14:35:00.000Z` }));
+  const bz = P.patronesCalcular(Z, [], null, TABLA).balanza;
+  igual([bz.media, bz.pf, bz.acierto, bz.acierto_resultado, bz.necesario], [10, 1.33, 40, 57.1, 50], 'media +$10, PF 1.33; acierto 40 % (G/n), 57.1 % sin los $0 (G/(G+P)), necesario 50 %');
+  assert(!bz.lectura.some(t => /el acierto que necesitas/.test(t)), 'con resultado positivo ya NO dice que no llegas al acierto necesario (antes: «…es 50.0 %; el tuyo es 40.0 %»)', JSON.stringify(bz.lectura));
+  const Zn = Z.map(v => (v.pnl === 100 ? Object.assign({}, v, { pnl: 60, venta: 160 }) : v));   // 4 × +60, 3 × −100: media −6
+  const bzn = P.patronesCalcular(Zn, [], null, TABLA).balanza;
+  igual([bzn.media, bzn.necesario], [-6, 62.5], 'con 4 de +$60 y 3 de −$100 (y 3 en $0): media −$6, necesario 100/160 = 62.5 %');
+  igual(bzn.lectura[0], 'Con estas medias, el acierto que necesitas para no perder es 62.5 %; el tuyo es 57.1 % (de los viajes que no quedaron en $0).', 'y entonces sí lo dice, en la misma unidad y rotulado');
+  // la frase sale justo cuando el resultado medio es negativo (con viajes en $0 o sin ellos)
+  let cuadra = true, malo = '';
+  for (let g = 0; g <= 4; g++) for (let pe = 0; pe <= 4; pe++) for (let z = 0; z <= 2; z++) for (const W of [40, 100, 150]) {
+    if (!g || !pe) continue;
+    const xs = [].concat(Array(g).fill(W), Array(pe).fill(-100), Array(z).fill(0)).map((p, i) => viaje({ pnl: p, entrada_at: en(String(7 + (i % 5)).padStart(2, '0'), '14:3' + (i % 10)) }));
+    const bb = P.patronesCalcular(xs, [], null, TABLA).balanza, dice = bb.lectura.some(t => /el acierto que necesitas/.test(t));
+    if (dice !== (bb.media < 0)) { cuadra = false; malo = JSON.stringify({ g, pe, z, W, media: bb.media, dice }); }
+  }
+  assert(cuadra, '«el acierto que necesitas…» sale si y solo si el resultado medio es negativo (G, P, ceros y W variados)', malo);
 }
 
 // ════════════════ 2. intervalos contando por días ════════════════
@@ -94,6 +119,20 @@ const B6 = [['07', 100], ['08', 200], ['09', -300], ['10', 50], ['11', 0], ['14'
   igual(P.intervaloPorDias(vs.filter(v => v.fecha_ny !== '2026-12-11'), 'acierto').pocos, true, '4 días: todavía pocos (D < 5)');
   igual(P.intervaloPorDias([], 'pnl'), null, 'sin viajes: null');
   cerca(P.intervaloPorDias(vs, v => (v.pnl > 0 ? 1 : 0)).est, 0.5, 'el campo también puede ser una función del viaje');
+  // v75 (rev jueces): el intervalo del ACIERTO es una proporción: recortado a [0, 1]. Semana del 7 al 11-dic, 12 viajes repartidos
+  // 2-3-2-2-3, 11 ganadores (est 91.67 %, se ≈ 0.0872): la aproximación normal daba de 74.58 % a 108.75 %
+  const sem = []; let kk = 0;
+  [['07', 2], ['08', 3], ['09', 2], ['10', 2], ['11', 3]].forEach(([d, m]) => { for (let i = 0; i < m; i++) sem.push(viaje({ pnl: kk++ === 5 ? -10 : 10, entrada_at: en(d, '14:3' + i) })); });
+  const ia = P.intervaloPorDias(sem, 'acierto');
+  igual([Math.round(ia.inf * 10000) / 100, ia.sup], [74.58, 1], '11 de 12 en 5 días: el tope del acierto se queda en 100 % (sin recortar, 108.75 %); el mínimo no cambia');
+  const Ra = P.patronesCalcular(sem, [], null, TABLA).balanza.ic_acierto;
+  igual([Ra.est, Ra.inf, Ra.sup], [91.67, 74.58, 100], 'patronesCalcular: 74.58 % a 100 %');
+  const H2 = construir(['bloqueBalanzaPatrones', 'casillaPat', 'dineroPat', 'pctPat', 'plPat'], { esc: C.esc }, { consts: ['colD'] });
+  assert(/11 de 12 en verde · al 95 %: 74\.6 % a 100\.0 %/.test(H2.bloqueBalanzaPatrones(P.patronesCalcular(sem, [], null, TABLA))), 'y la tarjeta ACIERTO pinta «74.6 % a 100.0 %» (nunca más de 100 %)');
+  const baja = P.intervaloPorDias(sem.map(v => Object.assign({}, v, { pnl: -v.pnl })), 'acierto');
+  igual(baja.inf, 0, 'con 1 de 12 el mínimo se queda en 0 % (sin recortar, por debajo de 0)');
+  const im2 = P.intervaloPorDias(sem.map(v => Object.assign({}, v, { pnl: v.pnl > 0 ? 1 : -1000 })), 'pnl');
+  assert(im2.inf < -1000 / 12 && im2.inf < 0, 'la media en $ no se recorta', JSON.stringify(im2));
 }
 
 // ════════════════ 3. curva, caída, rachas y la racha esperable ════════════════
@@ -108,7 +147,8 @@ const B6 = [['07', 100], ['08', 200], ['09', -300], ['10', 50], ['11', 0], ['14'
   igual(P.patronesCalcular(des, [], null, TABLA).curva.puntos.map(p => p.acum), [30, 20], 'la curva sigue el orden de SALIDA (la que salió antes va primero)');
   const pierde = P.patronesCalcular([viaje({ pnl: -5 }), viaje({ pnl: -5, entrada_at: en('09', '14:35') })], [], null, TABLA).curva;
   igual([pierde.max_caida, pierde.pico_fecha, pierde.peor_racha], [10, null, 2], 'si nunca estuvo arriba, el pico es el inicio (null) y la caída llega hasta −10');
-  igual(c.esperada, P.rachaMaximaEsperada(6, 3 / 6), 'la racha esperable usa n y q = 1 − acierto');
+  // v75 (rev jueces): q = perdedoras / n (2 de 6): el viaje en $0 corta la racha, como en la observada (antes q = 1 − acierto = 3/6)
+  igual([c.esperada, c.pct_perdedoras], [P.rachaMaximaEsperada(6, 2 / 6), 33.3], 'la racha esperable usa n y q = perdedoras / n (el $0 no cuenta como perdedora)');
   // rachaMaximaEsperada contra la enumeración de las 2^n secuencias
   igual(P.rachaMaximaEsperada(3, 0.5), { mediana: 1, p95: 3 }, 'n=3, q=0.5: P(racha ≤ 0,1,2,3) = 1/8, 5/8, 7/8, 1 → mediana 1, p95 3');
   const enumerar = (n, q) => {
@@ -130,6 +170,9 @@ const B6 = [['07', 100], ['08', 200], ['09', -300], ['10', 50], ['11', 0], ['14'
   assert(todos, 'la DP exacta coincide con la enumeración para n = 1…12 y q = 0.2…0.8', malo);
   igual([P.rachaMaximaEsperada(10, 0), P.rachaMaximaEsperada(10, 1)], [{ mediana: 0, p95: 0 }, { mediana: 10, p95: 10 }], 'q = 0: ninguna racha; q = 1: todas');
   igual([P.rachaMaximaEsperada(0, 0.5), P.rachaMaximaEsperada(5, 1.5), P.rachaMaximaEsperada(5, 'x')], [null, null, null], 'sin viajes o q fuera de [0, 1]: null');
+  // v75 (rev jueces): con 3 viajes en $0 (sin perdedoras) la racha esperable es 0, como la observada (antes, con q = 1 − acierto, 3)
+  const ceros = P.patronesCalcular([0, 0, 0].map((p, i) => viaje({ pnl: p, entrada_at: en('0' + (7 + i), '14:35') })), [], null, TABLA).curva;
+  igual([ceros.peor_racha, ceros.esperada, ceros.pct_perdedoras], [0, { mediana: 0, p95: 0 }, 0], 'tres viajes en $0: peor racha 0 y esperable 0');
   const t0 = Date.now(), g = P.rachaMaximaEsperada(800, 0.4);
   assert(Date.now() - t0 < 2000 && g.mediana >= 5 && g.mediana <= 9 && g.p95 > g.mediana, '800 viajes con q = 0.4: rápido y razonable (mediana ~7)', JSON.stringify(g));
 }
@@ -222,6 +265,25 @@ const B6 = [['07', 100], ['08', 200], ['09', -300], ['10', 50], ['11', 0], ['14'
   igual([d.tras_ganancia.n, d.tras_ganancia.total, d.otra_abierta.n, d.otra_abierta.total], [1, 5, 1, -10], 'tras una ganancia: D; con otra aún abierta: F');
   igual(d.dias, { paro: { dias: 1, por_dia: -50 }, siguio: { dias: 2, por_dia: -22.5 }, sin_perdidas: { dias: 1, por_dia: 10 } },
     'por días: paró tras la 1.ª pérdida (10-dic, −50), siguió (8 y 9-dic: −25 y −20), sin pérdidas (11-dic, +10)');
+  // v75 (rev jueces): lo que cuenta es lo que ya se había CERRADO ese día NY al entrar, aunque hubiera entrado la víspera (spec77
+  // B3.6). A entra el 07-dic a las 10:00 ET y sale el 08-dic a las 10:00 ET con −$300; B entra el 08-dic a las 10:10 ET y gana $50
+  const A = viaje({ pnl: -300, entrada_at: '2026-12-07T15:00:00.000Z', salida_at: '2026-12-08T15:00:00.000Z' });
+  const Bv = viaje({ pnl: 50, entrada_at: '2026-12-08T15:10:00.000Z', salida_at: '2026-12-08T15:20:00.000Z' });
+  const ab = P.despuesDePerdidaPatrones([A, Bv]);
+  igual([ab.tras_perdida.n, ab.tras_perdida.total, ab.tras_perdida.espera_mediana, ab.tras_perdida.en_5min, ab.primera.n, ab.primera.total],
+    [1, 50, 10, 0, 1, -300], 'B entra 10 min después de que A (de la víspera) cerró en pérdida: «tras una pérdida» (antes, «primera del día»); A es la primera del 07-dic');
+  igual(ab.dias, { paro: { dias: 0, por_dia: null }, siguio: { dias: 1, por_dia: -250 }, sin_perdidas: { dias: 0, por_dia: null } },
+    'por días, el día en que se CIERRA la pérdida (08-dic: −300 + 50, y siguió); el 07-dic no se cerró nada');
+  // una entrada del 08-dic ANTES de que A cerrara: primera del día (nada se había cerrado ese día); C gana y se cierra antes de D
+  const C0 = viaje({ pnl: 20, entrada_at: '2026-12-08T14:35:00.000Z', salida_at: '2026-12-08T14:50:00.000Z' });
+  const D0 = viaje({ pnl: -5, entrada_at: '2026-12-08T14:55:00.000Z', salida_at: '2026-12-08T14:58:00.000Z' });
+  const E0 = viaje({ pnl: 7, entrada_at: '2026-12-08T14:40:00.000Z', salida_at: '2026-12-08T16:00:00.000Z' });
+  const m = P.despuesDePerdidaPatrones([A, Bv, C0, D0, E0]);
+  igual([m.primera.n, m.otra_abierta.n, m.tras_ganancia.n, m.tras_perdida.n, m.tras_perdida.espera_mediana], [2, 1, 1, 1, 10],
+    '08-dic: C primera (A aún abierta), E con otra abierta, D tras la ganancia de C, B tras la pérdida de A (cerró 10:00, después que D a las 9:58: el último es A); A primera del 07');
+  igual(m.dias.siguio, { dias: 1, por_dia: -228 }, 'el 08-dic se cierran A, B, C, D y E (−300 + 50 + 20 − 5 + 7) y se volvió a entrar tras la 1.ª pérdida (D, 9:58 → B, 10:10)');
+  const solo = P.despuesDePerdidaPatrones([A]);
+  igual([solo.dias.paro, solo.primera.n], [{ dias: 1, por_dia: -300 }, 1], 'sin nada después de la pérdida ese día: «paraste»');
   const R = P.patronesCalcular(vs, [], null, TABLA);
   igual(R.despues.tras_perdida.n, 3, 'patronesCalcular lo trae en «despues»');
   igual(R.n, 10, 'el viaje sin hora sí cuenta en la balanza (solo queda fuera de lo que necesita la hora)');
@@ -255,6 +317,30 @@ const B6 = [['07', 100], ['08', 200], ['09', -300], ['10', 50], ['11', 0], ['14'
   const conPayload = P.senalesPatrones([v('TSLA', 'PUT', en('08', '14:45'))], [{ symbol: 'TSLA', creado_at: en('08', '14:30'), payload: { ticket: { direccion: 'PUT' } } }]);
   igual(conPayload.con.n, 1, 'la dirección se lee con direccionSenal (también la del ticket del payload)');
   igual(P.senalesPatrones([v('TSLA', 'CALL', en('08', '14:45'))], null).sin.n, 1, 'sin señales: todo «sin señal»');
+  // v75 (rev jueces): la COBERTURA. Las señales se guardan desde una fecha (la Mesa 2.0, desde el 14-sep; el libro empieza antes):
+  // un viaje que entró antes no pudo seguir ninguna señal guardada y no va a «sin señal», se cuenta aparte
+  const ago = viaje({ symbol: 'TSLA', direccion: 'CALL', entrada_at: '2026-08-10T14:35:00.000Z', pnl: 5 });
+  igual(P.senalesPatrones([ago], []).sin.n, 1, '(sin saber desde cuándo hay señales, como antes: «sin señal»)');
+  const cb = P.senalesPatrones([ago], [], '2026-09-14');
+  igual([cb.con.n, cb.sin.n, cb.contra.n, cb.sin_cobertura, cb.desde, cb.ninguna], [0, 0, 0, 1, '2026-09-14', false], 'un viaje del 10-ago con señales desde el 14-sep: fuera de los tres grupos (sin_cobertura 1)');
+  const sep13 = viaje({ symbol: 'TSLA', direccion: 'CALL', entrada_at: '2026-09-14T03:30:00.000Z', pnl: 5 });   // 13-sep 23:30 ET
+  const sep14 = viaje({ symbol: 'TSLA', direccion: 'CALL', entrada_at: '2026-09-14T13:35:00.000Z', pnl: 5 });   // 14-sep 9:35 ET
+  const mez = P.senalesPatrones([ago, sep13, sep14].concat(casos.map(c => c[0])), senales, '2026-09-14');
+  igual([mez.con.n, mez.sin.n, mez.contra.n, mez.sin_cobertura], [5, 4 + 1, 1, 2], 'por la fecha NY de ENTRADA: el 13-sep a las 23:30 ET es anterior; el 14-sep, ya se compara («sin señal»)');
+  igual([P.senalesPatrones([ago, sep14], [], false).sin_cobertura, P.senalesPatrones([ago, sep14], [], false).sin.n, P.senalesPatrones([ago], [], false).ninguna], [2, 0, true], 'sin ninguna señal guardada (false): no se compara nada');
+  igual([P.senalesPatrones([sep14], [], 'x').sin_cobertura, P.senalesPatrones([sep14], [], null).sin_cobertura], [0, 0], 'una fecha que no vale o null: no se sabe y se clasifica todo');
+  const Rc = P.patronesCalcular([ago, sep14], [], null, TABLA, '2026-09-14');
+  igual([Rc.n, Rc.senal.sin.n, Rc.senal.sin_cobertura, Rc.balanza.n], [2, 1, 1, 2], 'patronesCalcular pasa la fecha (5.º argumento); la balanza sigue contando todo');
+  // lo que pinta
+  const HS = construir(['bloqueSenalPatrones', 'tablaGruposPatrones', 'dineroPat', 'dineroPat0', 'pctPat', 'plPat', 'fechaDiaMes'], { esc: C.esc }, { consts: ['colD', 'MESES_ES_C', 'PATRONES_SENAL_MIN'] });
+  const bloq = (vs, d) => HS.bloqueSenalPatrones(P.patronesCalcular(vs, [], null, TABLA, d), null);
+  const b1 = bloq([ago, sep14], '2026-09-14');
+  assert(/Las señales de la Mesa se guardan desde el 14-sep: 1 viaje anterior no se compara\./.test(b1) && /Sin señal/.test(b1), 'con viajes anteriores: la tabla y «Las señales de la Mesa se guardan desde el 14-sep: 1 viaje anterior no se compara.»', b1);
+  const b2 = bloq([ago, viaje({ entrada_at: '2026-08-11T14:35:00.000Z' })], '2026-09-14');
+  assert(/los 2 viajes de este período son anteriores y no se comparan\./.test(b2) && !/Siguiendo una señal|Sin señal/.test(b2), 'todo el período anterior: lo dice y NO pinta «Siguiendo una señal 0» como si fuera un hecho', b2);
+  assert(/el viaje de este período es anterior y no se compara\./.test(bloq([ago], '2026-09-14')), '(uno solo, en singular)');
+  assert(/Todavía no hay señales de la Mesa guardadas/.test(bloq([ago, sep14], false)) && !/<table/.test(bloq([ago, sep14], false)), 'sin ninguna señal guardada: lo dice, sin tabla');
+  assert(!/se guardan desde/.test(bloq([sep14], '2026-09-14')), 'todo cubierto: sin nota');
 }
 
 // ════════════════ 8. «Tu corte» y el simulador ════════════════
@@ -380,6 +466,7 @@ const B6 = [['07', 100], ['08', 200], ['09', -300], ['10', 50], ['11', 0], ['14'
   const SEN = [{ id: 1, symbol: 'TSLA', estrategia_id: 'E1', direccion: 'CALL', fecha_ny: '2026-12-08', creado_at: en('08', '14:30') }];
   for (let i = 2; i <= 2300; i++) SEN.push({ id: i, symbol: 'SPY', estrategia_id: 'E2', direccion: 'PUT', fecha_ny: '2026-12-1' + (i % 3), creado_at: en('1' + (i % 3), '18:00') });
   const PLAN = [{ user_id: 'u', plan: 'PLAN_10', ocultar_perdidas: true }];
+  const PRIMERA = {};
   const lecturas = [];
   const enrutar = (tabla, cadena) => {
     lecturas.push({ tabla, cadena });
@@ -387,6 +474,12 @@ const B6 = [['07', 100], ['08', 200], ['09', -300], ['10', 50], ['11', 0], ['14'
     if (tabla === 'fills') { const r = arg('range') || [0, 999]; return { data: FILLS.slice(r[0], r[1] + 1), error: null }; }
     if (tabla === 'plan_usuario') return { data: PLAN[0], error: null };
     if (tabla === 'senales') {
+      // v75 (rev jueces): la primera señal guardada (order creado_at + limit 1); PRIMERA la puede fijar o hacer fallar la prueba
+      if (arg('limit')) {
+        if (PRIMERA.error) return { data: null, error: PRIMERA.error };
+        if (PRIMERA.fila !== undefined) return { data: PRIMERA.fila ? [PRIMERA.fila] : [], error: null };
+        const o = arg('order'); return { data: SEN.slice().sort((a, b) => (a[o[0]] < b[o[0]] ? -1 : a[o[0]] > b[o[0]] ? 1 : 0)).slice(0, arg('limit')[0]), error: null };
+      }
       const gte = arg('gte'), gt = arg('gt'), r = arg('range') || [0, 999];
       const d = SEN.filter(x => (!gte || x[gte[0]] >= gte[1]) && (!gt || x[gt[0]] > gt[1])).sort((a, b) => a.id - b.id);
       return { data: d.slice(r[0], r[1] + 1), error: null };
@@ -454,7 +547,11 @@ const B6 = [['07', 100], ['08', 200], ['09', -300], ['10', 50], ['11', 0], ['14'
     await ev('vistaPatrones(true)');
     const h = vista();
     igual([...new Set(lecturas.map(l => l.tabla))].sort(), ['fills', 'plan_usuario', 'senales'], 'B2: lee el libro de fills, el plan y las señales (nada de órdenes ni brókers)');
-    const sl = lecturas.filter(l => l.tabla === 'senales');
+    const slTodas = lecturas.filter(l => l.tabla === 'senales');
+    const sl = slTodas.filter(l => l.cadena.some(c => c[0] === 'gte'));   // las del período (aparte va la lectura de la primera)
+    const ini = slTodas.filter(l => !l.cadena.some(c => c[0] === 'gte'));
+    igual(ini.map(l => l.cadena.filter(c => ['select', 'order', 'limit'].includes(c[0])).map(c => c[0] + ':' + JSON.stringify(c[1])).join(' ')),
+      ['select:["fecha_ny,creado_at"] order:["creado_at",{"ascending":true}] limit:[1]'], '(v75 rev jueces) y UNA lectura de la primera señal guardada (por creado_at, una fila)');
     const sel = sl[0] && sl[0].cadena.find(c => c[0] === 'select');
     igual(sel && sel[1][0], 'id,symbol,estrategia_id,direccion,fecha_ny,creado_at', 'B2: las señales, solo las columnas que hacen falta');
     igual(sl.map(l => { const g = l.cadena.find(c => c[0] === 'gte'), t = l.cadena.find(c => c[0] === 'gt'); return [g && g[1].join('>='), t ? t[1][1] : null]; }),
@@ -508,6 +605,26 @@ const B6 = [['07', 100], ['08', 200], ['09', -300], ['10', 50], ['11', 0], ['14'
     const v3 = vista();
     assert(!/data-b="corte"/.test(v3) && /Tu plan \(sin corte \/ \+35 %\)/.test(v3), 'con el Plan 35% (sin corte) no sale «Tu corte»; «Tu plan» = sin corte / +35 %');
     assert(!/recomiend|deberías|te conviene|Investep/i.test(h + v2 + v3), 'la pantalla no recomienda ni nombra a la academia');
+    // --- v75 (rev jueces): la cobertura de las señales en la pantalla ---
+    const senB = () => (/data-b="senal"[\s\S]*?<\/section>/.exec(vista()) || [''])[0];
+    assert(!/se guardan desde/.test((/data-b="senal"[\s\S]*?<\/section>/.exec(v3) || [''])[0]) && /Siguiendo una señal/.test(v3), 'con la primera señal el 08-dic (la del libro de juguete) todo está cubierto: sin nota');
+    PRIMERA.fila = { fecha_ny: '2026-12-09', creado_at: en('09', '14:30') }; ev('_patr.senIni = null');
+    await ev('vistaPatrones(true)');
+    assert(/Las señales de la Mesa se guardan desde el 9-dic: 1 viaje anterior no se compara\./.test(senB()) && /Siguiendo una señal/.test(senB()), 'si las señales se guardan desde el 09-dic, el viaje del 08-dic no se compara y se dice', senB());
+    igual(ev('_patr.u.R.senal.sin_cobertura') + '/' + ev('_patr.u.R.senal.con.n'), '1/0', '(el del 08-dic, el que seguía la señal de las 9:30, ya no cuenta como «siguiendo»)');
+    PRIMERA.fila = { fecha_ny: '2026-12-11', creado_at: en('11', '14:30') }; ev('_patr.senIni = null');
+    await ev('vistaPatrones(true)');
+    assert(/los 4 viajes de este período son anteriores y no se comparan\./.test(senB()) && !/Siguiendo una señal/.test(senB()), 'todo el período antes de la primera señal: lo dice en vez de la tabla', senB());
+    lecturas.length = 0; await ev('vistaPatrones(true)');
+    igual(lecturas.filter(l => l.tabla === 'senales' && l.cadena.some(c => c[0] === 'limit')).length, 0, 'la fecha de la primera señal queda en caché (no se relee en cada repintado)');
+    PRIMERA.fila = null; ev('_patr.senIni = null');
+    await ev('vistaPatrones(true)');
+    assert(/Todavía no hay señales de la Mesa guardadas/.test(senB()), 'sin ninguna señal guardada: lo dice', senB());
+    PRIMERA.fila = undefined; PRIMERA.error = { message: 'sin red <svg onload=x>' }; ev('_patr.senIni = null');
+    await ev('vistaPatrones(true)');
+    assert(/No se pudieron leer las señales/.test(senB()) && !/<svg/.test(senB()), 'si falla la lectura de la primera señal: el aviso de señales (escapado), sin comparar', senB());
+    assert(/data-b="balanza"/.test(vista()), 'y el resto de Patrones sale igual');
+    delete PRIMERA.error; ev('_patr.senIni = null');
     // --- fuera de la vista no pinta ---
     nodos['#vista'].innerHTML = 'OTRA';
     win.location.hash = '#/informe';

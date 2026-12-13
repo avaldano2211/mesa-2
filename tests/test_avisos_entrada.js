@@ -535,10 +535,20 @@ const P = construir(PURAS, { esc }, { consts: ['VALIDEZ_SENAL_MIN', 'ESTRATEGIAS
     } catch (e) { console.log('nota: sin el main.js de la v73 (git show ' + V73 + ' falló): se omite la comparación byte a byte'); }
     if (F73) {
       const C73 = casa('git:' + V73 + ':app/main.js', 'v73', { auxiliar: true, fuente: F73 });
-      const IGUALES = ['seccionSenales', 'cabeceraSenal', 'motivoSenal', 'detalleSenalInforme', 'textoTicket', 'lineasGtcSenal', 'avisosOrden', 'requiereOverride', 'unirOperaciones',
+      const IGUALES = ['seccionSenales', 'cabeceraSenal', 'motivoSenal', 'lineasGtcSenal', 'avisosOrden', 'requiereOverride', 'unirOperaciones',
         'tarjetaTicker', 'seccionPosiciones', 'vistaTickers', 'pintarAvisoBrokers', 'avisoBrokersHtml', 'leerFillsTodos', 'leerSenalesCuentas', 'pintarAvisos', 'avisosDesactivar', 'emparejarFillsFIFO'];
       const distintas = IGUALES.filter(n => extraer(n) !== C73.extraer(n));
       igual(distintas, [], 'byte a byte como en la v73: secciones de señales, avisos de doctrina, unirOperaciones, el gestor, la franja de brókeres, el libro…');
+      // v75 (rev jueces, spec77 A1): detalleSenalInforme (Informe) y textoTicket (Copiloto) cambian A PROPÓSITO solo el RÓTULO del rango
+      // por delta de la señal («referencia por delta»: el rango óptimo es ahora la tabla de la academia). Sin comentarios y con ese
+      // rótulo deshecho, siguen byte a byte como en la v73
+      const sinCom = (t) => t.split('\n').filter(l => !/^\s*\/\//.test(l)).join('\n');
+      const cambiar = (t, de, a) => t.split(de).join(a);   // literal (sin los $ especiales de String.replace)
+      const deshacer = (t) => [['referencia por delta <b>—</b> rango inválido', 'rango óptimo <b>—</b> rango inválido'],
+        ['</b> por contrato${exp}</span>`);', '</b> por contrato · por delta${exp}</span>`);'], ['<span>referencia por delta <b>$${', '<span>rango óptimo <b>$${'],
+        [' · referencia por delta $${', ' · rango $${'], [" · referencia por delta: rango inválido'", " · rango inválido'"]].reduce((x, [de, a]) => cambiar(x, de, a), sinCom(t));
+      igual(['detalleSenalInforme', 'textoTicket'].filter(n => deshacer(extraer(n)) !== sinCom(C73.extraer(n))), [], '(v75) detalleSenalInforme y textoTicket: como en la v73 salvo el rótulo «referencia por delta»');
+      assert(/referencia por delta/.test(extraer('detalleSenalInforme')) && /referencia por delta/.test(extraer('textoTicket')), '(v75) …que sí cambió');
       // ⚙ (abrirCuenta): la parte 2 (spec76 E1) le añade SOLO la sección «PLATAFORMA DEL DÍA»; sin ella, byte a byte la de la v73
       const SEC_PLAT = '\n    <div class="sec" style="margin-top:14px">PLATAFORMA DEL DÍA</div>\n    <div id="cpPlat">${plataformaCuentaHtml(plataformaDiaActual(), plataformasConectadas(), hoyNY())}</div>';
       igual([extraer('abrirCuenta').includes(SEC_PLAT), extraer('abrirCuenta').replace(SEC_PLAT, '') === C73.extraer('abrirCuenta')], [true, true], '⚙: como en la v73 salvo la sección «PLATAFORMA DEL DÍA» (spec76 E1)');
