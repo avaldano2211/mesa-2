@@ -158,8 +158,11 @@ const CH = construir(['chartSvg', 'bollingerApp', 'smaApp', 'serieExtM', 'medias
 {
   const R = construir(['textoRangoTarjeta', 'componerRango', 'rangoValido'], { esc }, { consts: ['RANGOS_TABLA'] });
   igual(R.textoRangoTarjeta({}, 'ZZZZ'), '', 'sin rango de ninguna fuente no sale la línea');
-  const a = R.textoRangoTarjeta({ rango_academia: { lo: 40, hi: 80 }, rango_vivo: { lo: 30, hi: 60, exp: '2026-10-02', spot: 231.5 } }, 'AAPL');
-  assert(/\$40–\$80/.test(a) && /método academia/.test(a) && /exp 10-02/.test(a) && /spot \$231\.5/.test(a), 'manda el método de la academia; el rango por delta aporta exp y spot', a);
+  // v75 (spec77 A1): manda la TABLA de la academia; el método solo manda en un símbolo sin tabla
+  const a = R.textoRangoTarjeta({ rango_academia: { lo: 40, hi: 80 }, rango_vivo: { lo: 30, hi: 60, exp: '2026-10-02', spot: 231.5 } }, 'ZZZZ');
+  assert(/\$40–\$80/.test(a) && /método academia/.test(a) && /exp 10-02/.test(a) && /spot \$231\.5/.test(a), 'sin tabla del símbolo manda el método de la academia; el rango por delta aporta exp y spot', a);
+  const at = R.textoRangoTarjeta({ rango_academia: { lo: 40, hi: 80 }, rango_vivo: { lo: 30, hi: 60, exp: '2026-10-02', spot: 231.5 } }, 'AAPL');
+  assert(/\$35–\$90/.test(at) && /tabla academia/.test(at) && !/\$40–\$80/.test(at) && /exp 10-02/.test(at), '(v75) con la tabla del símbolo (AAPL 35–90) manda la tabla aunque el worker traiga su ejercicio (40–80)', at);
   const t = R.textoRangoTarjeta({}, 'AAPL');
   assert(/\$35–\$90/.test(t) && /tabla academia/.test(t), 'sin ejercicio del worker manda la tabla de la academia (AAPL 35–90)');
   const d = R.textoRangoTarjeta({ rango_vivo: { lo: 30.4, hi: 60.6 } }, 'ZZZZ');
@@ -169,7 +172,8 @@ const CH = construir(['chartSvg', 'bollingerApp', 'smaApp', 'serieExtM', 'medias
   assert(/—/.test(R.textoRangoTarjeta({ rango_academia: { lo: 'x', hi: 50 } }, 'ZZZZ')), 'un lo que no es número también es inválido');
   igual(R.componerRango(null, null, null), null, 'componerRango sin nada → null');
   igual(R.componerRango({ lo: 1, hi: 2 }, null, [35, 90]).fuente, 'tabla', 'la tabla manda sobre el delta');
-  igual(R.componerRango({ lo: 1, hi: 2 }, { lo: 3, hi: 4 }, [35, 90]).fuente, 'academia', 'y la academia sobre la tabla');
+  igual(R.componerRango({ lo: 1, hi: 2 }, { lo: 3, hi: 4 }, [35, 90]).fuente, 'tabla', '(v75) y la tabla también sobre el método de la academia');
+  igual(R.componerRango({ lo: 1, hi: 2 }, { lo: 3, hi: 4 }, null).fuente, 'academia', '(v75) sin tabla, el método de la academia sobre el delta');
 }
 
 // ════════════════ 6. caché de velas de 50 s y peticiones en vuelo ════════════════

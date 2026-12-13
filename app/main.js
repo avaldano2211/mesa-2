@@ -1069,8 +1069,8 @@ function rangoValido(lo, hi) {
   const a = n(lo), b = n(hi);
   return Number.isFinite(a) && Number.isFinite(b) && a > 0 && b > 0 && a <= b;
 }
-// Línea «Rango óptimo del día» de la tarjeta: manda el método de la academia, luego
-// la tabla, luego el rango por delta (componerRango). Un rango con lo > hi (el
+// Línea «Rango óptimo del día» de la tarjeta: v75 (spec77 A1) manda la tabla de la academia, luego
+// el método de la academia, luego el rango por delta (componerRango). Un rango con lo > hi (el
 // worker lo calculó con cotizaciones fuera de sesión) se muestra como «—», nunca
 // invertido (2026-09-14: TSLA salía «$108–$56» y NVDA «$7–$10»).
 // v66 (A2): la regla de qué rango se puede pintar es rangoValido (también ≤ 0 es inválido).
@@ -3263,8 +3263,8 @@ function abrirFill(pre) {
   const cargarRango = async () => {
     rango = null;
     const { data } = await sb.from('ticker_estado').select('payload').eq('symbol', sym.value).maybeSingle();
-    // mismo criterio que la tarjeta y que el formulario de orden: manda el método
-    // de la academia, luego la tabla, y el rango por delta solo como último recurso
+    // mismo criterio que la tarjeta y que el formulario de orden: v75 (spec77 A1) manda la
+    // tabla de la academia, luego el método, y el rango por delta solo como último recurso
     rango = data && data.payload
       ? componerRango(data.payload.rango_vivo || null, data.payload.rango_academia || null, RANGOS_TABLA[sym.value] || null)
       : null;
@@ -4478,7 +4478,34 @@ function ordenListaCalc(o) {
   const pr = preciosOrdenLista(limTxt, o.plan);
   const auto = pr ? contratosPorSaldo(o.pct, o.saldo && o.saldo.saldo, pr.limite) : null;
   const manual = Number.isInteger(o.n) && o.n >= 1;
-  return { contrato: contratoOrdenTxt(o.s), limTxt, pr, auto, manual, n: manual ? o.n : (auto || 1) };
+  // v75 (spec77 A3): con la fila de la tabla de la academia del símbolo (o.tabla) y el día (o.dia), la prima POR CONTRATO del
+  // límite frente al rango y a la parte del día. Solo informa: no toca ni el límite, ni la salida, ni los contratos
+  const rango = o.tabla ? rangoOrdenLista(pr ? pr.limite : null, o.tabla, o.dia) : null;
+  return { contrato: contratoOrdenTxt(o.s), limTxt, pr, auto, manual, n: manual ? o.n : (auto || 1), rango };
+}
+// v75 (spec77 A3) · PURA: la prima POR CONTRATO de un límite (por acción) frente a la tabla de la academia del símbolo (la fila
+// de RANGOS_TABLA) y a la parte del día (bandaDelDia; dia = día de la semana NY, 0 = lunes; fin de semana: la del lunes, como
+// el formulario de orden). Bordes incluidos. → { prima, lo, hi, dentro, parte, banda, enParte, finde } o null sin un límite
+// > 0 o sin una tabla que valga (rangoValido). Nunca cambia precios ni cantidades: es una línea informativa.
+function rangoOrdenLista(limite, tabla, dia) {
+  const l = calcNum(limite);
+  if (!(l > 0) || !tabla || !rangoValido(tabla[0], tabla[1])) return null;
+  const lo = Number(tabla[0]), hi = Number(tabla[1]), prima = Math.round(l * 10000) / 100;   // $ por contrato, al centavo
+  const finde = dia === 5 || dia === 6, b = bandaDelDia([lo, hi], finde ? 0 : dia);
+  const entre = (x, a, z) => x >= a - 1e-9 && x <= z + 1e-9;
+  return { prima, lo, hi, dentro: entre(prima, lo, hi), parte: b.parte, banda: b.banda, enParte: entre(prima, b.banda[0], b.banda[1]), finde };
+}
+// v75 (spec77 A3) · PURA: «Prima $185 por contrato: dentro del rango de la academia ($100–$250) y de la parte de hoy (alta,
+// $200–$250)» / «…: dentro del rango de la academia (…), fuera de la parte de hoy (…)» / «…: fuera del rango de la academia (…)
+// y de la parte de hoy (…)». Fin de semana: «la parte de la próxima sesión». '' sin dato. Texto plano (quien lo pinta, esc).
+function textoRangoOrdenLista(r) {
+  if (!r || !rangoValido(r.lo, r.hi) || !(Number(r.prima) > 0)) return '';
+  const d$ = (v) => '$' + Math.round(Number(v));
+  const p = Number(r.prima), prima = Number.isInteger(p) ? '$' + p : '$' + p.toFixed(2);
+  const rango = `del rango de la academia (${d$(r.lo)}–${d$(r.hi)})`;
+  const parte = `la parte de ${r.finde ? 'la próxima sesión' : 'hoy'} (${r.parte}, ${d$(r.banda[0])}–${d$(r.banda[1])})`;
+  if (!r.dentro) return `Prima ${prima} por contrato: fuera ${rango} y de ${parte}`;
+  return `Prima ${prima} por contrato: dentro ${rango}${r.enParte ? ' y de ' : ', fuera de '}${parte}`;
 }
 // PURA (E2): «Comprar 3 TSLA 12-dic 355 CALL · Límite 1.85 · Attached Order → Bracket · Profit Taker 2.06 · Stop Loss 1.48» (el
 // «Copiar todo» de moomoo: los pasos en el orden de su pantalla). Sin stop (Plan 35%): Attached Order → Profit Taker.
@@ -4538,6 +4565,8 @@ function ordenListaResHtml(o) {
   let h = fila('Contratos', `<button type="button" class="olpm" onclick="MZ.olMas('${c}', -1)" aria-label="Un contrato menos">−</button><b class="mono">${esc(k.n)}</b>`
     + `<button type="button" class="olpm" onclick="MZ.olMas('${c}', 1)" aria-label="Un contrato más">+</button>`, moo ? cp('n', 'los contratos') : '');
   h += `<div class="olorig">${esc(textoOrigenContratos({ pct: o.pct, saldo: o.saldo, plataforma: o.plataforma, ahoraMs: o.ahoraMs, manual: k.manual, auto: k.auto }))}</div>`;
+  // v75 (spec77 A3): la prima del límite frente al rango de la academia y a la parte del día (sin tabla del símbolo, nada)
+  if (k.rango) h += `<div class="olorig olrango">${esc(textoRangoOrdenLista(k.rango))}</div>`;
   if (!moo) return h;   // E*TRADE / Schwab: la salida va DEBAJO del botón de compra (ordenListaSalidaHtml)
   if (!k.pr) return h + '<div class="olorig">pon un límite para calcular la salida</div>';
   h += fila('Profit Taker', `<b class="mono">${esc(fmtPrima(k.pr.tp))}</b> <small>+${esc(k.pr.pct)} %</small>`, cp('tp', 'el Profit Taker'));
@@ -4798,7 +4827,9 @@ function olContexto(c, s, donde, forzada) {
   const plat = (ver && ver.plataforma) || null, plan = planActivo(), e = _ol.est.get(olEstK(c, plat)) || {};
   const o = { clave: c, s, plataforma: plat, cuenta: ver ? ver.cuenta : null, alt, plan, pct: presupuestoPct(plan),
     saldo: plat ? saldoPlataforma(_ol.saldos.filas, plat, olSaldosLocales()) : null, ahoraMs: Date.now(),
-    limiteTxt: e.limite != null ? e.limite : null, n: Number.isInteger(e.n) ? e.n : null, donde: donde || 'informe', boton: '' };
+    limiteTxt: e.limite != null ? e.limite : null, n: Number.isInteger(e.n) ? e.n : null, donde: donde || 'informe', boton: '',
+    // v75 (spec77 A3): la fila de la tabla de la academia del símbolo (SPXW = SPX) y el día NY, para la línea de la prima
+    tabla: RANGOS_TABLA[normSimboloSenal(s && s.symbol)] || null, dia: diaSemanaNY() };
   if (plat && PLATAFORMAS_ORDEN.includes(plat)) { try { o.operable = brokersOperables().includes(plat); } catch (_) { o.operable = false; } }
   if (plat && PLATAFORMAS_ORDEN.includes(plat) && o.donde === 'informe') o.boton = olBoton(plat, s);
   return o;
@@ -8272,6 +8303,8 @@ function filaHistorialCuentas(p, ctx) {
 // v71: moomoo ya no es de los que «no las dan» (worker 0.1.15): sus idas y vueltas con fees 0 (M.com_sin_dato) van «aún sin
 // dato de comisión», y con datos mezclados se dice a la vez que moomoo las da y cuántas suyas aún no la traen. v71 rev: «aún
 // sin dato» solo las que el worker va a escribir (M.com_pend_mm); las que no, o sin libro, «sin dato» (M.com_sin_mm).
+// v75 (spec77 C1): el acierto de Cuentas dice su unidad («por operación agrupada del día»); el del Diario, la suya («por viaje»):
+// con los mismos datos dan números distintos porque cuentan cosas distintas. Solo texto: ningún cálculo cambia.
 function tilesCuentasHtml(M, periodo) {
   const t = (lbl, val, sub, col, chico) => `<div class="dcard"><div class="lb">${esc(lbl)}</div><div class="vl${chico ? ' vl2' : ''}" style="color:${col || 'var(--tx)'}">${val}</div><div class="sb">${sub || ''}</div></div>`;
   const tit = ({ dia: 'HOY' })[periodo] || String(periodo || '').toUpperCase();
@@ -8302,7 +8335,7 @@ function tilesCuentasHtml(M, periodo) {
   const notaPeriodo = 'el $, el capital y las comisiones van por cada venta o vencimiento, en su día de Nueva York (como el Diario) · una operación cuenta, con su resultado entero, el día en que quedó plana · el historial la enseña entera';
   return `<div class="dcards">
     ${t(`UTILIDAD · ${tit}`, usd(M.util), subUtil, colUtil(M.util))}
-    ${t('OPERACIONES Y ACIERTOS', `${M.n} ops`, `${M.winrate}% aciertos · ${M.ganadoras} en verde, ${M.perdedoras} en rojo${sinCerrar}`)}
+    ${t('OPERACIONES Y ACIERTOS', `${M.n} ops`, `${M.winrate}% aciertos · ${M.ganadoras} en verde, ${M.perdedoras} en rojo${sinCerrar} · por operación agrupada del día`)}
     ${t('GANANCIA / PÉRDIDA MEDIA', `<span style="color:${colUtil(M.gan_media)}">${usd(M.gan_media)}</span> / <span style="color:${colUtil(M.perd_media)}">${usd(M.perd_media)}</span>`, 'por ganadora · por perdedora', null, true)}
     ${t('FACTOR DE BENEFICIO', M.factor != null ? M.factor.toFixed(2) : '—', M.factor != null ? `ganado ${usd(M.ganancia_bruta)} ÷ perdido ${usd(-M.perdida_bruta)}` : M.ganadoras ? 'sin pérdidas en el período' : 'sin operaciones con resultado', M.factor == null ? null : M.factor >= 1 ? 'var(--verde)' : 'var(--rojo)')}
     ${t('CAPITAL Y RENTABILIDAD', pctD2(M.rentabilidad), `${usd(M.util)} sobre ${usd(M.capital)} de capital usado`, colUtil(M.rentabilidad))}
@@ -10733,13 +10766,16 @@ function bandaDelDia(rango, dia) {
   if (dia === 2) return { banda: [lo + t, hi - t], parte: 'media' };
   return { banda: [hi - t, hi], parte: 'alta' };
 }
-// Rango óptimo del ticker para la app: manda el MÉTODO DE LA ACADEMIA
-// (ticker_estado.payload.rango_academia, ver rango_academia.py del worker); el
-// rango por delta (rango_vivo) queda de referencia y aporta exp/strikes sugeridos.
+// Rango óptimo del ticker para la app.
+// v75 (spec77 A1, decisión de Andrés del 13-dic: «el de la academia»): manda la TABLA de la academia (RANGOS_TABLA, TSLA
+// $100–$250 por contrato); el MÉTODO de la academia (ticker_estado.payload.rango_academia, el ejercicio de las 11:45 de
+// rango_academia.py del worker) queda en `academia` como referencia, y el rango por delta (rango_vivo) en `delta` (aporta
+// exp/strikes sugeridos). Orden: tabla válida (rangoValido) → método → delta. Una tabla que no vale no manda: pasa al método.
 function componerRango(rv, ra, tabla) {
-  if (ra && ra.lo != null && ra.hi != null) return Object.assign({}, rv || {}, { lo: Number(ra.lo), hi: Number(ra.hi), fuente: 'academia', academia: ra, delta: rv || null });
-  // sin ejercicio válido del worker (p. ej. SPY hasta su primer ejercicio canónico): manda la TABLA de la academia
-  if (tabla && tabla[0] != null) return Object.assign({}, rv || {}, { lo: Number(tabla[0]), hi: Number(tabla[1]), fuente: 'tabla', academia: null, delta: rv || null });
+  const hayMetodo = !!(ra && ra.lo != null && ra.hi != null);
+  if (tabla && rangoValido(tabla[0], tabla[1])) return Object.assign({}, rv || {}, { lo: Number(tabla[0]), hi: Number(tabla[1]), fuente: 'tabla', academia: hayMetodo ? ra : null, delta: rv || null });
+  // sin la tabla del símbolo (o con una que no vale): manda el método de la academia
+  if (hayMetodo) return Object.assign({}, rv || {}, { lo: Number(ra.lo), hi: Number(ra.hi), fuente: 'academia', academia: ra, delta: rv || null });
   if (rv) return Object.assign({}, rv, { fuente: 'delta', academia: null, delta: rv });
   return null;
 }
@@ -10762,30 +10798,53 @@ function spreadDeForm(f, cadena) {
   const pct = spreadPct(o.bid, o.ask);
   return pct == null ? null : { bid: Number(o.bid), ask: Number(o.ask), pct };
 }
-// Texto (HTML) del rango de precio de un ticker para el formulario de orden:
-// rango VIVO del worker + tabla de la academia con la parte del día.
+// Texto (HTML) del rango de precio de un ticker para el formulario de orden.
+// v75 (spec77 A2): primero la TABLA de la academia, que manda («Rango óptimo $100–$250 por contrato · tabla de la academia
+// (análisis del …)») con la parte del día; después, como referencia, el MÉTODO de la academia (ejercicio de las 11:45 del
+// worker, con sus contratos más valorizados) y la referencia por delta. Sin tabla del símbolo (o con una que no vale) manda
+// el método, como antes. `vivo` es lo de componerRango (o un rango_vivo suelto); `tabla`, la fila de RANGOS_TABLA o null.
 function textoRangoOrden(sym, vivo, tabla, dia) {
   sym = String(sym || '').toUpperCase();
   if (!sym) return '';
   const d$ = (v) => '$' + Math.round(Number(v));
   const partes = [];
   const ra = vivo && vivo.academia ? vivo.academia : null;
-  const delta = vivo && vivo.delta ? vivo.delta : (vivo && !vivo.academia ? vivo : null);
+  // v75: un rango_vivo suelto (sin `fuente`: no pasó por componerRango) es la referencia por delta; uno compuesto con la tabla
+  // y sin delta ya no se pinta como «Referencia por delta» con los números de la tabla
+  const delta = vivo && vivo.delta ? vivo.delta : (vivo && !vivo.fuente && !vivo.academia ? vivo : null);
   // v66 (A2): cada rango que se pinta pasa por rangoValido; el que no vale dice «rango inválido» con su fuente, sin números
   const invalido = (que) => `<b style="color:var(--oro)">Rango óptimo —</b> ${que} · rango inválido`;
-  if (ra && ra.lo != null && !rangoValido(ra.lo, ra.hi)) {
-    partes.push(invalido('método de la academia'));
-  } else if (ra && ra.lo != null) {
+  const tablaOk = !!(tabla && rangoValido(tabla[0], tabla[1]));
+  // el método de la academia: de qué ejercicio sale (el de las 11:45, o el del día fuerte que publica el worker) y sus datos
+  // (lado, fecha, exp, contratos más valorizados)
+  const metodoCual = () => !ra ? 'ejercicio de las 11:45' : ra.dia_tipo === 'fuerte' ? `día fuerte, ${esc(Number(ra.mov_pct) > 0 ? '+' : '')}${esc(ra.mov_pct)}%`
+    : ra.dia_tipo === 'reciente' ? 'último ejercicio del worker' : 'ejercicio de las 11:45';
+  const metodoDatos = () => {
     const fecha = ra.fecha ? esc(fmtFechaNY(String(ra.fecha) + 'T12:00:00Z')) : '';
     const el = Array.isArray(ra.elegidos) ? ra.elegidos.map(e => `${esc(e.strike)} (${d$(e.ask)}, +${esc(Math.round(Number(e.pct) || 0))}%)`).join(' y ') : '';
-    const tipo = ra.dia_tipo === 'fuerte' ? ` · día fuerte (${esc(Number(ra.mov_pct) > 0 ? '+' : '')}${esc(ra.mov_pct)}%)` : ra.dia_tipo === 'canonico' ? ' · ejercicio de las 11:45' : '';
-    partes.push(`<b style="color:var(--oro)">Rango óptimo ${d$(ra.lo)}–${d$(ra.hi)}</b> por contrato · método de la academia · con ${esc(String(ra.lado || '').toUpperCase())}s${fecha ? ' del ' + fecha : ''}${tipo}${ra.exp ? ' · exp ' + esc(String(ra.exp).slice(5)) : ''}${el ? ' · más valorizados: ' + el : ''}`);
-  } else if (vivo && vivo.fuente === 'tabla') {
-    partes.push(rangoValido(vivo.lo, vivo.hi)
-      ? `<b style="color:var(--oro)">Rango óptimo ${d$(vivo.lo)}–${d$(vivo.hi)}</b> por contrato · tabla de la academia (el worker hace el ejercicio del curso a las 11:45 ET)`
-      : invalido('tabla de la academia'));
+    return `con ${esc(String(ra.lado || '').toUpperCase())}s${fecha ? ' del ' + fecha : ''}${ra.exp ? ' · exp ' + esc(String(ra.exp).slice(5)) : ''}${el ? ' · más valorizados: ' + el : ''}`;
+  };
+  const hayMetodo = !!(ra && ra.lo != null);
+  if (tablaOk) {
+    // v75: la tabla MANDA. Fin de semana: la parte que aplica es la del LUNES (próxima sesión)
+    const finde = dia === 5 || dia === 6, d = finde ? 0 : dia;
+    const b = bandaDelDia([tabla[0], tabla[1]], d);
+    const vieja = tabla[4] && tabla[4] < RANGOS_TABLA_ANALISIS;
+    const analisis = tabla[4] ? ` (análisis del ${esc(fmtFechaNY(String(tabla[4]) + 'T12:00:00Z'))})` : '';
+    const tol = rangoValido(tabla[2], tabla[3]) ? ` · tolerancia ${d$(tabla[2])}–${d$(tabla[3])}` : '';
+    partes.push(`<b style="color:var(--oro)">Rango óptimo ${d$(tabla[0])}–${d$(tabla[1])}</b> por contrato · tabla de la academia${analisis}`
+      + `${vieja ? ' · <span style="color:var(--rojo)">tabla vieja: ' + esc(tabla[4]) + '</span>' : ''}`);
+    partes.push(`${finde ? 'Próxima sesión, ' : 'Hoy '}${DIAS_ES[d] || ''}: parte ${b.parte} ${d$(b.banda[0])}–${d$(b.banda[1])}${tol}`);
+    // el método, como referencia
+    if (hayMetodo && !rangoValido(ra.lo, ra.hi)) partes.push(`Método de la academia (${metodoCual()}): rango inválido`);
+    else if (hayMetodo) partes.push(`Método de la academia (${metodoCual()}): ${d$(ra.lo)}–${d$(ra.hi)} · ${metodoDatos()}`);
+    else partes.push('Método de la academia (ejercicio de las 11:45): el worker aún no lo calculó para ' + esc(sym));
   } else {
-    partes.push('Rango óptimo (método academia): el worker aún no lo calculó para ' + esc(sym));
+    if (tabla) partes.push(invalido('tabla de la academia'));
+    // sin tabla que valga, manda el método (lo de siempre)
+    if (hayMetodo && !rangoValido(ra.lo, ra.hi)) partes.push(invalido('método de la academia'));
+    else if (hayMetodo) partes.push(`<b style="color:var(--oro)">Rango óptimo ${d$(ra.lo)}–${d$(ra.hi)}</b> por contrato · método de la academia (${metodoCual()}) · ${metodoDatos()}`);
+    else partes.push('Rango óptimo (método academia): el worker aún no lo calculó para ' + esc(sym));
   }
   if (delta && delta.lo != null && delta.hi != null && !rangoValido(delta.lo, delta.hi)) {
     partes.push('Referencia por delta 0.15–0.30: rango inválido (cotizaciones fuera de sesión)');
@@ -10795,15 +10854,7 @@ function textoRangoOrden(sym, vivo, tabla, dia) {
     if (delta.strike_call != null && delta.prima_call != null) extra += ` · CALL ${esc(delta.strike_call)} ${d$(delta.prima_call)}`;
     partes.push(`Referencia por delta 0.15–0.30: ${d$(delta.lo)}–${d$(delta.hi)}${extra}`);
   }
-  if (tabla) {
-    // fin de semana: la parte que aplica es la del LUNES (próxima sesión)
-    const finde = dia === 5 || dia === 6, d = finde ? 0 : dia;
-    const b = bandaDelDia([tabla[0], tabla[1]], d);
-    const vieja = tabla[4] && tabla[4] < RANGOS_TABLA_ANALISIS;
-    partes.push(`Tabla Investep ${d$(tabla[0])}–${d$(tabla[1])} (tolerancia ${d$(tabla[2])}–${d$(tabla[3])}) · ${finde ? 'próxima sesión, ' : 'hoy '}${DIAS_ES[d] || ''}: parte ${b.parte} ${d$(b.banda[0])}–${d$(b.banda[1])}${vieja ? ' · <span style="color:var(--rojo)">tabla de ' + esc(tabla[4]) + ', pide la fresca</span>' : ''}`);
-  } else {
-    partes.push(esc(sym) + ' no está en la tabla de rangos de la academia');
-  }
+  if (!tabla) partes.push(esc(sym) + ' no está en la tabla de rangos de la academia');
   return partes.join('<br>');
 }
 function pintarRangoOrden() {
@@ -14525,10 +14576,11 @@ function tarjetasResumenDiario(M, sel, cob, hoy) {
   const faltanCom = !!(C && (C.pendientes > 0 || C.sin_dato > 0));
   if (M.vencidas) pie.push(`<span style="color:var(--oro)">${nOps(M.vencidas)} ${M.vencidas > 1 ? 'vencieron' : 'venció'} sin venderse (toda o en parte): pérdida total el día del vencimiento</span>`);
   if (M.dias_operados) pie.push(`⚠ Las proyecciones extrapolan el promedio de ${M.dias_operados} día(s) operado(s): son una estimación del ritmo, no una promesa; un solo día malo las cambia por completo.`);
+  // v75 (spec77 C1): ACIERTOS dice su unidad (el viaje), que no es la de Cuentas (la operación agrupada del día)
   return `<div class="dcards">
     ${tarjeta('TOTAL DEL PERÍODO', dineroD(M.total), esc(subtituloPeriodoDiario(sel, H, primera)) + (M.comisiones ? (faltanCom ? ' · neto de las comisiones conocidas' : ' · neto de comisiones') : ''), colD(M.total))}
     ${tarjeta('% GANADO POR $ OPERADO', pctD2(M.pct), `P&amp;L ÷ costo de ${nOps(M.ops, 'cerradas')}`, colD(M.pct))}
-    ${tarjeta('ACIERTOS', M.ops ? `${M.aciertos} de ${M.ops}` : '—', M.ops ? `${Math.round(M.aciertos / M.ops * 100)}% de las operaciones en verde` : 'sin operaciones cerradas en el período')}
+    ${tarjeta('ACIERTOS', M.ops ? `${M.aciertos} de ${M.ops}` : '—', M.ops ? `${Math.round(M.aciertos / M.ops * 100)}% de las operaciones en verde · por viaje (de la primera compra a quedar en cero)` : 'sin operaciones cerradas en el período')}
     ${porBroker.map(c => tarjeta(String(BROKER_NOMBRE[c.broker] || c.broker).toUpperCase(), dineroD(c.pnl_periodo), c.primera ? `cuenta desde ${esc(c.primera)}` : 'sin operaciones', colD(c.pnl_periodo))).join('')}
     ${tarjeta('PROMEDIO POR DÍA', dineroD(M.prom_dia), `${M.dias_operados} día(s) operado(s)`, colD(M.prom_dia))}
     ${tarjeta('PROYECCIÓN MENSUAL', dineroD(M.proy_mes), '21 días hábiles a este ritmo', colD(M.proy_mes))}

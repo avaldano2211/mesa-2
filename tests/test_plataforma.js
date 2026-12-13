@@ -40,6 +40,8 @@ const PURAS = ['esDiaMercadoNY', 'minutoNY', 'plataformaNorm', 'cuentaNorm', 'pl
   'etiquetaPlataformaHtml', 'plataformaBotonesHtml', 'plataformaCuadroHtml', 'plataformaCuentaHtml', 'preciosOrdenLista', 'contratosPorSaldo', 'saldoPlataforma',
   'textoOrigenContratos', 'contratoOrdenTxt', 'askTicket', 'ordenListaCalc', 'textoCopiarTodo', 'textoSalidaMesa', 'salidaMesa', 'gtcLimite', 'corteDe', 'ordenListaCortaTxt', 'olValorCopiar', 'idDomSenal',
   'ordenListaResHtml', 'ordenListaSalidaHtml', 'ordenListaPuraHtml',
+  // v75 (spec77 A3): la línea de la prima frente al rango de la academia y la parte del día
+  'rangoOrdenLista', 'textoRangoOrdenLista', 'bandaDelDia', 'rangoValido',
   // las de la casa que usan (reales)
   'calcNum', 'calcArriba', 'calcLimitStop', 'fmtPrima', 'direccionSenal', 'fechaDiaMes', 'validezSenal', 'valeHastaSenal', 'horaCortaNY', 'horaNY', 'avisoCaducadaHtml'];
 const P = construir(PURAS, { esc, usd }, { consts: ['CIERRES_NYSE', 'PLATAFORMAS_DIA', 'CUENTAS_MOOMOO', 'OPCIONES_PLATAFORMA', 'PLAT_NOMBRE', 'CUENTA_TXT', 'OL_FEE', 'OL_TICK',
@@ -242,6 +244,28 @@ const WORKER = [process.env.MESA2_WORKER, path.join(RAIZ, '..', 'wt-w018'), path
     igual([P.ordenListaPuraHtml(base({ s: senal({ payload: {} }) })), P.ordenListaPuraHtml(base({ clave: '' })), P.ordenListaPuraHtml(null)], ['', '', ''], 'sin contrato completo o sin clave: no hay orden lista');
     igual(P.idDomSenal('2026-12-14|BRK.B|E9'), '2026_12_14_BRK_B_E9', 'el id de DOM de la clave');
     assert(!/recomiend|deberías|te conviene|mantén/i.test(m + e + cad), 'la orden lista dice hechos y valores, no recomienda');
+    // v75 (spec77 A3) · la prima POR CONTRATO del límite frente a la tabla de la academia y a la parte del día: una línea que
+    // solo informa (sin tabla del símbolo, nada), en moomoo y en E*TRADE / Schwab, y que no cambia precios ni contratos
+    const TSLA = [100, 250, 90, 250, '2026-05-19'];
+    const LINEA = /<div class="olorig olrango">[^<]*<\/div>/;
+    const mR = P.ordenListaPuraHtml(base({ tabla: TSLA, dia: 0 }));   // lunes: parte baja $100–$150
+    assert(/<div class="olorig olrango">Prima \$185 por contrato: dentro del rango de la academia \(\$100–\$250\), fuera de la parte de hoy \(baja, \$100–\$150\)<\/div>/.test(mR),
+      '(v75) moomoo, lunes, límite 1.85: «Prima $185 por contrato: dentro del rango de la academia ($100–$250), fuera de la parte de hoy (baja, $100–$150)»', (LINEA.exec(mR) || [''])[0]);
+    igual(mR.replace(LINEA, ''), m, '(v75) quitando esa línea, la orden lista es idéntica: ni el límite, ni el Bracket, ni los contratos cambian');
+    assert(mR.indexOf('olrango') > mR.indexOf('35 % de $10,000') && mR.indexOf('olrango') < mR.indexOf('Profit Taker'), '(v75) va bajo los contratos y antes de la salida');
+    const mJ = P.ordenListaPuraHtml(base({ tabla: TSLA, dia: 3, limiteTxt: '2,10' }));   // jueves: parte alta $200–$250
+    assert(/Prima \$210 por contrato: dentro del rango de la academia \(\$100–\$250\) y de la parte de hoy \(alta, \$200–\$250\)/.test(mJ), '(v75) jueves, límite tecleado 2,10: dentro del rango y de la parte de hoy (alta)');
+    assert(/Prima \$300 por contrato: fuera del rango de la academia \(\$100–\$250\) y de la parte de hoy \(alta, \$200–\$250\)/.test(P.ordenListaPuraHtml(base({ tabla: TSLA, dia: 4, limiteTxt: '3' }))), '(v75) límite 3: fuera del rango (y de la parte)');
+    const eR = P.ordenListaPuraHtml(base({ plataforma: 'etrade', cuenta: null, boton: BOTON, tabla: TSLA, dia: 2 }));   // miércoles: media $150–$200
+    assert(/Prima \$185 por contrato: dentro del rango de la academia \(\$100–\$250\) y de la parte de hoy \(media, \$150–\$200\)/.test(eR) && eR.indexOf('olrango') < eR.indexOf('olbtn'), '(v75) E*TRADE: la misma línea, antes del botón de compra');
+    assert(/la parte de la próxima sesión \(baja, \$100–\$150\)/.test(P.ordenListaPuraHtml(base({ tabla: TSLA, dia: 5 }))), '(v75) en fin de semana, la parte de la próxima sesión (la del lunes)');
+    assert(!/olrango/.test(m) && !/olrango/.test(P.ordenListaPuraHtml(base({ tabla: null, dia: 3 }))) && !/olrango/.test(P.ordenListaPuraHtml(base({ tabla: TSLA, dia: 3, limiteTxt: 'x' }))),
+      '(v75) sin tabla del símbolo, o sin un límite que sea número: no se pinta');
+    assert(!/olrango/.test(P.ordenListaPuraHtml(base({ tabla: [250, 100, 0, 0, '2026-05-19'], dia: 3 }))), '(v75) con una fila de la tabla que no vale (invertida): tampoco');
+    const kR = P.ordenListaCalc(base({ tabla: TSLA, dia: 1 })), k0 = P.ordenListaCalc(base());
+    igual([kR.pr, kR.n, kR.auto, kR.limTxt], [k0.pr, k0.n, k0.auto, k0.limTxt], '(v75) ordenListaCalc con la tabla: los mismos precios, contratos y límite');
+    igual(kR.rango, { prima: 185, lo: 100, hi: 250, dentro: true, parte: 'baja', banda: [100, 150], enParte: false, finde: false }, '(v75) y el dato del rango (martes: parte baja)');
+    igual(k0.rango, null, '(v75) sin tabla, rango null');
   }
 
   // ════════════════ 7. E1 · preguntar (cuándo sale el cuadro) ════════════════
@@ -567,6 +591,9 @@ const WORKER = [process.env.MESA2_WORKER, path.join(RAIZ, '..', 'wt-w018'), path
     const pS = R.ev(`ordenListaPuraHtml(Object.assign(olContexto('${claveHoy}', ${JSON.stringify(s)}, 'copiloto'), { operable: false }))`);
     assert(/Sin sesión de Schwab en este equipo: conéctala \(Cuentas\) para comprar aquí con estos contratos y este límite\./.test(pS) && !/«Operar en…» \(arriba\)/.test(pS), 'sin sesión de Schwab aquí: «conéctala», no «Operar en… abre la orden con estos contratos»');
     igual(R.ev(`olContexto('${claveHoy}', ${JSON.stringify(s)}, 'copiloto').operable`), ops.includes('schwab'), 'olContexto dice si la plataforma de la orden lista tiene sesión aquí');
+    igual(R.ev(`(() => { const o = olContexto('${claveHoy}', ${JSON.stringify(s)}, 'copiloto'); return [o.tabla, o.dia === diaSemanaNY()]; })()`), [[100, 250, 90, 250, '2026-05-19'], true],
+      '(v75, A3) olContexto lleva la fila de TSLA de la tabla de la academia y el día NY (para la línea de la prima)');
+    igual(R.ev(`olContexto('${claveHoy}', Object.assign(${JSON.stringify(s)}, { symbol: 'SPXW' }), 'copiloto').tabla`), [400, 600, 380, 620, '2026-05-19'], '(v75, A3) SPXW usa la fila de SPX');
     const reg = R.ev(`tarjetaSenal(${JSON.stringify(s)}, [{ senal_id: ${s.id} }], { elegida: 'etrade', ops: [] })`);
     assert(!/ordlista/.test(reg) && /ya registraste tu fill/.test(reg), 'con el fill ya registrado: sin orden lista');
     R.almacen.mz_plan_usuario = filaPlan({ plataforma: null, plataforma_cuenta: null, plataforma_fecha: null });
@@ -724,7 +751,7 @@ const WORKER = [process.env.MESA2_WORKER, path.join(RAIZ, '..', 'wt-w018'), path
       && css.indexOf(':is(#avisoBrk,#avisoPush,#platDia):not(:empty)~') > css.indexOf('body.con-vernueva #avisoPush:not(:empty){'),
       '…y las que van debajo de la primera visible, pegadas (2 px, el de siempre): sin el hueco repetido bajo una franja');
     assert(/\.ordlista\{[^}]*overflow-wrap:anywhere/.test(css) && /\.platbtn\{[^}]*overflow-wrap:anywhere/.test(css) && /\.platdia\{[^}]*overflow-wrap:anywhere/.test(css), 'a 375 px nada desborda de lado');
-    assert(/config\.js\?v=74"/.test(INDEX) && /app\/main\.js\?v=74"/.test(INDEX) && /const VER = 'mesa2-v63';/.test(SW), 'la versión sigue v74 (index ?v=74, sw mesa2-v63)');
+    assert(/config\.js\?v=75"/.test(INDEX) && /app\/main\.js\?v=75"/.test(INDEX) && /const VER = 'mesa2-v64';/.test(SW), 'la versión es la v75 (index ?v=75, sw mesa2-v64)');
     const corr = fs.readFileSync(path.join(__dirname, 'correr_suites.sh'), 'utf8');
     assert(/ test_plataforma\.js;/.test(corr), 'correr_suites.sh corre esta suite');
   }

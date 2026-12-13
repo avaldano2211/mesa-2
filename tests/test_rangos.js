@@ -100,8 +100,10 @@ if (RV.length) {
   assert(/<b class="mono">—<\/b>/.test(c0) && /rango inválido/.test(c0) && !/\$0–\$50/.test(c0), 'tarjeta del ticker: lo = 0 por delta es «—» y «rango inválido»', c0);
   const cn = R.textoRangoTarjeta({ rango_academia: { lo: -40, hi: 80 } }, 'ZZZZ');
   assert(/rango inválido/.test(cn) && !/\$-40/.test(cn), 'tarjeta del ticker: un negativo del método de la academia también', cn);
-  const ci = R.textoRangoTarjeta({ rango_academia: { lo: 208, hi: 104 } }, 'META');
-  assert(/rango inválido/.test(ci) && !/\$208|\$104/.test(ci), 'tarjeta del ticker: academia invertida — ni la academia ni un orden inventado', ci);
+  const ci = R.textoRangoTarjeta({ rango_academia: { lo: 208, hi: 104 } }, 'ZZZZ');
+  assert(/rango inválido/.test(ci) && !/\$208|\$104/.test(ci), 'tarjeta del ticker: academia invertida (sin tabla) — ni la academia ni un orden inventado', ci);
+  const cm = R.textoRangoTarjeta({ rango_academia: { lo: 208, hi: 104 } }, 'META');
+  assert(/\$150–\$210/.test(cm) && /tabla academia/.test(cm) && !/\$208|\$104/.test(cm), '(v75) con la tabla de META, manda la tabla: el método invertido ni se pinta ni se usa', cm);
   assert(/\$150–\$210/.test(R.textoRangoTarjeta({}, 'META')), 'sin ejercicio del worker manda la tabla (válida) como siempre');
 }
 
@@ -132,19 +134,85 @@ if (RV.length) {
   assert(/rangoValido\(rango\.lo, rango\.hi\)/.test(extraer('pintarCadena')) && /rango óptimo: rango inválido/.test(extraer('pintarCadena')), 'la leyenda de la cadena (pintarCadena) valida el rango y, si no vale, dice «rango óptimo: rango inválido»');
 }
 
-// ════════════════ 5. formulario de orden: textoRangoOrden ════════════════
+// ════════════════ 5. formulario de orden: textoRangoOrden (v75: la tabla manda, el método es la referencia) ════════════════
 {
   const TR = construir(['textoRangoOrden', 'bandaDelDia'].concat(RV), { esc, fmtFechaNY }, { consts: ['RANGOS_TABLA', 'RANGOS_TABLA_ANALISIS', 'DIAS_ES'] });
-  const ra = { lo: 208, hi: 104, lado: 'call', fecha: '2026-10-12', exp: '2026-10-16' };
-  const hA = TR.textoRangoOrden('META', { lo: 208, hi: 104, fuente: 'academia', academia: ra, delta: null }, TR.RANGOS_TABLA.META, 1);
-  assert(/método de la academia · rango inválido/.test(hA) && !/\$208–\$104/.test(hA) && !/\$104–\$208/.test(hA), 'academia invertida: «rango inválido», ni «$208–$104» ni un orden inventado', hA);
-  assert(/Tabla Investep \$150–\$210/.test(hA), 'y la tabla de Investep (válida) sigue saliendo debajo');
-  const hOk = TR.textoRangoOrden('META', { lo: 150, hi: 205, fuente: 'academia', academia: { ...ra, lo: 150, hi: 205 }, delta: null }, TR.RANGOS_TABLA.META, 1);
-  assert(/Rango óptimo \$150–\$205<\/b> por contrato · método de la academia/.test(hOk), 'academia válida: como siempre', hOk);
-  const hD = TR.textoRangoOrden('META', { lo: 150, hi: 205, fuente: 'academia', academia: { ...ra, lo: 150, hi: 205 }, delta: { lo: 208, hi: 104, exp: '2026-10-12' } }, null, 1);
+  const ra = { lo: 208, hi: 104, lado: 'call', fecha: '2026-10-12', exp: '2026-10-16', dia_tipo: 'canonico' };
+  const hA = TR.textoRangoOrden('META', { lo: 150, hi: 210, fuente: 'tabla', academia: ra, delta: null }, TR.RANGOS_TABLA.META, 1);
+  assert(/Método de la academia \(ejercicio de las 11:45\): rango inválido/.test(hA) && !/\$208–\$104/.test(hA) && !/\$104–\$208/.test(hA), 'academia invertida: «rango inválido», ni «$208–$104» ni un orden inventado', hA);
+  assert(/^<b style="color:var\(--oro\)">Rango óptimo \$150–\$210<\/b> por contrato · tabla de la academia \(análisis del 19 may\)/.test(hA), '(v75) y PRIMERO la tabla de la academia (válida), que manda, con la fecha de su análisis', hA);
+  assert(/Hoy martes: parte baja \$150–\$170 · tolerancia \$145–\$220/.test(hA), '(v75) con la parte del día (martes: baja) y la tolerancia', hA);
+  assert(!/Investep/.test(hA), '(v75) en pantalla se dice «academia», no el nombre de la academia');
+  const raOk = { ...ra, lo: 150, hi: 205, elegidos: [{ strike: 740, ask: 152, pct: 310 }, { strike: 745, ask: 204, pct: 280 }] };
+  const hOk = TR.textoRangoOrden('META', { lo: 150, hi: 210, fuente: 'tabla', academia: raOk, delta: null }, TR.RANGOS_TABLA.META, 1);
+  assert(/Rango óptimo \$150–\$210<\/b> por contrato · tabla de la academia/.test(hOk) && hOk.indexOf('tabla de la academia') < hOk.indexOf('Método de la academia'), '(v75) academia válida y tabla: la tabla primero', hOk);
+  assert(/<br>Método de la academia \(ejercicio de las 11:45\): \$150–\$205 · con CALLs del 12 oct · exp 10-16 · más valorizados: 740 \(\$152, \+310%\) y 745 \(\$204, \+280%\)/.test(hOk) && !/Rango óptimo \$150–\$205/.test(hOk),
+    '(v75) y el método de la academia DESPUÉS, como referencia (con sus contratos más valorizados), sin ser «Rango óptimo»', hOk);
+  const hF = TR.textoRangoOrden('META', { lo: 150, hi: 210, fuente: 'tabla', academia: { ...raOk, dia_tipo: 'fuerte', mov_pct: 3.2 }, delta: null }, TR.RANGOS_TABLA.META, 1);
+  assert(/Método de la academia \(día fuerte, \+3\.2%\): \$150–\$205/.test(hF), '(v75) el ejercicio del día fuerte lo dice («día fuerte, +3.2%»), no «11:45»', hF);
+  const hZ = TR.textoRangoOrden('ZZZ', { lo: 150, hi: 205, fuente: 'academia', academia: raOk, delta: null }, null, 1);
+  assert(/^<b style="color:var\(--oro\)">Rango óptimo \$150–\$205<\/b> por contrato · método de la academia \(ejercicio de las 11:45\)/.test(hZ) && /ZZZ no está en la tabla de rangos de la academia/.test(hZ), '(v75) sin tabla del símbolo manda el método, como antes, y se dice que no está en la tabla', hZ);
+  const hZi = TR.textoRangoOrden('ZZZ', { lo: 208, hi: 104, fuente: 'academia', academia: ra, delta: null }, null, 1);
+  assert(/método de la academia · rango inválido/.test(hZi) && !/\$208/.test(hZi), 'sin tabla y con el método invertido: «rango inválido»', hZi);
+  const hD = TR.textoRangoOrden('META', { lo: 150, hi: 205, fuente: 'academia', academia: raOk, delta: { lo: 208, hi: 104, exp: '2026-10-12' } }, null, 1);
   assert(/Referencia por delta 0\.15–0\.30: rango inválido/.test(hD) && !/\$208/.test(hD), 'la referencia por delta invertida: «rango inválido», sin números', hD);
-  const hT = TR.textoRangoOrden('ZZZ', { lo: 0, hi: 0, fuente: 'tabla', academia: null, delta: null }, null, 1);
-  assert(/tabla de la academia · rango inválido/.test(hT) && !/\$0–\$0/.test(hT), 'la tabla compuesta con 0–0: «rango inválido»', hT);
+  const hT = TR.textoRangoOrden('ZZZ', { lo: 1, hi: 2, fuente: 'delta', academia: null, delta: { lo: 1, hi: 2 } }, [0, 0, 0, 0, '2026-05-19'], 1);
+  assert(/tabla de la academia · rango inválido/.test(hT) && !/\$0–\$0/.test(hT), 'una fila de la tabla con 0–0: «rango inválido» (y no manda)', hT);
+  const hS = TR.textoRangoOrden('META', { lo: 150, hi: 210, fuente: 'tabla', academia: null, delta: null }, TR.RANGOS_TABLA.META, 1);
+  assert(!/Referencia por delta/.test(hS) && /Método de la academia \(ejercicio de las 11:45\): el worker aún no lo calculó para META/.test(hS), '(v75) tabla sin delta: los números de la tabla NO salen otra vez como «Referencia por delta»; el método, «aún no lo calculó»', hS);
+  const hV = TR.textoRangoOrden('NVDA', null, TR.RANGOS_TABLA.NVDA, 3);
+  assert(/Rango óptimo \$80–\$170<\/b> por contrato · tabla de la academia \(análisis del 17 feb\) · <span style="color:var\(--rojo\)">tabla vieja: 2026-02-17<\/span>/.test(hV), '(v75) NVDA: la fila es anterior al análisis del grueso de la tabla: «tabla vieja: 2026-02-17»', hV);
+  assert(/Hoy jueves: parte alta \$140–\$170/.test(hV), 'jueves: la parte alta', hV);
+  const hTs = TR.textoRangoOrden('TSLA', null, TR.RANGOS_TABLA.TSLA, 6);
+  assert(/Rango óptimo \$100–\$250<\/b> por contrato · tabla de la academia \(análisis del 19 may\)<br>Próxima sesión, lunes: parte baja \$100–\$150/.test(hTs) && !/tabla vieja/.test(hTs), '(v75) TSLA $100–$250; en domingo, la parte de la próxima sesión (lunes, baja)', hTs);
+}
+
+// ════════════════ 5b. v75 (spec77 A4) · componerRango: tabla → método → delta ════════════════
+{
+  const K = construir(['componerRango', 'semaforoRango', 'textoRangoTarjeta'].concat(RV), { esc }, { consts: ['RANGOS_TABLA'] });
+  const rv = { lo: 100, hi: 233, exp: '2026-12-14', spot: 410 }, metodo = { lo: 20, hi: 30, lado: 'call', fecha: '2026-12-11' };
+  const t = K.componerRango(rv, metodo, K.RANGOS_TABLA.TSLA);
+  igual([t.fuente, t.lo, t.hi], ['tabla', 100, 250], 'TSLA: con tabla, manda la tabla ($100–$250) sobre el método ($20–$30)');
+  assert(t.academia === metodo && t.delta === rv && t.exp === '2026-12-14', 'el método queda como referencia (academia) y el delta en delta (con su exp)');
+  const m = K.componerRango(rv, metodo, null);
+  igual([m.fuente, m.lo, m.hi, m.academia === metodo], ['academia', 20, 30, true], 'sin tabla del símbolo, manda el método');
+  const d = K.componerRango(rv, null, null);
+  igual([d.fuente, d.lo, d.hi, d.academia, d.delta === rv], ['delta', 100, 233, null, true], 'sin tabla ni método, el delta');
+  igual(K.componerRango(null, null, null), null, 'sin nada, null');
+  const ti = K.componerRango(rv, metodo, [250, 100, 90, 250, '2026-05-19']);
+  igual([ti.fuente, ti.lo, ti.hi], ['academia', 20, 30], 'una tabla que no vale (invertida) no manda: pasa al método');
+  igual(K.componerRango(rv, null, [0, 0, 0, 0, '2026-05-19']).fuente, 'delta', 'tabla 0–0 y sin método: el delta');
+  igual(K.componerRango(rv, null, [null, 250]).fuente, 'delta', 'tabla con un hueco: no manda');
+  const sinRv = K.componerRango(null, metodo, K.RANGOS_TABLA.TSLA);
+  igual([sinRv.fuente, sinRv.lo, sinRv.hi, sinRv.delta], ['tabla', 100, 250, null], 'tabla sin delta: lo/hi de la tabla y delta null');
+  igual([K.semaforoRango(1.85, t), K.semaforoRango(1.85, m)], ['ok', 'alto'], 'el semáforo del formulario hereda el cambio: una prima de $185 en TSLA está «dentro» (con el método de $20–$30 salía «FUERA»)');
+  assert(/\$100–\$250/.test(K.textoRangoTarjeta({ rango_vivo: rv, rango_academia: metodo }, 'TSLA')) && /tabla academia/.test(K.textoRangoTarjeta({ rango_vivo: rv, rango_academia: metodo }, 'TSLA')), 'la tarjeta del ticker de TSLA dice $100–$250 · tabla academia');
+  assert(/rangoValido\(tabla\[0\], tabla\[1\]\)/.test(extraer('componerRango')), 'componerRango valida la tabla con rangoValido');
+  // todos los que componen el rango lo hacen con la misma función (y heredan el orden nuevo)
+  igual((FUENTE.match(/componerRango\(p\.rango_vivo \|\| null, p\.rango_academia \|\| null, RANGOS_TABLA\[[a-z.]+\] \|\| null\)/g) || []).length, 2, 'tarjeta del ticker y contexto de la orden: componerRango(rango_vivo, rango_academia, tabla)');
+  assert(/componerRango\(data\.payload\.rango_vivo \|\| null, data\.payload\.rango_academia \|\| null, RANGOS_TABLA\[sym\.value\] \|\| null\)/.test(FUENTE), 'y el registro del fill');
+  assert(!/fuente === 'tabla'|fuente === 'academia'/.test(extraer('textoRangoOrden')), 'el formulario de orden decide qué manda por la fila de la tabla (no por la fuente que traiga el contexto, que puede faltar)');
+}
+
+// ════════════════ 5c. v75 (spec77 A3) · Orden lista: la prima del límite frente a la tabla y a la parte del día ════════════════
+{
+  const O = construir(['rangoOrdenLista', 'textoRangoOrdenLista', 'bandaDelDia', 'calcNum'].concat(RV), {}, { consts: ['RANGOS_TABLA'] });
+  const T = O.RANGOS_TABLA.TSLA;
+  const r = O.rangoOrdenLista(1.85, T, 3);   // jueves: alta $200–$250
+  igual(r, { prima: 185, lo: 100, hi: 250, dentro: true, parte: 'alta', banda: [200, 250], enParte: false, finde: false }, 'límite 1.85 el jueves: $185, dentro del rango, fuera de la parte alta');
+  igual(O.textoRangoOrdenLista(r), 'Prima $185 por contrato: dentro del rango de la academia ($100–$250), fuera de la parte de hoy (alta, $200–$250)', 'el texto: dentro del rango, fuera de la parte de hoy');
+  igual(O.textoRangoOrdenLista(O.rangoOrdenLista('2,10', T, 4)), 'Prima $210 por contrato: dentro del rango de la academia ($100–$250) y de la parte de hoy (alta, $200–$250)', 'con coma decimal (2,10) el viernes: dentro de los dos');
+  igual(O.textoRangoOrdenLista(O.rangoOrdenLista(3, T, 4)), 'Prima $300 por contrato: fuera del rango de la academia ($100–$250) y de la parte de hoy (alta, $200–$250)', 'fuera del rango');
+  igual([O.rangoOrdenLista(1, T, 0).dentro, O.rangoOrdenLista(1, T, 0).enParte, O.rangoOrdenLista(2.5, T, 3).dentro, O.rangoOrdenLista(2.5, T, 3).enParte, O.rangoOrdenLista(2.51, T, 3).dentro, O.rangoOrdenLista(0.99, T, 0).dentro],
+    [true, true, true, true, false, false], 'bordes incluidos: $100 y $250 dentro (y en su parte); $251 y $99 fuera');
+  igual(O.rangoOrdenLista(1.5, T, 2).enParte && O.rangoOrdenLista(1.5, T, 0).enParte, true, '$150 es borde de la parte baja y de la media: está en las dos');
+  igual(O.textoRangoOrdenLista(O.rangoOrdenLista(1.855, T, 1)), 'Prima $185.50 por contrato: dentro del rango de la academia ($100–$250), fuera de la parte de hoy (baja, $100–$150)', 'una prima con centavos: $185.50');
+  const f = O.rangoOrdenLista(1.2, T, 6);
+  igual([f.finde, f.parte, f.enParte], [true, 'baja', true], 'domingo: la parte del lunes (baja)');
+  assert(/la parte de la próxima sesión \(baja, \$100–\$150\)/.test(O.textoRangoOrdenLista(f)), 'y lo dice: «la parte de la próxima sesión»');
+  igual([O.rangoOrdenLista(1.85, null, 3), O.rangoOrdenLista(0, T, 3), O.rangoOrdenLista('x', T, 3), O.rangoOrdenLista(1.85, [250, 100], 3)], [null, null, null, null], 'sin tabla, sin límite > 0 o con una tabla que no vale: null');
+  igual([O.textoRangoOrdenLista(null), O.textoRangoOrdenLista({ prima: 185, lo: 250, hi: 100, banda: [0, 0] })], ['', ''], 'sin dato (o con un rango que no vale): nada');
+  assert(!/recomiend|deberías|conviene|compra|vende/i.test(O.textoRangoOrdenLista(r) + O.textoRangoOrdenLista(O.rangoOrdenLista(3, T, 4))), 'solo describe: no dice qué hacer');
 }
 
 // ════════════════ 6. hlinesLista: mínimo–máximo de ayer y bajo–alto del target ════════════════
