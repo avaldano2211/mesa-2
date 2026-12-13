@@ -10,6 +10,10 @@
      B4. «vale hasta 9:47 ET» / «caducada hace N min» y la advertencia junto a «Operar en…»
      B5. «Esta compra va contra la señal de hoy (CT15A CALL 9:32 ET)» en la orden, SIN override
      y que lo que no se tocó sigue byte a byte como en la v73.
+   rev (jueces): B0 por clave (un borrado entre páginas no salta filas); el respaldo de 60 s de Realtime también saca tarjeta y
+   tono; «Te perdiste» con la lectura del focus fallida (sin gastar los 20 s, reintento, focus con 1,2 s); el audio de iOS
+   suspendido tras el fondo se reanuda; las tarjetas no tapan un cuadro abierto; una CT15 que entra mientras carga el contexto
+   de la orden no se pierde.
    Funciones REALES del fuente (casa_pruebas.js): nada se reimplementa. Datos de juguete (nada de Andrés).
    Uso: node test_avisos_entrada.js mesa-2-app/app/main.js */
 'use strict';
@@ -124,8 +128,9 @@ const P = construir(PURAS, { esc }, { consts: ['VALIDEZ_SENAL_MIN', 'ESTRATEGIAS
     assert(/pintarContraOrden\(f, c\);/.test(extraer('pintarAvisosOrden')) && extraer('pintarAvisosOrden').indexOf('pintarContraOrden(f, c);') < extraer('pintarAvisosOrden').indexOf('if (txt === _ord.avisosTxt) return;'), 'pintarAvisosOrden pinta su caja ANTES de su salida temprana (sin cambios de doctrina también se repinta)');
     assert(/<div id="oContra"><\/div>\s*<div id="oAvisos"><\/div>/.test(extraer('abrirOrden')), 'el formulario tiene su caja propia (#oContra) encima de los avisos de doctrina');
     const cc = extraer('cargarCtxOrden');
-    assert(/from\('senales'\)\.select\('id,fecha_ny,symbol,estrategia_id,direccion,titulo,creado_at'\)\.eq\('fecha_ny', hoyCtx\)\.in\('estrategia_id', ESTRATEGIAS_CONTRA\)/.test(cc) && /\.catch\(\(\) => null\)/.test(cc) && /senalesContra: \(senC && !senC\.error && Array\.isArray\(senC\.data\)\) \? senC\.data : \[\]/.test(cc),
-      'cargarCtxOrden lee las E8/E9 de HOY (una consulta pequeña); si falla, sin advertencia');
+    assert(/from\('senales'\)\.select\('id,fecha_ny,symbol,estrategia_id,direccion,titulo,creado_at'\)\.eq\('fecha_ny', hoyCtx\)\.in\('estrategia_id', ESTRATEGIAS_CONTRA\)/.test(cc) && /\.catch\(\(\) => null\)/.test(cc) && /senalesContra: senalesContraOrden\(senC, _ord, hoyCtx\)/.test(cc)
+      && /const base = \(senC && !senC\.error && Array\.isArray\(senC\.data\)\) \? senC\.data : \[\];/.test(extraer('senalesContraOrden')),
+      'cargarCtxOrden lee las E8/E9 de HOY (una consulta pequeña); si falla, de esa lectura ninguna');
     // la caja de verdad
     const caja = nodo();
     const K = construir(['pintarContraOrden'], { $: (s) => (s === '#oContra' ? caja : null), esc, hoyNY: () => DIA, avisosContraOrden: P.avisosContraOrden },
@@ -252,24 +257,48 @@ const P = construir(PURAS, { esc }, { consts: ['VALIDEZ_SENAL_MIN', 'ESTRATEGIAS
   // ════════════════ 8. B0 · broker_trades PAGINADO ════════════════
   {
     const filas = (n) => Array.from({ length: n }, (_, i) => ({ id: i + 1 }));
-    const armarBT = (n, falla) => {
-      const T = filas(n);
+    // PostgREST de juguete: aplica gt(id), order(id) y range sobre la tabla VIVA (T puede cambiar entre página y página) y
+    // corta en 1000 filas
+    const pgrst = (T, cad) => {
+      const g = cad.find(c => c[0] === 'gt'); const r = cad.find(c => c[0] === 'range'); const [a, b] = r ? r[1] : [0, 999];
+      const vis = T.filter(f => !g || f.id > g[1][1]).sort((x, y) => x.id - y.id);
+      return vis.slice(a, Math.min(b + 1, a + 1000));
+    };
+    const armarBT = (n, falla, trasPagina) => {
+      const T = filas(n); let pag = 0;
       const sb = sbFalso((t, cad) => {
-        const r = cad.find(c => c[0] === 'range'); const [a, b] = r ? r[1] : [0, 999];
-        if (falla && a >= 1000) return { data: null, error: { message: 'timeout' } };
-        return { data: T.slice(a, Math.min(b + 1, a + 1000)), error: null };   // PostgREST corta en 1000
+        if (falla && cad.some(c => c[0] === 'gt')) return { data: null, error: { message: 'timeout' } };
+        const d = pgrst(T, cad);
+        if (trasPagina) trasPagina(++pag, T);   // lo que pasa en la base DESPUÉS de servir esta página
+        return { data: d, error: null };
       });
-      return { sb, L: construir(['leerBrokerTradesTodos'], { sb }) };
+      return { sb, T, L: construir(['leerBrokerTradesTodos'], { sb }) };
     };
     const A = armarBT(2500);
     const r = await A.L.leerBrokerTradesTodos();
     igual([r.error, r.data.length, r.data[0].id, r.data[2499].id], [null, 2500, 1, 2500], 'con 2500 filas: las 2500, en orden');
-    igual(A.sb.llamadas.map(l => l.cadena), [0, 1000, 2000].map(a => [['select', ['*']], ['order', ['id', { ascending: true }]], ['range', [a, a + 999]]]), 'tres páginas de 1000: order(id) y range, como leerFillsTodos');
+    igual(A.sb.llamadas.map(l => l.cadena), [null, 1000, 2000].map(u => [['select', ['*']]].concat(u == null ? [] : [['gt', ['id', u]]], [['order', ['id', { ascending: true }]], ['range', [0, 999]]])),
+      'rev (jueces): tres páginas de 1000 por CLAVE (id > el último leído, order id), como la lectura incremental de leerFillsTodos');
     const B1 = armarBT(1000); const r1 = await B1.L.leerBrokerTradesTodos();
     igual([r1.data.length, B1.sb.llamadas.length], [1000, 2], 'exactamente 1000: pregunta una página más (vacía) para saber que no hay más');
     const B0 = armarBT(3); igual([(await B0.L.leerBrokerTradesTodos()).data.length, B0.sb.llamadas.length], [3, 1], 'pocas filas: UNA consulta, como antes');
     const F = armarBT(1500, true); const rf = await F.L.leerBrokerTradesTodos();
     igual([rf.data, rf.error && rf.error.message], [null, 'timeout'], 'una página que falla: { data: null, error } (la vista lo trata como siempre)');
+    // rev (jueces): un BORRADO entre página y página (la app retira supersedidas de E*TRADE o el «>venc» de Schwab, el worker
+    // las de moomoo o una exclusión) mientras ruta() lee: 1472 filas y se borra la id 37 justo después de servir la página 1
+    const D = armarBT(1472, false, (pag, T) => { if (pag === 1) T.splice(T.findIndex(f => f.id === 37), 1); });
+    const rd = await D.L.leerBrokerTradesTodos();
+    const ids = rd.data.map(f => f.id);
+    igual([rd.error, ids.length, ids.includes(1001), new Set(ids).size, ids.slice(998, 1002)], [null, 1472, true, 1472, [999, 1000, 1001, 1002]],
+      'borrado entre páginas: la página 2 empieza en la id 1001 (con offset empezaba en la 1002 y la 1001, VIVA, faltaba); ninguna repetida');
+    // la misma carrera con el paginado por OFFSET de la primera v74: se saltaba la 1001 (la prueba distingue los dos)
+    const OFF = filas(1472); let pg = 0; const offset = [];
+    for (let v = 0; v < 3; v++) { const d = pgrst(OFF, [['range', [v * 1000, v * 1000 + 999]]]); if (++pg === 1) OFF.splice(36, 1); offset.push(...d); if (d.length < 1000) break; }
+    igual([offset.length, offset.some(f => f.id === 1001)], [1471, false], '(la prueba muerde: con range(1000, 1999) tras el borrado, la 1001 no salía)');
+    // filas que no avanzan (sin id): no da vueltas hasta el tope
+    const sbSin = sbFalso(() => ({ data: Array.from({ length: 1000 }, () => ({ x: 1 })), error: null }));
+    const rs = await construir(['leerBrokerTradesTodos'], { sb: sbSin }).leerBrokerTradesTodos();
+    igual([rs.data.length, sbSin.llamadas.length], [1000, 1], 'una página sin ids (no se puede seguir por clave): se para, no pide 30 páginas iguales');
     // las seis lecturas usan el lector
     const VISTAS = ['opsInforme', 'vistaCopiloto', 'vistaCuentasSaldos', 'cargarCtxOrden', 'vistaDisciplina', 'vistaDiario'];
     VISTAS.forEach(v => assert(/leerBrokerTradesTodos\(\)/.test(extraer(v)) && !/from\('broker_trades'\)\.select\('\*'\)/.test(extraer(v)), v + ' lee broker_trades ENTERO (leerBrokerTradesTodos)'));
@@ -277,11 +306,7 @@ const P = construir(PURAS, { esc }, { consts: ['VALIDEZ_SENAL_MIN', 'ESTRATEGIAS
     // de punta a punta: Informe («Tu plan hoy») con 1500 idas y vueltas
     const BT = [];
     for (let i = 0; i < 1500; i++) { const d = new Date(Date.UTC(2026, 5, 1) + i * 5 * 3600000); BT.push({ id: i + 1, user_id: 'u1', broker: 'tasty', symbol: 'AAPL', direccion: 'CALL', strike: 100 + i, expiracion: '2026-12-31', contratos: 1, prima_fill: 1, prima_salida: 1.1, abierta_at: d.toISOString(), cerrada_at: new Date(d.getTime() + 600000).toISOString(), resultado_usd: 10, fees: 0, clave_ext: 'k' + i }); }
-    const sbM = sbFalso((t, cad) => {
-      if (t !== 'broker_trades') return { data: [], error: null };
-      const rr = cad.find(c => c[0] === 'range'); const [a, b] = rr ? rr[1] : [0, 999];
-      return { data: BT.slice(a, Math.min(b + 1, a + 1000)), error: null };
-    });
+    const sbM = sbFalso((t, cad) => (t !== 'broker_trades' ? { data: [], error: null } : { data: pgrst(BT, cad), error: null }));
     const canal = () => { const c = { on() { return c; }, subscribe() { return c; } }; return c; };
     const M = C.cargarModuloEntero({ src: './app/main.js?v=74', supabase: { createClient: () => ({ from: sbM.from, channel: canal, auth: { onAuthStateChange() {}, getSession: () => Promise.resolve({ data: { session: null } }) } }) } });
     assert(M.cargo, 'main.js entero carga', M.error);
@@ -327,7 +352,7 @@ const P = construir(PURAS, { esc }, { consts: ['VALIDEZ_SENAL_MIN', 'ESTRATEGIAS
   function cargar(op) {
     op = op || {};
     const almacen = Object.assign({}, op.almacen || {});
-    const oyentesSW = {}, oyentesDoc = {}, canales = [], historial = [], timers = [], osc = [], toasts = [];
+    const oyentesSW = {}, oyentesDoc = {}, oyentesWin = {}, canales = [], historial = [], timers = [], osc = [], toasts = [];
     const nodos = {};
     const N = (s) => nodos[s] || (nodos[s] = nodo({ id: s }));
     const sb = sbFalso(op.enrutar || (() => ({ data: [], error: null })));
@@ -343,7 +368,7 @@ const P = construir(PURAS, { esc }, { consts: ['VALIDEZ_SENAL_MIN', 'ESTRATEGIAS
     const win = { MESA2: { SUPABASE_URL: 'https://x.supabase.co', SUPABASE_ANON_KEY: 'k', PROXY_URL: 'https://proxy' },
       supabase: { createClient: () => ({ from: sb.from, channel: canal, auth: { onAuthStateChange() {}, getSession: () => Promise.resolve({ data: { session: null } }) } }) },
       localStorage: { getItem: (k) => (k in almacen ? almacen[k] : null), setItem: (k, v) => { almacen[k] = String(v); }, removeItem: (k) => { delete almacen[k]; } },
-      addEventListener() {}, location: { hash: op.hash || '#/informe', search: op.search || '', pathname: '/mesa-2/', reload() {} },
+      addEventListener: (t, f) => { (oyentesWin[t] = oyentesWin[t] || []).push(f); }, location: { hash: op.hash || '#/informe', search: op.search || '', pathname: '/mesa-2/', reload() {} },
       history: { state: null, replaceState: (_st, _t, url) => historial.push(url) }, URLSearchParams,
       Intl, Date, Math, JSON, setTimeout: (f, ms) => { timers.push({ f, ms }); return timers.length; }, clearTimeout() {}, setInterval: () => 0, clearInterval() {}, console,
       fetch: () => Promise.reject(new Error('sin red')),
@@ -355,7 +380,7 @@ const P = construir(PURAS, { esc }, { consts: ['VALIDEZ_SENAL_MIN', 'ESTRATEGIAS
     vm.createContext(win);
     let cargo = true, error = null;
     try { vm.runInContext(FUENTE, win, { filename: 'main.js' }); } catch (e) { cargo = false; error = String(e && e.stack); }
-    return { win, cargo, error, sb, canales, almacen, oyentesSW, oyentesDoc, historial, timers, osc, toasts, N, nodos, ev: (t) => vm.runInContext(t, win) };
+    return { win, cargo, error, sb, canales, almacen, oyentesSW, oyentesDoc, oyentesWin, historial, timers, osc, toasts, N, nodos, ev: (t) => vm.runInContext(t, win) };
   }
   const HOY = C.ymdNY();
   const ahoraIso = (min) => new Date(Date.now() - min * MIN).toISOString();
@@ -381,7 +406,7 @@ const P = construir(PURAS, { esc }, { consts: ['VALIDEZ_SENAL_MIN', 'ESTRATEGIAS
     await respirar();
     igual(R.ev('_sonido.ctx.state'), 'running', 'el primer toque reanuda el audio');
     assert(!/toca para activar el sonido/.test(avSen.innerHTML), '…y la pista se quita de la tarjeta');
-    igual(R.oyentesDoc.pointerdown.length, 0, '…y los oyentes del primer toque se van');
+    igual(['click', 'keydown', 'pointerdown', 'touchend'].map(t => (R.oyentesDoc[t] || []).length), [1, 1, 1, 1], 'rev (jueces): los oyentes de gesto se QUEDAN (en el iPhone el audio vuelve a suspenderse tras el fondo)');
     igual(ins.cb({ new: senHoy({ id: 102, symbol: 'SPY', estrategia_id: 'E9', direccion: 'PUT' }) }), true, 'otra señal');
     igual(R.osc.map(o => o.frequency.value), [660, 440], 'con el audio desbloqueado: el DOBLE TONO, 660 y luego 440 Hz');
     igual(ins.cb({ new: senHoy({ id: 102, symbol: 'SPY', estrategia_id: 'E9', direccion: 'PUT' }) }), false, 'la misma señal otra vez (Realtime repetido): nada');
@@ -517,6 +542,159 @@ const P = construir(PURAS, { esc }, { consts: ['VALIDEZ_SENAL_MIN', 'ESTRATEGIAS
     }
     const P0 = construir(['avisosSenalHtml', 'avisoSenalHtml', 'panelSenalesHtml', 'avisoPushHtml', 'claveSenal', 'senalesNoVistasHoy'], { esc, ymdNY: C.ymdNY }, { consts: ['AV_SEN_MAX', 'SEN_AV_DIAS', 'RE_CLAVE_SENAL', 'MSG_IOS_INICIO'] });
     igual([P0.avisosSenalHtml([], 0), P0.avisoPushHtml(null), P0.senalesNoVistasHoy([], DIA, {}, null).length], ['', '', 0], 'sin señales ni nada que avisar: ni tarjetas, ni franja, ni número');
+  }
+
+  // ════════════════ 14. rev (jueces) ════════════════
+  const esperar = async (cond, n) => { for (let i = 0; i < (n || 40) && !cond(); i++) await respirar(); return cond(); };
+  {
+    // a) iOS: tras el fondo el AudioContext queda 'interrupted'; los oyentes de gesto siguen y el siguiente toque lo reanuda
+    const R = cargar({ audio: 'suspended' });
+    await respirar();
+    R.ev("sesionActiva = { user: { id: 'u1' } }; suscribir();");
+    const ins = R.canales.find(c => c.nombre === 'mesa2').regs.find(r => r.event === 'INSERT' && r.table === 'senales');
+    R.oyentesDoc.pointerdown[0](); await respirar();
+    igual(R.ev('_sonido.ctx.state'), 'running', 'primer toque: suena');
+    const ctx = R.ev('_sonido.ctx');
+    let gesto = false, resumes = 0;
+    ctx.state = 'interrupted';   // pantalla bloqueada / moomoo delante y vuelta
+    ctx.resume = () => { resumes++; if (gesto) ctx.state = 'running'; return Promise.resolve(); };   // iOS: sin gesto no reanuda
+    igual(R.ev('sonidoDesbloquear()'), false, 'sonidoDesbloquear dice el estado REAL (interrupted → false; antes un «listo» pegajoso decía true)');
+    const r0 = resumes;
+    R.ev('sonidoReanudar()');
+    igual(resumes, r0 + 1, 'al volver a primer plano se intenta reanudar (sonidoReanudar)');
+    assert(/sonidoReanudar\(\)/.test(FUENTE.slice(FUENTE.indexOf("document.addEventListener('visibilitychange'"), FUENTE.indexOf("document.addEventListener('visibilitychange'") + 800)), 'visibilitychange «visible» llama a sonidoReanudar');
+    const o0 = R.osc.length, r1 = resumes;
+    igual(ins.cb({ new: senHoy({ id: 901, symbol: 'AMD' }) }), true, 'llega una CT15 con el audio interrumpido: tarjeta');
+    await respirar();
+    igual([R.osc.length - o0, resumes > r1, R.ev(`_senAv.avisos.get('${claveHoy('AMD')}').sinSonido`)], [0, true, true], 'sonidoEntrada intenta reanudar; iOS no deja sin gesto: muda y con «toca para activar el sonido»');
+    gesto = true; R.oyentesDoc.touchend[0](); await respirar();
+    igual([ctx.state, R.ev(`_senAv.avisos.get('${claveHoy('AMD')}').sinSonido`)], ['running', false], 'el siguiente toque cualquiera lo reanuda (antes los oyentes ya no estaban) y la pista se quita');
+    const o1 = R.osc.length;
+    ins.cb({ new: senHoy({ id: 902, symbol: 'NFLX' }) });
+    igual(R.osc.slice(o1).map(o => o.frequency.value), [660, 440], 'y la siguiente señal SUENA');
+    // un 'suspended' que sí se reanuda sin gesto (escritorio): suena en cuanto vuelve y se quita la pista
+    ctx.state = 'suspended'; gesto = true;
+    const o2 = R.osc.length;
+    ins.cb({ new: senHoy({ id: 903, symbol: 'AMZN' }) });
+    await esperar(() => R.osc.length > o2);
+    igual([R.osc.slice(o2).map(o => o.frequency.value), R.ev(`_senAv.avisos.get('${claveHoy('AMZN')}').sinSonido`)], [[660, 440], false], 'suspendido: resume() y el doble tono al volver (una vez), sin pista');
+    // un toque con el audio ya sonando no hace nada más que comparar
+    const r2 = resumes; R.oyentesDoc.click[0]();
+    igual(resumes, r2, 'con el audio sonando, un toque no vuelve a reanudar nada');
+  }
+  {
+    // b) Realtime CAÍDO: la señal llega por el respaldo de ruta() cada 60 s (vistaInforme/vistaCopiloto → senalesAvisosAnotar)
+    const R = cargar({ audio: 'suspended' });
+    await respirar();
+    R.ev("sesionActiva = { user: { id: 'u1' } };");
+    R.oyentesDoc.pointerdown[0](); await respirar();
+    assert(/senalesAvisosAnotar\(senales\)/.test(extraer('vistaInforme')) && /senalesAvisosAnotar\(sen\)/.test(extraer('vistaCopiloto')) && /setInterval\(ruta, 60000\)/.test(FUENTE), 'el respaldo de 60 s pasa por senalesAvisosAnotar (Informe y Copiloto)');
+    const vieja = senHoy({ id: 1001, symbol: 'SPY', creado_at: ahoraIso(50) });
+    igual(R.ev(`senalesAvisosAnotar(${JSON.stringify({ data: [vieja], error: null })})`), 0, 'la PRIMERA carga no avisa nada (de lo que ya había se encarga «Te perdiste» al abrir)');
+    igual(R.ev('_senAv.avisos.size'), 0, '…ni una tarjeta');
+    const o0 = R.osc.length;
+    const ct = senHoy({ id: 1002, symbol: 'TSLA', creado_at: new Date(Date.now() - 20000).toISOString() });
+    igual(R.ev(`senalesAvisosAnotar(${JSON.stringify({ data: [ct, vieja], error: null })})`), 1, 'la CT15A de hace 20 s que la caché no tenía: AVISA');
+    igual([R.ev('_senAv.avisos.size'), R.ev(`_senAv.avisos.get('${claveHoy()}').modo`), R.osc.slice(o0).map(o => o.frequency.value), R.ev('pintarCampana()')], [1, 'nueva', [660, 440], 2],
+      'tarjeta «nueva» y DOBLE TONO, como por Realtime (antes: campana=1, tarjetas=0, 0 osciladores)');
+    assert(/Señal nueva · TSLA CALL CT15A/.test(R.nodos['#avSen'].innerHTML), 'en #avSen');
+    igual([R.ev(`senalesAvisosAnotar(${JSON.stringify({ data: [ct, vieja], error: null })})`), R.osc.length - o0], [0, 2], 'el siguiente respaldo (misma lectura): ni otra tarjeta ni otro tono');
+    igual(R.ev(`senNuevaPrueba = ${JSON.stringify(ct)}; senalNuevaRT({ new: senNuevaPrueba })`), false, 'y si el INSERT de Realtime llega después: nada repetido');
+    const cad = senHoy({ id: 1003, symbol: 'META', estrategia_id: 'E9', creado_at: ahoraIso(30) });
+    R.ev("_ocultas.hoy = new Set(['1004']); _ocultas.ids = new Set(['1004']);");
+    const quit = senHoy({ id: 1004, symbol: 'NVDA' });
+    R.almacen.mz_senales_vistas = JSON.stringify({ [claveHoy('AAPL')]: HOY });
+    const vista = senHoy({ id: 1005, symbol: 'AAPL' });
+    const o1 = R.osc.length;
+    igual(R.ev(`senalesAvisosAnotar(${JSON.stringify({ data: [cad, quit, vista, ct, vieja], error: null })})`), 1, 'caducada → 1 aviso; la quitada y la ya vista, nada');
+    igual([R.ev(`_senAv.avisos.get('${claveHoy('META', 'E9')}').modo`), R.osc.length - o1], ['perdida', 0], 'la que llega ya caducada: «Te perdiste», sin sonido');
+    igual(R.ev(`senalesAvisosAnotar({ data: null, error: { message: 'x' } })`), 0, 'una lectura fallida: nada');
+    // la orden abierta (contexto aún leyéndose) también se entera por el respaldo
+    R.ev("_ord = { pre: {}, ctx: null };");
+    const e9 = senHoy({ id: 1006, symbol: 'QQQ', estrategia_id: 'E9', direccion: 'PUT' });
+    R.ev(`senalesAvisosAnotar(${JSON.stringify({ data: [e9], error: null })})`);
+    igual(R.ev('(_ord.senalesContraPend || []).map(s => s.id)'), [1006], '…y una CT15 nueva entra en la advertencia de la orden (pendiente del contexto)');
+    R.ev('_ord = null;');
+  }
+  {
+    // c) «Te perdiste» al volver a la ventana con la red aún dormida: la lectura del focus FALLA
+    let falla = true;
+    const lista = [senHoy({ id: 1101, creado_at: ahoraIso(4) })];
+    const R = cargar({ enrutar: (t) => (t === 'senales' ? (falla ? { data: null, error: { message: 'Failed to fetch' } } : { data: lista, error: null }) : { data: [], error: null }) });
+    await respirar();
+    R.ev("sesionActiva = { user: { id: 'u1' } };");
+    const focos = R.oyentesWin.focus || [];
+    assert(focos.length >= 2, 'oyentes de focus registrados (versión nueva y «Te perdiste»)');
+    const t0 = R.timers.length;
+    focos.forEach(f => f());
+    const tf = R.timers.slice(t0).find(t => t.ms === 1200);
+    igual([!!tf, R.sb.llamadas.filter(l => l.tabla === 'senales').length], [true, 0], 'focus: «Te perdiste» espera 1,2 s como visibilitychange (al abrir la tapa la red aún no despertó), no lee al instante');
+    const t1 = R.timers.length;
+    tf.f();
+    await esperar(() => R.timers.slice(t1).some(t => t.ms === 5000));
+    igual([R.ev('_senAv.revisado'), R.ev('_senAv.err'), R.ev('_senAv.avisos.size')], [0, 'Failed to fetch', 0], 'la lectura falla: NO se gasta el mínimo de 20 s (revisado = 0)');
+    const re = R.timers.slice(t1).filter(t => t.ms === 5000);
+    igual(re.length, 1, '…y se programa UN reintento a los 5 s');
+    // la llamada de visibilitychange 1,2 s después ya no cae en los 20 s
+    falla = false;
+    igual(await R.ev('revisarSenalesPerdidas(false)'), 1, 'la siguiente mirada (visibilitychange) vuelve a leer: «Te perdiste» sale (antes: n2 = 0 por los 20 s)');
+    assert(/Te perdiste: TSLA CALL CT15A hace 4 min/.test(R.nodos['#avSen'].innerHTML), '«Te perdiste: TSLA CALL CT15A hace 4 min…» en #avSen');
+    // solo con el reintento (la Mac: solo focus, sin visibilitychange)
+    const R2 = cargar({ enrutar: (t) => (t === 'senales' ? (falla ? { data: null, error: { message: 'Failed to fetch' } } : { data: lista, error: null }) : { data: [], error: null }) });
+    await respirar();
+    R2.ev("sesionActiva = { user: { id: 'u1' } };");
+    falla = true;
+    const t2 = R2.timers.length;
+    await R2.ev('revisarSenalesPerdidas(false)');
+    const re2 = R2.timers.slice(t2).find(t => t.ms === 5000);
+    assert(re2, 'falla: reintento programado');
+    falla = false; re2.f();
+    await esperar(() => R2.ev('_senAv.avisos.size') === 1);
+    igual([R2.ev('_senAv.avisos.size'), R2.ev(`_senAv.avisos.get('${claveHoy()}').modo`)], [1, 'perdida'], 'sin otra mirada, el reintento de los 5 s saca «Te perdiste»');
+    // con la red caída de verdad, como mucho 3 reintentos seguidos (no un bucle)
+    falla = true;
+    const R3 = cargar({ enrutar: (t) => (t === 'senales' ? { data: null, error: { message: 'Failed to fetch' } } : { data: [], error: null }) });
+    await respirar();
+    R3.ev("sesionActiva = { user: { id: 'u1' } };");
+    const t3 = R3.timers.length;
+    await R3.ev('revisarSenalesPerdidas(false)');
+    for (let i = 0; i < 6; i++) {
+      const pend = R3.timers.slice(t3).filter(t => t.ms === 5000 && !t.hecho);
+      if (!pend.length) break;
+      pend.forEach(t => { t.hecho = true; t.f(); });
+      await esperar(() => false, 15);
+    }
+    igual(R3.timers.slice(t3).filter(t => t.ms === 5000).length, 3, 'red caída: 3 reintentos y para (la siguiente mirada trae otros 3)');
+  }
+  {
+    // d) B5: la CT15 que entra MIENTRAS cargarCtxOrden lee (broker_trades en páginas + el libro) no se pierde
+    const btD = C.diferido();
+    const R = cargar({ audio: 'running', enrutar: (t) => (t === 'broker_trades' ? btD.promesa : { data: [], error: null }) });
+    await respirar();
+    R.ev("sesionActiva = { user: { id: 'u1' } };");
+    R.ev("_ord = { pre: {}, broker: 'etrade', ctx: null };");
+    const p = R.ev('cargarCtxOrden()');
+    await esperar(() => R.sb.llamadas.some(l => l.tabla === 'senales'));
+    assert(R.sb.llamadas.some(l => l.tabla === 'senales'), 'cargarCtxOrden ya leyó las E8/E9 de hoy (ninguna aún)');
+    const ct = senHoy({ id: 1201, symbol: 'TSLA', estrategia_id: 'E8', direccion: 'CALL' });
+    R.ev(`senalNuevaRT({ new: ${JSON.stringify(ct)} })`);   // el INSERT de la CT15A llega con ctx aún null
+    igual(R.ev('(_ord.senalesContraPend || []).map(s => s.id)'), [1201], 'con el contexto aún leyéndose, la CT15 queda pendiente en _ord.senalesContraPend');
+    btD.resolver({ data: [], error: null });
+    await p;
+    igual([R.ev('_ord.ctx.senalesContra.map(s => s.id)'), R.ev('_ord.senalesContraPend')], [[1201], null], 'al asignar ctx se fusiona (antes cargarCtxOrden la pisaba con su lista vacía)');
+    igual(R.ev("avisosContraOrden({ accion: 'compra', tipo: 'PUT', symbol: 'TSLA' }, _ord.ctx, {}, hoyNY(), Date.now())").length, 1, '…y la compra PUT de TSLA dice «Esta compra va contra la señal de hoy»');
+    // senalesContraOrden: lo de la caché de avisos (mismo usuario) también cuenta, y solo E8/E9
+    R.ev("_ord = { pre: {}, ctx: null };");
+    const sc = R.ev(`senalesContraOrden({ data: [], error: { message: 'x' } }, _ord, hoyNY()).map(s => s.id).sort()`);
+    igual(sc, [1201], 'con la lectura de la orden fallida, las CT15 de hoy que ya tiene la caché de avisos (no la E5 ni otro día)');
+    igual(R.ev(`senalesContraOrden(${JSON.stringify({ data: [ct], error: null })}, null, hoyNY()).length`), 1, 'sin orden ni pendientes: la lectura tal cual');
+    R.ev('_ord = null;');
+  }
+  {
+    // e) las tarjetas flotantes no tapan un cuadro abierto (la hoja de la orden)
+    const css = (INDEX.match(/<style>[\s\S]*?<\/style>/) || [''])[0];
+    assert(/body:has\(> \.modal\) \.avsen\{display:none\}/.test(css), 'con una .modal abierta (#modalOrden, #modalSenales…) las tarjetas se esconden: queda la campana con su número');
+    assert(/m\.className = 'modal'; m\.id = 'modalOrden';/.test(extraer('abrirOrden')) && /document\.body\.appendChild\(m\);/.test(extraer('abrirOrden')), 'la hoja de la orden es una .modal hija directa de body (la regla la alcanza)');
   }
 
   C.resumen();

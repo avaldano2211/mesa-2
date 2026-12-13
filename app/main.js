@@ -355,6 +355,7 @@ let _ocultaDesde = 0;
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') { _ocultaDesde = Date.now(); return; }
   buscarVersionNueva();                                   // al volver a la app: ¿hay versión nueva?
+  try { if (typeof sonidoReanudar === 'function') sonidoReanudar(); } catch (_) {}   // v74 rev: el audio, si iOS lo dejó suspendido
   setTimeout(() => { try { tickVivo(); } catch (_) {} }, 300);   // v56: y una cotización en vivo ya, sin esperar el tic de 5 s
   // v65: y el libro (E*TRADE/Schwab) al volver, sin esperar al tic: iOS congela los timers con la PWA en el fondo. 800 ms
   // para que la red del iPhone despierte (iOS corta los fetch en vuelo al congelar); el tope de pasadaSyncAhora sigue mandando.
@@ -373,8 +374,12 @@ document.addEventListener('visibilitychange', () => {
 // buscarVersionNueva junta los que llegan a la vez.
 window.addEventListener('focus', () => { buscarVersionNueva(); });
 // v74 (B3): en la computadora volver a la ventana es «volver a primer plano» (no hay visibilitychange): «Te perdiste…» (con su
-// mínimo de 20 s entre miradas y lecturas como mucho una por minuto)
-window.addEventListener('focus', () => { if (sesionActiva && typeof revisarSenalesPerdidas === 'function') revisarSenalesPerdidas(false).catch(() => {}); });
+// mínimo de 20 s entre miradas y lecturas como mucho una por minuto). rev (jueces): con el MISMO retraso de 1,2 s que
+// visibilitychange (al abrir la tapa la red aún no despertó y la lectura fallaba) y el audio, si quedó suspendido.
+window.addEventListener('focus', () => {
+  try { if (typeof sonidoReanudar === 'function') sonidoReanudar(); } catch (_) {}
+  setTimeout(() => { try { if (sesionActiva && typeof revisarSenalesPerdidas === 'function') revisarSenalesPerdidas(false).catch(() => {}); } catch (_) {} }, 1200);
+});
 window.addEventListener('online', () => { buscarVersionNueva(); });
 window.addEventListener('pageshow', (e) => { if (e && e.persisted) buscarVersionNueva(); });
 
@@ -3877,12 +3882,14 @@ const SEN_VISTAS_K = 'mz_senales_vistas';   // { 'fecha_ny|SYM|eid': 'AAAA-MM-DD
 const SEN_AV_DIAS = 10;                      // el panel de la campana: los últimos 10 días
 const SEN_AV_TTL_MS = 5 * 60000;             // la lectura de 10 días; lo de hoy llega antes por Realtime y por el Informe/Copiloto
 const SEN_AV_TOPE = 400;
-const _senAv = { uid: null, filas: null, ocultas: new Set(), ts: 0, err: null, vuelo: null, avisos: new Map(), revisado: 0, arrancado: false, vistasMem: {} };
+const _senAv = { uid: null, filas: null, ocultas: new Set(), ts: 0, err: null, vuelo: null, avisos: new Map(), revisado: 0, arrancado: false, vistasMem: {},
+  base: false, reintento: null, reintentos: 0 };   // rev (jueces): base = ya hubo una primera carga; reintento de «Te perdiste»
 const _irSenal = { clave: null, ts: 0 };     // B2: la tarjeta que hay que resaltar en cuanto el Copiloto la pinte
-const _sonido = { ctx: null, listo: false };
+const _sonido = { ctx: null };
 function senAvUsuario(uid) {
   if (_senAv.uid === uid) return;
   _senAv.uid = uid; _senAv.filas = null; _senAv.ocultas = new Set(); _senAv.ts = 0; _senAv.err = null; _senAv.vuelo = null; _senAv.avisos.clear();
+  _senAv.base = false;
 }
 function senalesVistasAlmacen() {
   try { const o = JSON.parse(localStorage.getItem(SEN_VISTAS_K) || 'null'); return (o && typeof o === 'object' && !Array.isArray(o)) ? o : {}; }
@@ -3931,7 +3938,7 @@ async function cargarSenalesAvisos(forzar) {
       if (planUid() !== uid || _senAv.uid !== uid) return { filas: [], error: null };
       _senAv.filas = fusionarSenales(_senAv.filas, leidas, desde);   // lo llegado por Realtime mientras se leía no se pierde
       if (ocultas) _senAv.ocultas = ocultas;
-      _senAv.ts = Date.now(); _senAv.err = null;
+      _senAv.ts = Date.now(); _senAv.err = null; _senAv.base = true;
     } catch (e) {
       if (_senAv.uid === uid) { _senAv.err = String((e && e.message) || e); _senAv.ts = Date.now() - SEN_AV_TTL_MS + 60000; }   // reintento al minuto
     }
@@ -3941,14 +3948,35 @@ async function cargarSenalesAvisos(forzar) {
   try { return await p; } finally { if (_senAv.vuelo === p) _senAv.vuelo = null; }
 }
 // Lo de hoy que ya leyeron el Informe o el Copiloto ({ data, error }) entra en la caché sin otra consulta.
+// rev (jueces): es también el RESPALDO de Realtime (ruta() cada 60 s: `setInterval(ruta, 60000)`). Con el websocket caído
+// justo cuando entra el INSERT, la señal llegaba por aquí y solo subía el número de la campana: ni tarjeta ni tono (y con la
+// Mesa a la vista en la Mac no hay focus ni visibilitychange que saque «Te perdiste»). Ahora, después de la primera carga
+// (_senAv.base), una señal de hoy que la caché NO tenía va por la misma ruta que senalNuevaRT (avisarSenalNueva): tarjeta y
+// doble tono si aún vale, «Te perdiste» si ya caducó; y una CT15 nueva entra en la advertencia de la orden abierta. La
+// primera carga no avisa nada: de lo que ya había se encarga «Te perdiste» al abrir (revisarSenalesPerdidas).
 function senalesAvisosAnotar(r) {
   try {
     const uid = planUid();
-    if (!uid || !r || r.error || !Array.isArray(r.data)) return;
+    if (!uid || !r || r.error || !Array.isArray(r.data)) return 0;
     senAvUsuario(uid);
-    _senAv.filas = fusionarSenales(_senAv.filas, r.data, ymdMenosDias(hoyNY(), SEN_AV_DIAS - 1));
+    const hoy = hoyNY();
+    const antes = _senAv.base ? new Set((_senAv.filas || []).map(claveSenal).filter(Boolean)) : null;
+    _senAv.filas = fusionarSenales(_senAv.filas, r.data, ymdMenosDias(hoy, SEN_AV_DIAS - 1));
+    _senAv.base = true;
+    let nuevas = 0;
+    if (antes) {
+      r.data.forEach(s => {
+        if (!s || typeof s !== 'object' || String(s.fecha_ny || '') !== hoy) return;
+        const c = claveSenal(s); if (!c || antes.has(c)) return;
+        antes.add(c);   // una por clave aunque la lectura la trajera dos veces
+        senalALaOrden(s);
+        if (avisarSenalNueva(s)) nuevas++;
+      });
+    }
+    if (nuevas) pintarAvisosSenal();
     pintarCampana();
-  } catch (_) {}
+    return nuevas;
+  } catch (_) { return 0; }
 }
 // La campana 🔔 de la cabecera: el número de señales de hoy sin ver (y no quitadas). Sin red.
 function pintarCampana() {
@@ -3995,28 +4023,63 @@ function senalNuevaRT(payload) {
     const hoy = hoyNY();
     if (String(s.fecha_ny || '') !== hoy) return false;
     _senAv.filas = fusionarSenales(_senAv.filas, [s], ymdMenosDias(hoy, SEN_AV_DIAS - 1));
-    if (typeof _ord !== 'undefined' && _ord && _ord.ctx && ESTRATEGIAS_CONTRA.includes(String(s.estrategia_id || '').toUpperCase())) {
+    senalALaOrden(s);
+    if (!avisarSenalNueva(s)) { pintarCampana(); return false; }
+    pintarAvisosSenal(); pintarCampana();
+    return true;
+  } catch (_) { return false; }
+}
+// La ruta común de una señal que la app ve por PRIMERA vez (el INSERT de Realtime o el respaldo de 60 s): de hoy, no
+// quitada, no vista y sin tarjeta → tarjeta flotante y doble tono si aún vale; una que llega caducada, «Te perdiste» sin
+// sonido. ¿Sacó tarjeta? (quien llama repinta)
+function avisarSenalNueva(s) {
+  if (!s || typeof s !== 'object' || String(s.fecha_ny || '') !== hoyNY()) return false;
+  const c = claveSenal(s);
+  if (!c || senalQuitada(s.id) || senalVista(c) || _senAv.avisos.has(c)) return false;
+  const v = validezSenal(s);
+  const fresca = !!v && !v.caducada;
+  const sono = fresca ? sonidoEntrada() : false;
+  _senAv.avisos.set(c, { modo: fresca ? 'nueva' : 'perdida', s, mov: null, sinSonido: fresca && !sono });
+  return true;
+}
+// B5 · Una CT15 (E8/E9) de hoy que llega con el formulario de compra abierto entra en su advertencia «contra la señal de
+// hoy» sin cerrarlo. rev (jueces): si el contexto de la orden aún se está leyendo (_ord.ctx null: cargarCtxOrden tarda
+// broker_trades en páginas + el libro), se guarda en _ord.senalesContraPend y cargarCtxOrden la fusiona al asignar ctx (si
+// no, su lista —leída antes del INSERT— la pisaba y la advertencia no salía).
+function senalALaOrden(s) {
+  try {
+    if (typeof _ord === 'undefined' || !_ord || !s || !ESTRATEGIAS_CONTRA.includes(String(s.estrategia_id || '').toUpperCase())) return false;
+    const hoy = hoyNY();
+    if (String(s.fecha_ny || '') !== hoy) return false;
+    if (_ord.ctx) {
       _ord.ctx.senalesContra = fusionarSenales(_ord.ctx.senalesContra, [s], hoy);
       try { pintarAvisosOrden(); } catch (_) {}
+    } else {
+      _ord.senalesContraPend = fusionarSenales(_ord.senalesContraPend, [s], hoy);
     }
-    const c = claveSenal(s);
-    if (!c || senalQuitada(s.id) || senalVista(c) || _senAv.avisos.has(c)) { pintarCampana(); return false; }
-    const v = validezSenal(s);
-    const fresca = !!v && !v.caducada;
-    const sono = fresca ? sonidoEntrada() : false;
-    _senAv.avisos.set(c, { modo: fresca ? 'nueva' : 'perdida', s, mov: null, sinSonido: fresca && !sono });
-    pintarAvisosSenal(); pintarCampana();
     return true;
   } catch (_) { return false; }
 }
 // Al abrir la app y al volver a primer plano: las señales de hoy sin ver → «Te perdiste…» con cuánto se movió la acción desde
 // la señal (spotDe: la cotización en vivo o el spot del worker de las velas de 15 min, que se piden si no están en caché).
-async function revisarSenalesPerdidas(forzar) {
+// rev (jueces): si la lectura FALLA (al abrir la tapa la red aún no despertó), no se gasta el mínimo de 20 s (revisado = 0:
+// la siguiente llamada —la de visibilitychange, 1,2 s después— vuelve a leer) y se programa un reintento a los 5 s (hasta 3
+// seguidos): en la Mac volver a la ventana solo trae un focus, y sin reintento nadie volvía a mirar.
+const SEN_PERD_REINT_MS = 5000, SEN_PERD_REINT_MAX = 3;
+async function revisarSenalesPerdidas(forzar, reintento) {
   if (!sesionActiva) return 0;
+  if (!reintento) _senAv.reintentos = 0;   // cada mirada nueva (abrir, focus, volver) trae sus 3 reintentos
   const ahora = Date.now();
   if (!forzar && ahora - _senAv.revisado < 20000) return 0;   // focus + visibilitychange + pageshow juntos: una
   _senAv.revisado = ahora;
-  await cargarSenalesAvisos(!!forzar || !_senAv.ts || ahora - _senAv.ts > 60000);
+  const r = await cargarSenalesAvisos(!!forzar || !_senAv.ts || ahora - _senAv.ts > 60000);
+  if (r && r.error) {
+    _senAv.revisado = 0;
+    if (!_senAv.reintento && _senAv.reintentos < SEN_PERD_REINT_MAX) {
+      _senAv.reintentos++;
+      _senAv.reintento = setTimeout(() => { _senAv.reintento = null; revisarSenalesPerdidas(false, true).catch(() => {}); }, SEN_PERD_REINT_MS);
+    }
+  }
   const hoy = hoyNY();
   const pend = senalesNoVistasHoy(_senAv.filas, hoy, senalesVistasLeer(), senalQuitada).filter(s => !_senAv.avisos.has(claveSenal(s)));
   if (pend.length) {
@@ -4093,21 +4156,35 @@ async function abrirSenales() {
 function cerrarSenales() { const m = $('#modalSenales'); if (m && m.remove) m.remove(); }
 function senalIr(clave) { cerrarSenales(); return irASenal(clave); }
 // El doble tono de la Mesa original (660 Hz y luego 440 Hz), SOLO para las entradas. El navegador no deja sonar sin un gesto
-// previo: el AudioContext se crea o se reanuda en el PRIMER toque del usuario (sonidoDesbloquear, abajo al cargar); hasta
+// previo: el AudioContext se crea o se reanuda en un toque del usuario (sonidoDesbloquear, abajo al cargar); hasta
 // entonces la tarjeta flotante dice «toca para activar el sonido».
+// rev (jueces): en el iPhone, tras bloquear la pantalla o pasar a moomoo y volver, el AudioContext queda 'interrupted' o
+// 'suspended' y NADA lo reanudaba (los oyentes se quitaban tras el primer toque y un `listo` pegajoso decía que sí): las
+// señales llegaban mudas. Ahora los oyentes de gesto se QUEDAN (cada toque, si no suena, lo reanuda), se intenta también al
+// volver a primer plano y al sonar, y esto devuelve el estado REAL (ctx.state === 'running').
 function sonidoDesbloquear() {
   try {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return false;
-    if (!_sonido.ctx) _sonido.ctx = new AC();
+    if (!_sonido.ctx || _sonido.ctx.state === 'closed') _sonido.ctx = new AC();   // cerrado (el sistema lo tiró): uno nuevo, dentro del gesto
     const ctx = _sonido.ctx;
-    if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
-      Promise.resolve(ctx.resume()).then(() => { if (ctx.state === 'running') { _sonido.listo = true; quitarPistaSonido(); } }).catch(() => {});
+    if (ctx.state !== 'running' && typeof ctx.resume === 'function') {
+      Promise.resolve(ctx.resume()).then(() => { if (ctx.state === 'running') quitarPistaSonido(); }).catch(() => {});
     }
     try { const b = ctx.createBuffer(1, 1, 22050), src = ctx.createBufferSource(); src.buffer = b; src.connect(ctx.destination); src.start(0); } catch (_) {}   // iOS: un búfer mudo dentro del gesto
-    if (ctx.state === 'running') _sonido.listo = true;
-    if (_sonido.listo) quitarPistaSonido();
-    return _sonido.listo;
+    const ok = ctx.state === 'running';
+    if (ok) quitarPistaSonido();
+    return ok;
+  } catch (_) { return false; }
+}
+// Sin gesto (al volver a primer plano): si ya hay AudioContext y no suena, se intenta reanudar (iOS puede no dejar hasta el
+// siguiente toque; no crea ninguno nuevo).
+function sonidoReanudar() {
+  try {
+    const ctx = _sonido.ctx;
+    if (!ctx || ctx.state === 'running' || ctx.state === 'closed' || typeof ctx.resume !== 'function') return false;
+    Promise.resolve(ctx.resume()).then(() => { if (ctx.state === 'running') quitarPistaSonido(); }).catch(() => {});
+    return true;
   } catch (_) { return false; }
 }
 function quitarPistaSonido() {
@@ -4115,11 +4192,24 @@ function quitarPistaSonido() {
   _senAv.avisos.forEach(it => { if (it && it.sinSonido) { it.sinSonido = false; cambio = true; } });
   if (cambio) pintarAvisosSenal();
 }
-// Suena el doble tono si el audio ya está desbloqueado. ¿Sonó?
+// Suena el doble tono si el audio ya está desbloqueado. ¿Sonó? rev (jueces): si quedó 'interrupted'/'suspended' (iOS tras el
+// fondo) se intenta reanudar y, si vuelve en unos segundos, suena entonces y se quita la pista «toca para activar el sonido».
 function sonidoEntrada() {
   try {
     const ctx = _sonido.ctx;
-    if (!ctx || ctx.state !== 'running') return false;
+    if (!ctx) return false;
+    if (ctx.state !== 'running') {
+      if ((ctx.state === 'suspended' || ctx.state === 'interrupted') && typeof ctx.resume === 'function') {
+        const t = Date.now();
+        Promise.resolve(ctx.resume()).then(() => { if (ctx.state === 'running' && Date.now() - t < 5000 && dobleTono(ctx)) quitarPistaSonido(); }).catch(() => {});
+      }
+      return false;
+    }
+    return dobleTono(ctx);
+  } catch (_) { return false; }
+}
+function dobleTono(ctx) {
+  try {
     const t0 = ctx.currentTime + 0.02;
     [[660, 0], [440, 0.24]].forEach(([f, dt]) => {
       const o = ctx.createOscillator(), g = ctx.createGain();
@@ -4133,11 +4223,13 @@ function sonidoEntrada() {
     return true;
   } catch (_) { return false; }
 }
-// «toca para activar el sonido»: desbloquea y lo hace sonar (para que se oiga que ya funciona).
+// «toca para activar el sonido»: desbloquea y lo hace sonar (para que se oiga que ya funciona). Una sola vez: si aún no
+// suena, cuando resume() termine (es asíncrono).
 function senalSonido() {
-  sonidoDesbloquear();
-  if (sonidoEntrada()) { quitarPistaSonido(); return; }
-  setTimeout(() => { if (sonidoEntrada()) quitarPistaSonido(); }, 200);   // resume() es asíncrono
+  const ok = sonidoDesbloquear(), ctx = _sonido.ctx;
+  if (!ctx) return;
+  if (ok) { if (dobleTono(ctx)) quitarPistaSonido(); return; }
+  if (typeof ctx.resume === 'function') Promise.resolve(ctx.resume()).then(() => { if (ctx.state === 'running' && dobleTono(ctx)) quitarPistaSonido(); }).catch(() => {});
 }
 window.MZ = Object.assign(window.MZ || {}, { avisoPushActivar, avisoPushOcultar, abrirSenales, cerrarSenales, senalVer, senalCerrar, senalIr, senalSonido });
 const claveSesion = () => 'sb-' + new URL(SUPABASE_URL).hostname.split('.')[0] + '-auth-token';
@@ -10630,7 +10722,17 @@ async function cargarCtxOrden() {
   if (_ord) _ord.ctx = { rangos, opsSemana, opsHoy, saldo, saldos, broker, saldoBroker, antes1030, plan,
     fueraVentana: fueraVentanaNY(plan.ventanaMin), focoHoy: focoDeHoy(planFilaCache(), hoy),
     expHoyTras1030: antes1030 ? null : hoy,          // la fecha NY de hoy si ya pasaron las 10:30 ET; si no, null
-    senalesContra: (senC && !senC.error && Array.isArray(senC.data)) ? senC.data : [] };   // v74 (B5)
+    senalesContra: senalesContraOrden(senC, _ord, hoyCtx) };   // v74 (B5)
+}
+// v74 (B5) · las E8/E9 de hoy del contexto de la orden: las que leyó cargarCtxOrden (si falló, ninguna de esa lectura) +
+// rev (jueces) las que llegaron por Realtime MIENTRAS se leía (ord.senalesContraPend, senalALaOrden) + las de hoy que ya
+// tiene la caché de avisos (_senAv, del mismo usuario). Sin esto, una CT15 que entraba durante la lectura se perdía.
+function senalesContraOrden(senC, ord, hoy) {
+  const base = (senC && !senC.error && Array.isArray(senC.data)) ? senC.data : [];
+  const extra = [].concat((ord && ord.senalesContraPend) || [],
+    (_senAv.uid && _senAv.uid === planUid() ? (_senAv.filas || []) : []).filter(s => s && ESTRATEGIAS_CONTRA.includes(String(s.estrategia_id || '').toUpperCase())));
+  if (ord) ord.senalesContraPend = null;
+  return extra.length ? fusionarSenales(base, extra, hoy) : base;
 }
 // Cantidad prearmada: presupuesto (% del plan sobre el saldo del bróker) ÷ valor del contrato.
 // Solo en compras, solo si el usuario no tocó la cantidad a mano y hay precio.
@@ -12991,17 +13093,25 @@ async function leerFillsTodos(forzar) {
 }
 // v74 (spec75 B0) · broker_trades ENTERO. PostgREST corta cada petición en 1000 filas y las vistas lo leían con un
 // select('*') a pelo: con 1472 idas y vueltas (Andrés, 12-dic) Copiloto, Informe, Cuentas, Disciplina, el Diario y los
-// cupos de la orden veían solo 1000 (las de antes del 8-sep faltaban en Cuentas). Ahora se pagina como leerFillsTodos:
-// order('id') (estable mientras entran filas) y range de 1000 en bucle, hasta una página corta (tope de 30 páginas). La
-// misma forma que antes, { data, error }: ninguna pantalla cambia de lógica, solo ve todas las filas. Una página que
-// falla devuelve el error (data null), como lo devolvía la lectura única: la vista lo trata igual que siempre.
+// cupos de la orden veían solo 1000 (las de antes del 8-sep faltaban en Cuentas). Ahora se pagina hasta una página corta
+// (tope de 30 páginas). La misma forma que antes, { data, error }: ninguna pantalla cambia de lógica, solo ve todas las
+// filas. Una página que falla devuelve el error (data null), como lo devolvía la lectura única: la vista lo trata igual.
+// v74 rev (jueces): paginar por CLAVE (id > el último leído, order id, 1000), como la lectura incremental de leerFillsTodos,
+// y no por offset: la app (supersedidas de E*TRADE, «>venc» de Schwab) y el worker (supersedidas de moomoo, exclusiones)
+// BORRAN filas mientras otra vista lee, y con range(1000, 1999) un borrado entre página y página corría el offset y se
+// saltaba una fila viva (los cupos de la orden, el Copiloto o el Diario contaban una operación menos).
 async function leerBrokerTradesTodos() {
-  const filas = []; const PAG = 1000;
+  const filas = []; const PAG = 1000; let ultimo = null;
   for (let v = 0; v < 30; v++) {
-    const r = await sb.from('broker_trades').select('*').order('id', { ascending: true }).range(v * PAG, v * PAG + PAG - 1);
+    let q = sb.from('broker_trades').select('*');
+    if (ultimo != null) q = q.gt('id', ultimo);
+    const r = await q.order('id', { ascending: true }).range(0, PAG - 1);
     if (!r || r.error) return { data: null, error: (r && r.error) || { message: 'sin respuesta' } };
     const d = r.data || []; filas.push(...d);
     if (d.length < PAG) break;
+    const u = d[d.length - 1] && d[d.length - 1].id;
+    if (u == null || (ultimo != null && !(Number(u) > Number(ultimo)))) break;   // sin id o sin avanzar: no dar vueltas
+    ultimo = u;
   }
   return { data: filas, error: null };
 }
@@ -14937,14 +15047,13 @@ if ('serviceWorker' in navigator) {
     if (location.hash !== '#/copiloto') location.hash = '#/copiloto';
   } catch (_) {}
 })();
-// v74 (B3) · El doble tono necesita un gesto previo: el PRIMER toque (o tecla) desbloquea el audio; cuando ya suena, los
-// oyentes se quitan.
+// v74 (B3) · El doble tono necesita un gesto previo: el PRIMER toque (o tecla) desbloquea el audio. rev (jueces): los oyentes
+// se QUEDAN: en el iPhone el audio vuelve 'interrupted'/'suspended' tras pasar por el fondo y solo un gesto lo reanuda; con
+// el audio sonando, cada toque cuesta una comparación.
 (function sonidoAlPrimerToque() {
   try {
     const evs = ['pointerdown', 'touchend', 'keydown', 'click'];
-    const f = () => {
-      if (sonidoDesbloquear() && typeof document.removeEventListener === 'function') evs.forEach(ev => document.removeEventListener(ev, f, true));
-    };
+    const f = () => { if (!_sonido.ctx || _sonido.ctx.state !== 'running') sonidoDesbloquear(); };
     evs.forEach(ev => document.addEventListener(ev, f, true));
   } catch (_) {}
 })();

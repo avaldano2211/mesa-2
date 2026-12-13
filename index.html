@@ -283,6 +283,10 @@
   .avsen{position:fixed;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top) + 64px);z-index:66;
     display:flex;flex-direction:column;gap:8px;width:min(440px,calc(100vw - 24px));box-sizing:border-box}
   body.con-vernueva .avsen{top:calc(env(safe-area-inset-top) + 72px + var(--vernueva-alto,48px))}
+  /* v74 rev (jueces): con un cuadro abierto (la hoja de la orden, el panel de señales, el chart…) las tarjetas flotantes NO
+     lo tapan (fijas a 64 px y apiladas hasta 3, tapaban el título, el bróker y el ticker de la orden justo de 9:32 a 9:47):
+     se esconden y queda la campana con su número; al cerrar el cuadro vuelven (siguen en la lista hasta «Ver» o «✕») */
+  body:has(> .modal) .avsen{display:none}
   .avsenit{display:flex;align-items:flex-start;gap:10px;background:var(--card);color:var(--tx);border:1px solid rgba(231,181,77,.55);
     border-radius:14px;padding:10px 10px 10px 12px;font-size:13px;line-height:1.4;box-shadow:0 8px 26px rgba(0,0,0,.35);animation:fade .15s ease}
   .avsenit.nueva{border:2px solid var(--oro)}
