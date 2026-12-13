@@ -4491,10 +4491,18 @@ function textoCopiarTodo(contrato, n, pr) {
 }
 // PURA (E2): la salida que pondrá la Mesa en E*TRADE / Schwab (no cambia cómo funciona: la GTC al llenarse y el AVISO de corte):
 // «al llenarse: GTC a 2.06 (+10 %) · si baja a 1.48 (−20 %) te aviso con Cortar»; Plan 35%: «… · sin corte».
+// v74 rev (orquestador): en E*TRADE / Schwab los precios son los que la Mesa PONE de verdad (gtcLimite y corteDe, los mismos
+// de la GTC automática y del aviso de corte), no los de la calculadora (calcLimitStop redondea hacia arriba; el Bracket de
+// moomoo lo teclea Andrés y sí usa la calculadora). Con 1.85 dan lo mismo (2.06 · 1.48); con 0.52, 0.59 · 0.416.
+function salidaMesa(pr) {
+  if (!pr) return null;
+  return { gtc: gtcLimite(pr.limite, pr.pct), corte: pr.stopPct != null ? corteDe(pr.limite, pr.stopPct) : null };
+}
 function textoSalidaMesa(pr) {
-  if (!pr) return '';
-  return `al llenarse: GTC a ${fmtPrima(pr.tp)} (+${pr.pct} %)`
-    + (pr.sl != null ? ` · si baja a ${fmtPrima(pr.sl)} (−${pr.stopPct} %) te aviso con Cortar` : ' · sin corte (tu plan no lo lleva)');
+  const s = salidaMesa(pr);
+  if (!s || s.gtc == null) return '';
+  return `al llenarse: GTC a ${fmtPrima(s.gtc)} (+${pr.pct} %)`
+    + (s.corte != null ? ` · si baja a ${fmtPrima(s.corte)} (−${pr.stopPct} %) te aviso con Cortar` : ' · sin corte (tu plan no lo lleva)');
 }
 // PURA (E2): la línea corta de la tarjeta flotante: «Orden lista · moomoo · margen: 3 × límite 1.85 · Bracket TP 2.06 · SL 1.48»
 // / «Orden lista · E*TRADE: 3 × límite 1.85 · al llenarse GTC 2.06 · corte 1.48» ('' sin plataforma o sin precios).
@@ -4502,7 +4510,9 @@ function ordenListaCortaTxt(plataforma, cuenta, n, pr) {
   const nom = nombrePlataforma(plataforma, cuenta); if (!nom || !pr) return '';
   const cab = `Orden lista · ${nom}: ${n} × límite ${fmtPrima(pr.limite)}`;
   if (plataformaNorm(plataforma) === 'moomoo') return cab + (pr.sl != null ? ` · Bracket TP ${fmtPrima(pr.tp)} · SL ${fmtPrima(pr.sl)}` : ` · TP ${fmtPrima(pr.tp)} · sin stop`);
-  return cab + ` · al llenarse GTC ${fmtPrima(pr.tp)}` + (pr.sl != null ? ` · corte ${fmtPrima(pr.sl)}` : ' · sin corte');
+  const s = salidaMesa(pr);   // v74 rev: lo que la Mesa pone de verdad en E*TRADE / Schwab
+  if (!s || s.gtc == null) return '';
+  return cab + ` · al llenarse GTC ${fmtPrima(s.gtc)}` + (s.corte != null ? ` · corte ${fmtPrima(s.corte)}` : ' · sin corte');
 }
 // PURA: el valor de un «Copiar» ('' si aún no hay): contrato, n, limite, tp, sl, todo.
 function olValorCopiar(k, que) {

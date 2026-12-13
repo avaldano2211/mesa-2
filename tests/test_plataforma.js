@@ -38,7 +38,7 @@ const CLAVE = '2026-12-14|TSLA|E8', IDC = '2026_12_14_TSLA_E8';
 
 const PURAS = ['esDiaMercadoNY', 'minutoNY', 'plataformaNorm', 'cuentaNorm', 'plataformaDeFila', 'nombrePlataforma', 'plataformaDeHoy', 'debePreguntarPlataforma',
   'etiquetaPlataformaHtml', 'plataformaBotonesHtml', 'plataformaCuadroHtml', 'plataformaCuentaHtml', 'preciosOrdenLista', 'contratosPorSaldo', 'saldoPlataforma',
-  'textoOrigenContratos', 'contratoOrdenTxt', 'askTicket', 'ordenListaCalc', 'textoCopiarTodo', 'textoSalidaMesa', 'ordenListaCortaTxt', 'olValorCopiar', 'idDomSenal',
+  'textoOrigenContratos', 'contratoOrdenTxt', 'askTicket', 'ordenListaCalc', 'textoCopiarTodo', 'textoSalidaMesa', 'salidaMesa', 'gtcLimite', 'corteDe', 'ordenListaCortaTxt', 'olValorCopiar', 'idDomSenal',
   'ordenListaResHtml', 'ordenListaSalidaHtml', 'ordenListaPuraHtml',
   // las de la casa que usan (reales)
   'calcNum', 'calcArriba', 'calcLimitStop', 'fmtPrima', 'direccionSenal', 'fechaDiaMes', 'validezSenal', 'valeHastaSenal', 'horaCortaNY', 'horaNY', 'avisoCaducadaHtml'];
@@ -128,6 +128,12 @@ const WORKER = [process.env.MESA2_WORKER, path.join(RAIZ, '..', 'wt-w018'), path
     igual(P.ordenListaCortaTxt('etrade', null, 2, pr), 'Orden lista · E*TRADE: 2 × límite 1.85 · al llenarse GTC 2.06 · corte 1.48', '…E*TRADE');
     igual(P.ordenListaCortaTxt('schwab', 'MARGIN', 2, pr35), 'Orden lista · Schwab: 2 × límite 1.85 · al llenarse GTC 2.52 · sin corte', '…Schwab (la cuenta de moomoo no le aplica)');
     igual([P.ordenListaCortaTxt(null, null, 1, pr), P.ordenListaCortaTxt('moomoo', null, 1, null)], ['', ''], 'sin plataforma o sin precios: nada');
+    // v74 rev (orquestador): en E*TRADE/Schwab la salida es la que la Mesa PONE (gtcLimite y corteDe), no la de la calculadora
+    const pr052 = P.preciosOrdenLista('0.52', { gtcPct: 10, stopPct: 20 });
+    igual([pr052.tp, pr052.sl], [0.6, 0.42], 'moomoo (Bracket, lo teclea Andrés): 0.52 → TP 0.60 · SL 0.42, con la calculadora');
+    igual(P.textoSalidaMesa(pr052), 'al llenarse: GTC a 0.59 (+10 %) · si baja a 0.416 (−20 %) te aviso con Cortar', 'E*TRADE/Schwab: 0.52 → GTC 0.59 y corte 0.416, los mismos de la GTC automática y del aviso de corte');
+    igual(P.ordenListaCortaTxt('etrade', null, 1, pr052), 'Orden lista · E*TRADE: 1 × límite 0.52 · al llenarse GTC 0.59 · corte 0.416', '…y en la tarjeta flotante');
+    igual(P.salidaMesa(pr), { gtc: P.gtcLimite(1.85, 10), corte: P.corteDe(1.85, 20) }, 'salidaMesa = gtcLimite y corteDe sobre el límite');
     const k = { contrato: 'TSLA 12-dic 355 CALL', n: 3, pr };
     igual(['contrato', 'n', 'limite', 'tp', 'sl', 'todo', 'otro'].map(q => P.olValorCopiar(k, q)), ['TSLA 12-dic 355 CALL', '3', '1.85', '2.06', '1.48', P.textoCopiarTodo(k.contrato, 3, pr), ''], 'olValorCopiar: cada valor como se pega en moomoo');
     igual([P.olValorCopiar({ contrato: 'X', n: 1, pr: null }, 'tp'), P.olValorCopiar({ contrato: 'X', n: 1, pr: pr35 }, 'sl'), P.olValorCopiar(null, 'n')], ['', '', ''], 'sin precio, sin stop o sin nada: \'\' (nunca «undefined» al portapapeles)');
