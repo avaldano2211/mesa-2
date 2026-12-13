@@ -147,6 +147,9 @@ function arrancar(session) {
     setTimeout(() => { try { syncBrokersFondo(true); } catch (_) {} }, 1500);
     // v74 (B3): al abrir, las señales de hoy que no viste («Te perdiste…»), una sola vez aunque arrancar llegue dos veces
     if (!_senAv.arrancado) { _senAv.arrancado = true; setTimeout(() => { revisarSenalesPerdidas(true).catch(() => {}); }, 2500); }
+    // v74 parte 2 (E1): al abrir, «¿Con qué plataforma operas hoy?» si es día de mercado y aún no la confirmaste (o directo si
+    // llegaste por el aviso de las 9:00); una sola vez aunque arrancar llegue dos veces
+    if (!_platDia.listo) { _platDia.listo = true; setTimeout(() => { preguntarPlataformaSiToca('abrir').catch(() => {}); }, 1800); }
   } else if (timer) { clearInterval(timer); }
 }
 window.addEventListener('hashchange', ruta);
@@ -363,6 +366,8 @@ document.addEventListener('visibilitychange', () => {
   // v74 (B3/B1): al volver, las señales de hoy que no viste («Te perdiste…») y si este aparato sigue recibiendo avisos (con
   // un mínimo de 1 min entre miradas)
   if (sesionActiva) setTimeout(() => { try { revisarSenalesPerdidas(false).catch(() => {}); avisoPushRefrescar(Date.now() - _avPush.ts > 60000); } catch (_) {} }, 1200);
+  // v74 parte 2 (E1): volver a primer plano tras ≥ 30 s fuera es una APERTURA: la pregunta de la plataforma, si toca
+  if (sesionActiva && _ocultaDesde && Date.now() - _ocultaDesde >= 30000) setTimeout(() => { try { preguntarPlataformaSiToca('volver').catch(() => {}); } catch (_) {} }, 1300);
   if (!sesionActiva || !_ocultaDesde || Date.now() - _ocultaDesde < 30000) return;
   _ocultaDesde = 0;
   ruta();
@@ -560,6 +565,9 @@ async function ruta() {
   // v74 (B1/B3): la franja «este aparato no recibe tus avisos» (Informe y Copiloto; su estado va con caché de 10 min), la
   // campana 🔔 y las tarjetas flotantes de señales (su «vale hasta» pasa a «caducada» con el minuto)
   try { if (typeof pintarAvisoPush === 'function') { pintarAvisoPush(); pintarCampana(); pintarAvisosSenal(); } } catch (_) {}
+  // v74 parte 2 (E1): la etiqueta «Hoy operas en: … · Cambiar» (Informe y Copiloto) y, si toca, la pregunta de la plataforma
+  // (sin red: con lo que ya hay; la Mac que pasa días a la vista también pregunta al empezar un día de mercado)
+  try { if (typeof pintarPlataformaDia === 'function') { pintarPlataformaDia(); preguntarPlataformaSiToca('ruta'); } } catch (_) {}
   const tab = (location.hash.replace('#/', '') || 'informe');
   if (tab !== 'cuentas' && typeof _diario === 'object' && _diario) _diario.notaPre = null;   // v53: «Nota» del Copiloto solo vale para la visita que abre
   if (tab !== 'cuentas' && typeof diarioAncho === 'function') diarioAncho(false);              // v55: el envoltorio ancho es solo del Diario
@@ -662,7 +670,8 @@ async function vistaInforme(hb, velasSinTope) {
   if (informeGrande() !== grande) { setTimeout(ruta, 0); return; }
   _inf.grande = grande;
   informeAncho(true);
-  $('#vista').innerHTML = h;
+  // v74 parte 2 (E2): con el límite de una «Orden lista» enfocado, el redibujo automático espera (como el gestor del Copiloto)
+  if (!ordenListaEnUso()) $('#vista').innerHTML = h;
   // las velas que pasaron del tope: al terminar su lectura, UN repintado (aunque en medio lleguen varios redibujos por
   // Realtime; sin tope: con la caché ya fresca es inmediato; si falló, pregunta una vez más y dice «sin velas todavía»:
   // nunca un bucle)
@@ -835,6 +844,7 @@ function tarjetaPlanHoy(plan, r, hoy, fila) {
 // Tarjeta de una señal en el Informe: «hace X h» + motivo (como siempre), el detalle de la señal (detalleSenalInforme) y
 // las líneas del plan (lineasGtcSenal, las mismas del Copiloto).
 // v74 (B4): + «vale hasta 9:47 ET» / «caducada hace N min» (atenuada) y la clave de la señal (B2: el aviso tocado la busca).
+// v74 parte 2 (E2): + la «Orden lista» para la plataforma del día (con «Operar en…» si es E*TRADE o Schwab).
 function tarjetaSenalInforme(s, plan) {
   const v = validezSenal(s);
   return `<div class="card${v && v.caducada ? ' sencad' : ''}"${attrSenal(s)}>
@@ -843,6 +853,7 @@ function tarjetaSenalInforme(s, plan) {
       ${lineaValidezSenal(s)}
       ${detalleSenalInforme(s)}
       ${lineasGtcSenal(s.instruccion_gtc, plan)}
+      ${ordenListaHtml(s, 'informe')}
     </div>`;
 }
 // Nombres cortos de las estrategias que ya nombra la app (SENALES_VACIO: «CT15A / CT15B (cambio de tendencia en 15 min)»).
@@ -2340,6 +2351,8 @@ function planFilaCache() {
 function planGuardarCache(fila) {
   _plan.fila = fila || null; _plan.ts = Date.now();
   try { if (fila) localStorage.setItem(PLAN_K, JSON.stringify(fila)); else localStorage.removeItem(PLAN_K); } catch (_) {}
+  // v74 parte 2 (E1): la etiqueta «Hoy operas en: …» (y ⚙) con la fila recién leída o guardada (otro equipo pudo cambiarla)
+  try { if (typeof pintarPlataformaDia === 'function') pintarPlataformaDia(); } catch (_) {}
 }
 // Plan activo del usuario; respaldo Plan 35 si no hay fila, la tabla no existe o falla.
 function planActivo() {
@@ -2378,7 +2391,9 @@ async function guardarPlanUsuario(cambios) {
     const m = String(error.message || error);
     // v73: sin la columna nueva PostgREST dice «Could not find the 'ocultar_perdidas' column of 'plan_usuario' in the schema
     // cache», que también casaba con la regla de la 0012 y culpaba a una migración que sí está
-    throw new Error(/ocultar_perdidas/.test(m) && /not find|does not exist|schema cache/i.test(m) ? 'falta aplicar la migración 0026 (ocultar pérdidas) en la base'
+    // v74 parte 2 (E1): lo mismo con las columnas de la plataforma del día (plataforma, plataforma_cuenta, plataforma_fecha)
+    throw new Error(/plataforma/.test(m) && /not find|does not exist|schema cache/i.test(m) ? 'falta aplicar la migración 0027 (plataforma del día) en la base'
+      : /ocultar_perdidas/.test(m) && /not find|does not exist|schema cache/i.test(m) ? 'falta aplicar la migración 0026 (ocultar pérdidas) en la base'
       : /plan_usuario/.test(m) && /not find|does not exist|schema cache/i.test(m) ? 'la tabla plan_usuario aún no existe (falta aplicar la migración 0012)' : m);
   }
   planGuardarCache(data || fila);
@@ -2626,10 +2641,11 @@ async function vistaCopiloto(hb) {
   abrirGtcAutomatico(pendGtc);
 }
 // ¿Andrés está tecleando un parámetro del gestor (.gin) dentro de #vista? Entonces el Copiloto no se repinta entero.
+// v74 parte 2 (E2): …o el límite de una «Orden lista» (.olin): su campo no se pisa mientras se teclea.
 function copilotoEnUso() {
   try {
     const a = document.activeElement; if (!a || !a.tagName) return false;
-    if (String(a.tagName).toUpperCase() !== 'INPUT' || !(a.classList && a.classList.contains('gin'))) return false;
+    if (String(a.tagName).toUpperCase() !== 'INPUT' || !(a.classList && (a.classList.contains('gin') || a.classList.contains('olin')))) return false;
     const v = $('#vista'); return !!(v && typeof v.contains === 'function' && v.contains(a));
   } catch (_) { return false; }
 }
@@ -2771,10 +2787,12 @@ function textoTicket(s) {
 }
 // v74 (B4): + la validez de la señal (atenuada al caducar) y, caducada, «Operar en…» sigue con la advertencia «la señal caducó
 // a las 9:47 ET»; la clave de la señal en data-senal (B2).
+// v74 parte 2 (E2): + la «Orden lista» debajo (sin fill registrado). «Operar en…» va a la plataforma que arma esa orden lista
+// (la del día o la alternada en pantalla) si es E*TRADE o Schwab con sesión aquí, y abre la orden con su límite y sus contratos.
 function tarjetaSenal(s, posic, pl) {
   const yaReg = posic.some(p => p.senal_id === s.id);
   const plan = planActivo();   // la señal dice el 35% doctrinal (C2); la línea del plan propio va aparte
-  pl = pl || plataformaOrden(brokersOperables(), brokerOrdenGuardado());
+  pl = plOrdenLista(pl || plataformaOrden(brokersOperables(), brokerOrdenGuardado()), s);
   const v = validezSenal(s);
   return `<div class="card${v && v.caducada ? ' sencad' : ''}" style="border-color:rgba(231,181,77,.45)"${attrSenal(s)}>
     ${cabeceraSenal(s)}
@@ -2786,7 +2804,7 @@ function tarjetaSenal(s, posic, pl) {
       : `<div class="dos" style="margin-top:9px">
         <button class="btnsec" onclick='MZ.abrirFill(${JSON.stringify({
           senal_id: s.id, symbol: s.symbol, direccion: s.direccion }).replace(/'/g, "&#39;")})'>Registrar mi fill</button>
-        ${botonOrden(pl, preOrdenDeSenal(s), 'Operar en')}</div>${avisoCaducadaHtml(s)}`}
+        ${botonOrden(pl, preOrdenDeSenal(s), 'Operar en')}</div>${avisoCaducadaHtml(s)}${ordenListaHtml(s, 'copiloto')}`}
   </div>`;
 }
 // Instrucción GTC de la señal (Informe y Copiloto). La señal dice el 35% doctrinal
@@ -3319,6 +3337,8 @@ function abrirCuenta() {
     <div class="fila" style="align-items:flex-start">
       <div class="mut" id="avEstado" style="flex:1">consultando…</div>
       <button class="btnsec oculto" id="avBtn" style="flex:none;padding:8px 14px" onclick="MZ.avisos()">Activar</button></div>
+    <div class="sec" style="margin-top:14px">PLATAFORMA DEL DÍA</div>
+    <div id="cpPlat">${plataformaCuentaHtml(plataformaDiaActual(), plataformasConectadas(), hoyNY())}</div>
     <div class="sec" style="margin-top:14px">PLAN DE TRADING</div>
     <select id="cpPlan" onchange="this.dataset.tocado='1';MZ.planResumen()">
       ${Object.values(PLANES).map(pl => `<option value="${pl.id}" ${pl.id === planActivo().id ? 'selected' : ''}>${esc(pl.nombre)}${pl.id === 'PLAN_35' ? ' · doctrina de Joel' : ' · diapositivas del curso'}</option>`).join('')}</select>
@@ -3690,6 +3710,7 @@ function textoTePerdiste(s, ahoraMs, mov) {
   return partes.join(' · ');
 }
 // PURA (B3): una tarjeta flotante. it = { modo: 'nueva' | 'perdida', s (fila de senales), mov (movimientoSenal), sinSonido }.
+// v74 parte 2 (E2): + it.ol, la línea corta de la «Orden lista» para la plataforma del día (olCortaDeSenal; '' sin ella).
 // Todo lo dinámico pasa por esc(); la clave (RE_CLAVE_SENAL: sin comillas ni <>) va en el onclick.
 function avisoSenalHtml(it, ahoraMs) {
   const s = it && it.s, c = claveSenal(s); if (!c) return '';
@@ -3700,8 +3721,9 @@ function avisoSenalHtml(it, ahoraMs) {
     const ask = Number(tk.ask) > 0 && typeof tk.ask !== 'boolean' ? 'ask al sonar ' + Number(tk.ask).toFixed(2) : '';
     const linea = [contratoTicketTxt(s), ask, v ? textoValidezSenal(v) : ''].filter(Boolean).join(' · ');
     cuerpo = `<b>Señal nueva · ${esc(nombreSenalCorto(s))}</b>${linea ? `<span>${esc(linea)}</span>` : ''}`
+      + (it.ol ? `<span class="avsenol">${esc(it.ol)}</span>` : '')
       + (it.sinSonido ? '<a href="#" class="avsens" onclick="MZ.senalSonido();return false">toca para activar el sonido</a>' : '');
-  } else cuerpo = `<span class="avsenp">${esc(textoTePerdiste(s, ahoraMs, it.mov))}</span>`;
+  } else cuerpo = `<span class="avsenp">${esc(textoTePerdiste(s, ahoraMs, it.mov))}</span>` + (it.ol ? `<span class="avsenol">${esc(it.ol)}</span>` : '');
   return `<div class="avsenit ${nueva ? 'nueva' : 'perdida'}" data-senal="${esc(c)}"${nueva ? ' role="alert"' : ''}>`
     + `<div class="avsent">${cuerpo}</div>`
     + `<div class="avsenb"><button type="button" class="avsenver" onclick="MZ.senalVer('${esc(c)}')">Ver</button>`
@@ -4000,7 +4022,8 @@ function pintarAvisosSenal() {
     for (const [c, it] of [..._senAv.avisos]) {
       if (!it || !it.s || String(it.s.fecha_ny || '') !== hoy || senalVista(c) || senalQuitada(it.s.id)) _senAv.avisos.delete(c);
     }
-    const html = avisosSenalHtml([..._senAv.avisos.values()], Date.now());
+    // v74 parte 2 (E2): cada tarjeta con la línea de su «Orden lista» (la plataforma del día)
+    const html = avisosSenalHtml([..._senAv.avisos.values()].map(it => Object.assign({}, it, { ol: typeof olCortaDeSenal === 'function' ? olCortaDeSenal(it.s) : '' })), Date.now());
     let el = $('#avSen');
     if (!html) { if (el && el.remove) el.remove(); return ''; }
     if (!el) {
@@ -4232,6 +4255,621 @@ function senalSonido() {
   if (typeof ctx.resume === 'function') Promise.resolve(ctx.resume()).then(() => { if (ctx.state === 'running' && dobleTono(ctx)) quitarPistaSonido(); }).catch(() => {});
 }
 window.MZ = Object.assign(window.MZ || {}, { avisoPushActivar, avisoPushOcultar, abrirSenales, cerrarSenales, senalVer, senalCerrar, senalIr, senalSonido });
+// ---------- v74 · PARTE 2 (spec76): «ORDEN LISTA» y PLATAFORMA DEL DÍA (Andrés, sábado 12-dic-2026) ----------
+// «estoy operando con Moomoo y luego puedo operar con etrade»; «lo que quiero es que me prepares la orden y Yo la ejecuto», «ya
+// esta hecha con el 10% profit y 20% perdida», «de esa forma ganamos tiempo»; «en etrade en cambio se tiene que primero comprar y
+// luego hacer el exit strategy»; «es importante que al empezar el dia me pregunte con que plataforma voy a operar y asi quedan
+// los avisos armadas con esa plataforma y si quiero cambiar de plataforma debe de haber una forma de hacerlo».
+//   E1 · PLATAFORMA DEL DÍA: plan_usuario.plataforma / plataforma_cuenta / plataforma_fecha (sql 0027; el patrón de
+//        symbol_foco + foco_fecha: es «la de hoy» solo si la fecha es HOY NY; si no, «la última»). El cuadro «¿Con qué
+//        plataforma operas hoy?» al abrir o al volver a primer plano en un día de mercado NYSE si aún no la confirmó hoy (y
+//        directo desde el aviso de las 9:00 del worker, data.tipo 'plataforma'), la etiqueta «Hoy operas en: … · Cambiar» arriba
+//        en el Informe y el Copiloto, y la sección «PLATAFORMA DEL DÍA» de ⚙.
+//   E2 · ORDEN LISTA en la tarjeta de cada señal (Informe, Copiloto —también la que abre el aviso tocado— y la tarjeta flotante):
+//        moomoo = la orden con su Attached Order «Bracket» (Profit Taker + Stop Loss) para copiar valor a valor en la app de
+//        moomoo (la Mesa NO coloca órdenes de moomoo ni lo hará); E*TRADE / Schwab = «Operar en…» de siempre (vista previa y
+//        PIN) y la salida que pondrá la Mesa. Los contratos, por el presupuesto del plan sobre el saldo de esa plataforma.
+//   E3 · los cálculos, PUROS y probados (tests/test_plataforma.js): los precios con la fórmula de la calculadora
+//        (calcLimitStop: fee 0.02, tick 0.01, % y stop del plan), con los MISMOS casos fijos que el worker 0.1.18
+//        (orden_lista.py): 1.85 → TP 2.06 · SL 1.48; 0.52 → TP 0.60 · SL 0.42; Plan 35% 1.85 → TP 2.52 sin SL.
+// Solo HECHOS y la orden armada: nada recomienda comprar, vender ni mantener, y nada de aquí envía una orden (E*TRADE y Schwab
+// siguen con su vista previa y su PIN). Lo único que escribe es la elección de la plataforma (guardarPlanUsuario: upsert
+// PARCIAL de la fila PERSONAL, RLS pu_mia), optimista como «Ocultar pérdidas».
+const PLATAFORMAS_DIA = ['moomoo', 'etrade', 'schwab'];   // el check de sql 0027 (el orden es el de «armar para otra plataforma»)
+const CUENTAS_MOOMOO = ['CASH', 'MARGIN'];                // plataforma_cuenta: solo moomoo (sus dos cuentas: efectivo y margen)
+const OPCIONES_PLATAFORMA = [{ plataforma: 'moomoo', cuenta: 'MARGIN' }, { plataforma: 'moomoo', cuenta: 'CASH' },
+  { plataforma: 'etrade', cuenta: null }, { plataforma: 'schwab', cuenta: null }];   // los cuatro botones del cuadro
+const PLAT_NOMBRE = { moomoo: 'moomoo', etrade: 'E*TRADE', schwab: 'Schwab' };
+const CUENTA_TXT = { CASH: 'efectivo', MARGIN: 'margen' };
+const OL_FEE = 0.02;                   // la doctrina «+$0.02» (el FEE_ORDEN del worker, orden_lista.py)
+const OL_TICK = 0.01;                  // el centavo (TICK_ORDEN del worker)
+const OL_MAX_N = 999;                  // tope del «+» de contratos (un número de teclado, no una regla)
+const OL_SALDOS_TTL_MS = 60000;        // la lectura de cuenta_snapshots para los contratos (una consulta pequeña por minuto)
+// La pregunta sale de 4:00 a 16:00 ET (minutos NY: desde la pre-apertura y hasta el cierre). Después no hay sesión que operar y,
+// de madrugada, la Mac que pasa días a la vista no deja un cuadro abierto toda la noche (taparía la GTC automática de las 9:31).
+const PLAT_PREGUNTA_DESDE_MIN = 240;
+const PLAT_PREGUNTA_HASTA_MIN = 960;
+// Cierres TOTALES de la NYSE: copia del calendario del worker (worker/mesa2/data/feriados_nyse.json, «cierres_totales»; la
+// suite test_plataforma.js lo compara con el del worker cuando lo encuentra). Los medios días (cierre 13:00) SÍ son de mercado.
+const CIERRES_NYSE = new Set([
+  '2026-01-01', '2026-01-19', '2026-02-16', '2026-04-03', '2026-05-25', '2026-06-19', '2026-07-03', '2026-09-07', '2026-11-26', '2026-12-25',
+  '2027-01-01', '2027-01-18', '2027-02-15', '2027-03-26', '2027-05-31', '2027-06-18', '2027-07-05', '2027-09-06', '2027-11-25', '2027-12-24',
+  '2028-01-17', '2028-02-21', '2028-04-14', '2028-05-29', '2028-06-19', '2028-07-04', '2028-09-04', '2028-11-23', '2028-12-25',
+]);
+// PURA: ¿el día NY 'AAAA-MM-DD' es de mercado NYSE? (lunes a viernes y no en CIERRES_NYSE).
+function esDiaMercadoNY(ymd) {
+  const s = String(ymd == null ? '' : ymd);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const d = new Date(s + 'T12:00:00Z');
+  if (!Number.isFinite(d.getTime()) || d.toISOString().slice(0, 10) !== s) return false;   // 2026-02-30 no es un día
+  const wd = d.getUTCDay();
+  return wd !== 0 && wd !== 6 && !CIERRES_NYSE.has(s);
+}
+// El minuto NY del día (0–1439) de `fecha` (por defecto, ahora).
+function minutoNY(fecha) {
+  const f = minutoNY._f || (minutoNY._f = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }));
+  const p = f.formatToParts(fecha || new Date());
+  const v = (t) => Number((p.find(x => x.type === t) || {}).value);
+  return v('hour') * 60 + v('minute');
+}
+// PURA: 'moomoo' | 'etrade' | 'schwab' o null.
+function plataformaNorm(p) { const t = String(p == null ? '' : p).trim().toLowerCase(); return PLATAFORMAS_DIA.includes(t) ? t : null; }
+// PURA: 'CASH' | 'MARGIN' solo con moomoo; null en el resto.
+function cuentaNorm(p, c) {
+  if (plataformaNorm(p) !== 'moomoo') return null;
+  const t = String(c == null ? '' : c).trim().toUpperCase();
+  return CUENTAS_MOOMOO.includes(t) ? t : null;
+}
+// PURA (E1): la plataforma de una fila de plan_usuario → { plataforma, cuenta, fecha, columna }. columna: ¿la fila trae las
+// columnas de la 0027? (select('*') las trae aunque valgan null); null = no hay fila (no se sabe).
+function plataformaDeFila(f) {
+  if (!f || typeof f !== 'object') return { plataforma: null, cuenta: null, fecha: null, columna: null };
+  const p = plataformaNorm(f.plataforma), fe = String(f.plataforma_fecha == null ? '' : f.plataforma_fecha).slice(0, 10);
+  return { plataforma: p, cuenta: cuentaNorm(p, f.plataforma_cuenta), fecha: /^\d{4}-\d{2}-\d{2}$/.test(fe) ? fe : null, columna: 'plataforma_fecha' in f };
+}
+// PURA: «moomoo · margen» / «moomoo · efectivo» / «moomoo» / «E*TRADE» / «Schwab» ('' sin plataforma).
+function nombrePlataforma(p, c) {
+  const pl = plataformaNorm(p); if (!pl) return '';
+  const cu = cuentaNorm(pl, c);
+  return pl === 'moomoo' && cu ? `moomoo · ${CUENTA_TXT[cu]}` : PLAT_NOMBRE[pl];
+}
+// PURA: ¿es la de HOY? (elegida o confirmada con la fecha NY de hoy, como focoDeHoy).
+function plataformaDeHoy(est, hoy) { return !!(est && est.plataforma && est.fecha && hoy && est.fecha === hoy); }
+// PURA (E1): ¿toca el cuadro «¿Con qué plataforma operas hoy?»? e = { est (plataformaDeFila), hoy, min (minuto NY), leida (ya
+// se leyó plan_usuario alguna vez), masTarde («Más tarde» en esta apertura), ocupado (otro cuadro abierto o un campo a medio
+// escribir) }. Solo en día de mercado NYSE, de 4:00 a 16:00 ET y si la de hoy no está confirmada. Con una fila SIN las
+// columnas de la 0027 (la base aún sin migrar) no se pregunta: guardar fallaría (sin fila, sí: el upsert la crea).
+function debePreguntarPlataforma(e) {
+  e = e || {};
+  if (!e.leida || e.masTarde || e.ocupado) return false;
+  const m = Number(e.min);
+  if (!esDiaMercadoNY(e.hoy) || !(m >= PLAT_PREGUNTA_DESDE_MIN && m < PLAT_PREGUNTA_HASTA_MIN)) return false;
+  const est = e.est || {};
+  if (est.columna === false) return false;
+  return !plataformaDeHoy(est, e.hoy);
+}
+// PURA (E1): la etiqueta de arriba del Informe y del Copiloto: «Hoy operas en: moomoo · margen · Cambiar»; sin confirmar hoy,
+// «Última: moomoo · margen · ¿hoy?»; sin ninguna, «Plataforma del día: sin elegir · Elegir». Las tres abren el mismo cuadro.
+function etiquetaPlataformaHtml(est, hoy) {
+  est = est || {};
+  const n = nombrePlataforma(est.plataforma, est.cuenta);
+  const btn = (t) => `<a href="#" class="platcam" onclick="MZ.plataformaCambiar();return false">${t}</a>`;
+  if (n && plataformaDeHoy(est, hoy)) return `<div class="platdia" data-plat="hoy">Hoy operas en: <b>${esc(n)}</b> · ${btn('Cambiar')}</div>`;
+  if (n) return `<div class="platdia" data-plat="ultima">Última: <b>${esc(n)}</b> · ${btn('¿hoy?')}</div>`;
+  return `<div class="platdia" data-plat="sin">Plataforma del día: <b>sin elegir</b> · ${btn('Elegir')}</div>`;
+}
+// PURA (E1): los cuatro botones grandes (el cuadro y ⚙). La última elegida va marcada («la de hoy» / «la última»); E*TRADE y
+// Schwab sin sesión en ESTE equipo dicen «sin conexión» y se pueden elegir igual. con = { etrade: bool, schwab: bool }.
+function plataformaBotonesHtml(est, con, hoy) {
+  est = est || {}; con = con || {};
+  const deHoy = plataformaDeHoy(est, hoy);
+  return '<div class="platbtns">' + OPCIONES_PLATAFORMA.map(o => {
+    const on = est.plataforma === o.plataforma && (o.cuenta == null || est.cuenta === o.cuenta);
+    const sub = [on ? (deHoy ? 'la de hoy' : 'la última') : '',
+      o.plataforma === 'moomoo' ? 'la orden la pones tú en moomoo' : (con[o.plataforma] ? 'conectada en este equipo' : 'sin conexión')].filter(Boolean).join(' · ');
+    return `<button type="button" class="platbtn${on ? ' on' : ''}" onclick="MZ.plataformaElegir('${o.plataforma}', ${o.cuenta ? `'${o.cuenta}'` : 'null'}, this)">`
+      + `${esc(nombrePlataforma(o.plataforma, o.cuenta))}<small>${esc(sub)}</small></button>`;
+  }).join('') + '</div>';
+}
+// PURA (E1): el cuadro «¿Con qué plataforma operas hoy?» (dentro de .modal, como los demás). «Más tarde» cierra sin guardar.
+function plataformaCuadroHtml(est, con, hoy) {
+  return `<div class="hoja platdlg">
+    <h3 style="margin:0">¿Con qué plataforma operas hoy?</h3>
+    <div class="fresco">Los avisos de entrada llegan con la orden armada para ella. La cambias cuando quieras: «Cambiar», arriba en el Informe y el Copiloto, o en ⚙.</div>
+    ${plataformaBotonesHtml(est, con, hoy)}
+    <button type="button" class="btnsec" onclick="MZ.plataformaMasTarde()">Más tarde</button>
+  </div>`;
+}
+// PURA (E1): la sección «PLATAFORMA DEL DÍA» de ⚙ (sin el título: lo pone abrirCuenta).
+function plataformaCuentaHtml(est, con, hoy) {
+  est = est || {};
+  const n = nombrePlataforma(est.plataforma, est.cuenta);
+  const linea = n ? (plataformaDeHoy(est, hoy) ? `Hoy operas en: <b style="color:var(--tx)">${esc(n)}</b>` : `Última: <b style="color:var(--tx)">${esc(n)}</b> (aún no la confirmaste hoy)`) : 'Sin elegir todavía.';
+  return `<div class="mut">${linea}</div>${plataformaBotonesHtml(est, con, hoy)}
+    <div class="fresco" style="margin-top:3px">Personal: vale en todos tus equipos. Los avisos de entrada llegan con la orden armada para ella; en días de mercado la Mesa te la pregunta al abrir.</div>`;
+}
+
+// ---- E2 · la «Orden lista» (PURAS) ----
+// PURA (E2/E3): los precios de salida con la fórmula de la calculadora (calcLimitStop, un solo lote: el costo medio es el
+// límite): Profit Taker = límite·(1 + pct/100) + fee y Stop Loss = límite·(1 − stop/100), los dos HACIA ARRIBA al centavo
+// (fee OL_FEE, tick OL_TICK; pct y stop del PLAN: Plan 10% +10 % y −20 %; Plan 35% +35 % y SIN stop).
+// → { limite, tp, sl (null sin stop), pct, stopPct } o null sin un límite > 0.
+function preciosOrdenLista(limite, plan) {
+  const l = calcNum(limite);
+  if (!(l > 0)) return null;
+  const pct = (plan && Number(plan.gtcPct) > 0) ? Number(plan.gtcPct) : 35;
+  const sp = (plan && plan.stopPct != null && Number(plan.stopPct) > 0 && Number(plan.stopPct) < 100) ? Number(plan.stopPct) : null;
+  const r = calcLimitStop({ lotes: [{ n: 1, p: l }], fee: OL_FEE, tick: OL_TICK, modo: 'pct', objetivo: pct, stopPct: sp });
+  if (!r || !r.limit) return null;
+  return { limite: l, tp: r.limit.precio, sl: sp != null && r.stop ? r.stop.precio : null, pct, stopPct: sp };
+}
+// PURA (E2): los contratos que caben: ⌊ pct % del saldo ÷ (límite × 100) ⌋, mínimo 1, contado en CENTAVOS enteros (sin el
+// ruido de la coma flotante). null sin saldo, sin pct o sin límite.
+function contratosPorSaldo(pct, saldo, limite) {
+  const p = Number(pct), s = Number(saldo), l = calcNum(limite);
+  if (!(p > 0) || !(s > 0) || !(l > 0)) return null;
+  const presupC = Math.round(s * p);      // pct % de s dólares, en centavos
+  const costoC = Math.round(l * 10000);   // un contrato (×100) a l, en centavos
+  return costoC > 0 ? Math.max(1, Math.floor(presupC / costoC)) : null;
+}
+// PURA (E2): el saldo de una plataforma → { saldo, at } o null. filas: cuenta_snapshots (broker, saldo_neto, capturado_at; el de
+// moomoo es la SUMA de las dos cuentas: no hay saldo por cuenta). locales: { etrade|schwab: { saldo, at } }, la lectura viva de
+// ESTE equipo (la que usa el formulario de la orden). Manda la más nueva.
+function saldoPlataforma(filas, plataforma, locales) {
+  const p = plataformaNorm(plataforma); if (!p) return null;
+  const c = [];
+  const f = (Array.isArray(filas) ? filas : []).find(x => x && x.broker === p);
+  if (f && Number(f.saldo_neto) > 0) c.push({ saldo: Number(f.saldo_neto), at: f.capturado_at || null });
+  const l = locales && locales[p];
+  if (l && Number(l.saldo) > 0) c.push({ saldo: Number(l.saldo), at: l.at || null });
+  if (!c.length) return null;
+  return c.sort((a, b) => (Date.parse(b.at) || 0) - (Date.parse(a.at) || 0))[0];
+}
+// PURA (E2): de dónde salen los contratos: «35 % de $12,345 de moomoo, las dos cuentas» / «35 % de $8,200 de E*TRADE · saldo
+// de hace 3 días»; sin saldo, «sin saldo de E*TRADE en la Mesa: 1 contrato». Tocados con − / +: «a mano · …».
+// o = { pct, saldo ({saldo, at} | null), plataforma, ahoraMs, manual, auto (los del presupuesto) }.
+function textoOrigenContratos(o) {
+  o = o || {};
+  const p = plataformaNorm(o.plataforma), nom = PLAT_NOMBRE[p] || 'la plataforma';
+  const s = o.saldo && Number(o.saldo.saldo) > 0 ? o.saldo : null;
+  let base;
+  if (!s) base = `sin saldo de ${nom} en la Mesa${o.manual ? '' : ': 1 contrato'}`;
+  else {
+    const t = Date.parse(s.at || ''), ahora = Number.isFinite(Number(o.ahoraMs)) ? Number(o.ahoraMs) : Date.now();
+    const dias = Number.isFinite(t) ? Math.floor((ahora - t) / 86400000) : null;
+    base = `${Number(o.pct)} % de ${usd(Number(s.saldo))} de ${nom}${p === 'moomoo' ? ', las dos cuentas' : ''}`
+      + (dias != null && dias >= 1 ? ` · saldo de hace ${dias} día${dias === 1 ? '' : 's'}` : '');
+  }
+  return o.manual ? `a mano · el presupuesto: ${base}${s && o.auto != null ? ` = ${o.auto}` : ''}` : base;
+}
+// PURA (E2): el contrato como lo pide la app de moomoo: «TSLA 12-dic 355 CALL» ('' sin ticket completo: símbolo, strike > 0,
+// vencimiento y CALL/PUT; sin contrato no hay orden que armar).
+function contratoOrdenTxt(s) {
+  const tk = (s && s.payload && s.payload.ticket) || null;
+  if (!tk || tk.strike == null || tk.strike === '' || typeof tk.strike === 'boolean' || !(Number(tk.strike) > 0) || !Number.isFinite(Number(tk.strike))) return '';
+  const sym = String((s && s.symbol) || tk.symbol || '').trim().toUpperCase(), d = direccionSenal(s);
+  if (!/^[A-Z][A-Z0-9.]{0,9}$/.test(sym) || !d || !/^\d{4}-\d{2}-\d{2}$/.test(String(tk.exp || ''))) return '';
+  return `${sym} ${fechaDiaMes(String(tk.exp))} ${Number(tk.strike)} ${d}`;
+}
+// PURA: el ask del ticket (la foto de cuando SONÓ) o null.
+function askTicket(s) {
+  const a = s && s.payload && s.payload.ticket && s.payload.ticket.ask;
+  return (a == null || a === '' || typeof a === 'boolean' || !(Number(a) > 0) || !Number.isFinite(Number(a))) ? null : Number(a);
+}
+// PURA (E2): el cálculo de una orden lista. o = { s, plan, pct, saldo, limiteTxt (lo tecleado; null = el ask del ticket), n
+// (contratos tocados con − / +; null = los del presupuesto) } → { contrato, limTxt, pr (preciosOrdenLista | null), auto, manual, n }.
+function ordenListaCalc(o) {
+  o = o || {};
+  const ask = askTicket(o.s);
+  const limTxt = o.limiteTxt != null ? String(o.limiteTxt) : (ask != null ? fmtPrima(ask) : '');
+  const pr = preciosOrdenLista(limTxt, o.plan);
+  const auto = pr ? contratosPorSaldo(o.pct, o.saldo && o.saldo.saldo, pr.limite) : null;
+  const manual = Number.isInteger(o.n) && o.n >= 1;
+  return { contrato: contratoOrdenTxt(o.s), limTxt, pr, auto, manual, n: manual ? o.n : (auto || 1) };
+}
+// PURA (E2): «Comprar 3 TSLA 12-dic 355 CALL · Límite 1.85 · Attached Order → Bracket · Profit Taker 2.06 · Stop Loss 1.48» (el
+// «Copiar todo» de moomoo: los pasos en el orden de su pantalla). Sin stop (Plan 35%): Attached Order → Profit Taker.
+function textoCopiarTodo(contrato, n, pr) {
+  if (!contrato || !pr) return '';
+  const partes = [`Comprar ${n} ${contrato}`, `Límite ${fmtPrima(pr.limite)}`];
+  if (pr.sl != null) partes.push('Attached Order → Bracket', `Profit Taker ${fmtPrima(pr.tp)}`, `Stop Loss ${fmtPrima(pr.sl)}`);
+  else partes.push('Attached Order → Profit Taker', `Profit Taker ${fmtPrima(pr.tp)}`, 'sin Stop Loss');
+  return partes.join(' · ');
+}
+// PURA (E2): la salida que pondrá la Mesa en E*TRADE / Schwab (no cambia cómo funciona: la GTC al llenarse y el AVISO de corte):
+// «al llenarse: GTC a 2.06 (+10 %) · si baja a 1.48 (−20 %) te aviso con Cortar»; Plan 35%: «… · sin corte».
+function textoSalidaMesa(pr) {
+  if (!pr) return '';
+  return `al llenarse: GTC a ${fmtPrima(pr.tp)} (+${pr.pct} %)`
+    + (pr.sl != null ? ` · si baja a ${fmtPrima(pr.sl)} (−${pr.stopPct} %) te aviso con Cortar` : ' · sin corte (tu plan no lo lleva)');
+}
+// PURA (E2): la línea corta de la tarjeta flotante: «Orden lista · moomoo · margen: 3 × límite 1.85 · Bracket TP 2.06 · SL 1.48»
+// / «Orden lista · E*TRADE: 3 × límite 1.85 · al llenarse GTC 2.06 · corte 1.48» ('' sin plataforma o sin precios).
+function ordenListaCortaTxt(plataforma, cuenta, n, pr) {
+  const nom = nombrePlataforma(plataforma, cuenta); if (!nom || !pr) return '';
+  const cab = `Orden lista · ${nom}: ${n} × límite ${fmtPrima(pr.limite)}`;
+  if (plataformaNorm(plataforma) === 'moomoo') return cab + (pr.sl != null ? ` · Bracket TP ${fmtPrima(pr.tp)} · SL ${fmtPrima(pr.sl)}` : ` · TP ${fmtPrima(pr.tp)} · sin stop`);
+  return cab + ` · al llenarse GTC ${fmtPrima(pr.tp)}` + (pr.sl != null ? ` · corte ${fmtPrima(pr.sl)}` : ' · sin corte');
+}
+// PURA: el valor de un «Copiar» ('' si aún no hay): contrato, n, limite, tp, sl, todo.
+function olValorCopiar(k, que) {
+  if (!k) return '';
+  if (que === 'contrato') return k.contrato || '';
+  if (que === 'n') return String(k.n || '');
+  if (!k.pr) return '';
+  if (que === 'limite') return fmtPrima(k.pr.limite);
+  if (que === 'tp') return fmtPrima(k.pr.tp);
+  if (que === 'sl') return k.pr.sl != null ? fmtPrima(k.pr.sl) : '';
+  if (que === 'todo') return textoCopiarTodo(k.contrato, k.n, k.pr);
+  return '';
+}
+// PURA: un id de DOM a partir de la clave de la señal ('2026-12-14|TSLA|E8' → '2026_12_14_TSLA_E8').
+function idDomSenal(c) { return String(c == null ? '' : c).replace(/[^A-Za-z0-9]/g, '_'); }
+// PURA (E2): lo que cambia al teclear el límite o tocar − / + (se repinta EN SITIO, sin tocar el campo del límite: el cursor y
+// el teclado del iPhone se quedan donde están). o: el de ordenListaHtml.
+function ordenListaResHtml(o) {
+  o = o || {};
+  const k = ordenListaCalc(o), c = esc(o.clave || ''), moo = o.plataforma === 'moomoo';
+  const cp = (que, lbl) => `<button type="button" class="olcp" onclick="MZ.olCopiar('${c}', '${que}')" aria-label="Copiar ${lbl}">Copiar</button>`;
+  const fila = (k1, v, extra) => `<div class="olfila"><span class="olk">${k1}</span><span class="olv">${v}</span>${extra || ''}</div>`;
+  let h = fila('Contratos', `<button type="button" class="olpm" onclick="MZ.olMas('${c}', -1)" aria-label="Un contrato menos">−</button><b class="mono">${esc(k.n)}</b>`
+    + `<button type="button" class="olpm" onclick="MZ.olMas('${c}', 1)" aria-label="Un contrato más">+</button>`, moo ? cp('n', 'los contratos') : '');
+  h += `<div class="olorig">${esc(textoOrigenContratos({ pct: o.pct, saldo: o.saldo, plataforma: o.plataforma, ahoraMs: o.ahoraMs, manual: k.manual, auto: k.auto }))}</div>`;
+  if (!moo) return h;   // E*TRADE / Schwab: la salida va DEBAJO del botón de compra (ordenListaSalidaHtml)
+  if (!k.pr) return h + '<div class="olorig">pon un límite para calcular la salida</div>';
+  h += fila('Profit Taker', `<b class="mono">${esc(fmtPrima(k.pr.tp))}</b> <small>+${esc(k.pr.pct)} %</small>`, cp('tp', 'el Profit Taker'));
+  h += k.pr.sl != null ? fila('Stop Loss', `<b class="mono">${esc(fmtPrima(k.pr.sl))}</b> <small>−${esc(k.pr.stopPct)} %</small>`, cp('sl', 'el Stop Loss'))
+    : fila('Stop Loss', '<span class="olorig">sin stop: tu plan no lleva corte</span>');
+  return h + `<button type="button" class="olcptodo" onclick="MZ.olCopiar('${c}', 'todo')">Copiar todo</button>`;
+}
+// PURA (E2): E*TRADE / Schwab: la salida que pondrá la Mesa, con el límite de ahora (también se repinta en sitio, #ols_…).
+function ordenListaSalidaHtml(o) {
+  const k = ordenListaCalc(o);
+  return k.pr ? esc(textoSalidaMesa(k.pr)) : 'pon un límite para calcular la salida';
+}
+// PURA (E2): la «Orden lista» de una tarjeta de señal. o = { clave, s, plataforma (null = sin elegir), cuenta, alt (se ve otra
+// que la del día: solo en pantalla), plan, pct, saldo, ahoraMs, limiteTxt, n, donde ('informe' | 'copiloto'), boton (el
+// «Operar en…» del Informe para E*TRADE/Schwab) }. '' si la señal no trae un contrato completo.
+//   moomoo: contrato, límite (editable), contratos con − / +, Profit Taker y Stop Loss, un «Copiar» por valor, «Copiar todo» y
+//           la nota del Bracket (se envía con la compra llena; el stop, solo en sesión regular y a mercado).
+//   E*TRADE / Schwab: contrato, límite, contratos, «Operar en…» (el de siempre: en el Copiloto es el de la fila de arriba, que
+//           abre la orden con estos contratos y este límite) y la salida que pondrá la Mesa.
+//   Caducada (> VALIDEZ_SENAL_MIN): sigue a la vista, atenuada y con «la señal caducó a las 9:47 ET» (en el Copiloto esa línea
+//           ya va justo encima, junto a «Operar en…»).
+function ordenListaPuraHtml(o) {
+  o = o || {};
+  const s = o.s, contrato = contratoOrdenTxt(s);
+  if (!o.clave || !contrato) return '';
+  const c = esc(o.clave), id = idDomSenal(o.clave);
+  const alterna = `<a href="#" class="lnk olalt" onclick="MZ.olAlternar('${c}');return false">armar para otra plataforma</a>`;
+  if (!o.plataforma) {
+    return `<div class="ordlista vacia" id="ol_${id}"><span>Orden lista: <a href="#" class="lnk" onclick="MZ.plataformaCambiar();return false">elige con qué plataforma operas hoy</a></span>${alterna}</div>`;
+  }
+  const v = validezSenal(s, o.ahoraMs), cad = !!(v && v.caducada), moo = o.plataforma === 'moomoo';
+  const k = ordenListaCalc(o);
+  const cp = (que, lbl) => `<button type="button" class="olcp" onclick="MZ.olCopiar('${c}', '${que}')" aria-label="Copiar ${lbl}">Copiar</button>`;
+  let h = `<div class="ordlista${cad ? ' cad' : ''}" id="ol_${id}" data-plat="${esc(o.plataforma)}">`
+    + `<div class="olcab"><b>Orden lista · ${esc(nombrePlataforma(o.plataforma, o.cuenta))}</b>${o.alt ? '<span class="fresco">solo en pantalla</span>' : ''}${alterna}</div>`
+    + `<div class="olfila"><span class="olk">Contrato</span><span class="olv mono">${esc(contrato)}</span>${moo ? cp('contrato', 'el contrato') : ''}</div>`
+    + `<div class="olfila"><span class="olk">Límite</span><span class="olv"><input class="olin" id="olL_${id}" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="${esc(k.limTxt)}" aria-label="Límite de la compra" oninput="MZ.olLimite('${c}', this.value)"></span>${moo ? cp('limite', 'el límite') : ''}</div>`
+    + `<div class="olres" id="olr_${id}">${ordenListaResHtml(o)}</div>`;
+  if (moo) {
+    h += k.pr && k.pr.sl == null
+      ? '<div class="olnota">En moomoo: Comprar · Límite · Attached Order → Profit Taker. Se envía cuando la compra se llena completa.</div>'
+      : '<div class="olnota">En moomoo: Comprar · Límite · Attached Order → Bracket (Profit Taker + Stop Loss). Se envían cuando la compra se llena completa; el stop solo en sesión regular y sale a mercado.</div>';
+  } else {
+    // el botón de compra de siempre (en el Copiloto es el de la fila de arriba) y, DEBAJO, la salida que pondrá la Mesa
+    if (o.donde !== 'copiloto' && o.boton) h += `<div class="olbtn">${o.boton}</div>`;
+    h += `<div class="olsal" id="ols_${id}">${ordenListaSalidaHtml(o)}</div>`;
+    h += o.donde === 'copiloto' ? '<div class="olnota">«Operar en…» (arriba) abre la orden con estos contratos y este límite: vista previa y PIN, como siempre.</div>'
+      : '<div class="olnota">Vista previa y PIN, como siempre.</div>';
+  }
+  if (cad && o.donde !== 'copiloto') h += avisoCaducadaHtml(s, o.ahoraMs);
+  return h + '</div>';
+}
+
+// ---- E1/E2 · el estado (en memoria) y lo que toca la pantalla ----
+// _platDia: pend = la elección recién tocada mientras su escritura va en camino (manda sobre la base, como _ocPerd.pend); las
+// escrituras van en cola, una a una. masTarde = el día NY en que se pulsó «Más tarde» (no se vuelve a preguntar hasta la
+// próxima apertura: abrir la app o volver a primer plano tras ≥ 30 s fuera). listo: arrancar() ya corrió con sesión (antes, la
+// pregunta no sale). directo: llegó por el aviso de las 9:00 (data.tipo 'plataforma'): el cuadro se abre sin más.
+const _platDia = { pend: null, n: 0, cola: Promise.resolve(), masTarde: '', listo: false, directo: false };
+// _ol: lo tecleado en cada orden lista (est: clave → { limite (texto), n }), la plataforma alternada «solo en pantalla» (alt:
+// clave → { plataforma, cuenta }), la última fila pintada de cada señal (sen: para Copiar y para la orden) y la lectura de
+// cuenta_snapshots (saldos). Por usuario y por día NY: con otro usuario u otro día empieza de cero.
+const _ol = { uid: null, dia: '', est: new Map(), alt: new Map(), sen: new Map(), saldos: { filas: null, ts: 0, vuelo: null, err: null } };
+function olUsuario(uid) {
+  const hoy = hoyNY();
+  if (_ol.uid === uid && _ol.dia === hoy) return;
+  if (_ol.uid !== uid) _ol.saldos = { filas: null, ts: 0, vuelo: null, err: null };
+  _ol.uid = uid; _ol.dia = hoy; _ol.est.clear(); _ol.alt.clear(); _ol.sen.clear();
+}
+// La plataforma del día que manda AHORA: la recién tocada (en camino) o la de plan_usuario (caché PLAN_K, offline).
+function plataformaDiaActual() {
+  if (_platDia.pend) return Object.assign({ columna: true }, _platDia.pend);
+  return plataformaDeFila(planFilaCache());
+}
+// ¿Con sesión en ESTE equipo? (E*TRADE / Schwab; moomoo no se conecta desde aquí: la orden la pones tú en su app).
+function plataformasConectadas() {
+  let ops = []; try { ops = brokersOperables(); } catch (_) { ops = []; }
+  return { moomoo: true, etrade: ops.includes('etrade'), schwab: ops.includes('schwab') };
+}
+// La etiqueta #platDia, encima de #vista (como la franja de avisos): solo en el Informe y el Copiloto, con sesión y con el plan
+// ya leído (nada de un «sin elegir» que solo es «aún no leí»). Solo toca el DOM si el HTML cambió. Con ⚙ abierto, su sección
+// también. Devuelve el HTML (para las pruebas).
+function pintarPlataformaDia() {
+  let html = '';
+  try {
+    const tab = (location.hash.replace('#/', '') || 'informe');
+    if (sesionActiva && (tab === 'informe' || tab === 'copiloto') && (_plan.ts > 0 || planFilaCache() || _platDia.pend)) html = etiquetaPlataformaHtml(plataformaDiaActual(), hoyNY());
+  } catch (_) { html = ''; }
+  try {
+    let el = $('#platDia');
+    if (!el && html) {
+      const v = $('#vista');
+      if (v && v.parentNode) {
+        el = document.createElement('div');
+        el.id = 'platDia'; el.className = 'platdiaw';
+        v.parentNode.insertBefore(el, v);
+      }
+    }
+    if (el && el._html !== html) { el.innerHTML = html; el._html = html; }
+  } catch (_) {}
+  pintarCuentaPlataforma();
+  // la pregunta que salió sola y sigue abierta se va si la de hoy ya está confirmada (p. ej. en el iPhone; la Mac lo ve en la
+  // siguiente lectura de plan_usuario)
+  try {
+    const m = $('#modalPlataforma');
+    if (m && m.dataset && m.dataset.origen === 'auto' && plataformaDeHoy(plataformaDiaActual(), hoyNY())) cerrarPlataformaDia();
+  } catch (_) {}
+  return html;
+}
+// La sección de ⚙ (si está abierto).
+function pintarCuentaPlataforma() {
+  try { const el = $('#cpPlat'); if (el) el.innerHTML = plataformaCuentaHtml(plataformaDiaActual(), plataformasConectadas(), hoyNY()); } catch (_) {}
+}
+// El cuadro «¿Con qué plataforma operas hoy?». origen: 'auto' | 'push' | 'cambiar'. Tocar fuera = «Más tarde».
+function abrirPlataformaDia(origen) {
+  try {
+    cerrarPlataformaDia();
+    const m = document.createElement('div'); m.className = 'modal'; m.id = 'modalPlataforma';
+    m.dataset.origen = String(origen || '');
+    m.innerHTML = plataformaCuadroHtml(plataformaDiaActual(), plataformasConectadas(), hoyNY());
+    m.addEventListener('click', (e) => { if (e && e.target === m) plataformaMasTarde(); });
+    document.body.appendChild(m);
+    return true;
+  } catch (_) { return false; }
+}
+function cerrarPlataformaDia() { const m = $('#modalPlataforma'); if (m && m.remove) m.remove(); }
+function plataformaCambiar() { return abrirPlataformaDia('cambiar'); }
+// «Más tarde»: cierra sin guardar; no vuelve a preguntar hasta la próxima apertura.
+function plataformaMasTarde() { _platDia.masTarde = hoyNY(); cerrarPlataformaDia(); }
+// Tras elegir (o al fallar la escritura): la etiqueta, ⚙, la línea de las tarjetas flotantes y, en el Informe o el Copiloto,
+// las tarjetas (ruta: su «Orden lista» y el «Operar en…» de la fila salen para la plataforma nueva).
+function olRefrescarPlataforma() {
+  pintarPlataformaDia();
+  try { pintarAvisosSenal(); } catch (_) {}
+  const tab = (location.hash.replace('#/', '') || 'informe');
+  if (tab === 'informe' || tab === 'copiloto') olRuta();
+}
+// ruta() sin dejar una promesa rechazada suelta (un redibujo que falla se reintenta en el siguiente minuto).
+function olRuta() { try { const r = ruta(); if (r && typeof r.catch === 'function') r.catch(() => {}); } catch (_) {} }
+// Elegir (el cuadro o ⚙): cambia AL INSTANTE (optimista), escribe detrás en cola {plataforma, plataforma_cuenta,
+// plataforma_fecha: hoy NY} (upsert PARCIAL: no pisa el plan, el presupuesto ni «Ocultar pérdidas») y, si falla, vuelve a lo de
+// la base y lo avisa (sin la 0027: «falta aplicar la migración 0027»; y no se vuelve a preguntar hasta la próxima apertura).
+// E*TRADE o Schwab quedan además como la plataforma de las órdenes de ESTE equipo (mz_broker_orden, la de «Operar en…»).
+function plataformaElegir(p, c, el) {
+  const plataforma = plataformaNorm(p);
+  if (!plataforma) return Promise.resolve(false);
+  if (!planUid()) { toast('Sin sesión. Sal y vuelve a entrar.'); return Promise.resolve(false); }
+  const cuenta = cuentaNorm(plataforma, c), hoy = hoyNY(), n = ++_platDia.n;
+  _platDia.pend = { plataforma, cuenta, fecha: hoy };
+  if (PLATAFORMAS_ORDEN.includes(plataforma)) { try { localStorage.setItem('mz_broker_orden', plataforma); } catch (_) {} }
+  cerrarPlataformaDia();
+  olRefrescarPlataforma();
+  toast(`Hoy operas en ${nombrePlataforma(plataforma, cuenta)}`);
+  _platDia.cola = _platDia.cola.then(() => guardarPlanUsuario({ plataforma, plataforma_cuenta: cuenta, plataforma_fecha: hoy })).then(() => {
+    if (n === _platDia.n) _platDia.pend = null;
+    return true;
+  }, (e) => {
+    if (n === _platDia.n) { _platDia.pend = null; _platDia.masTarde = hoyNY(); olRefrescarPlataforma(); }
+    toast('No se pudo guardar la plataforma: ' + String((e && e.message) || e));
+    return false;
+  });
+  return _platDia.cola;
+}
+// ¿Toca preguntar? motivo: 'abrir' (la app arranca con sesión) y 'volver' (a primer plano tras ≥ 30 s fuera) son una APERTURA:
+// borran «Más tarde» y leen plan_usuario antes de decidir; 'ruta' (cada minuto y con cada redibujo) decide con lo que ya hay,
+// sin red: así la Mesa que pasa días a la vista en la Mac también pregunta al empezar un día nuevo. Nunca encima de otro cuadro
+// ni con un campo a medio escribir (vuelve a mirar en el siguiente minuto). Nunca lanza.
+async function preguntarPlataformaSiToca(motivo) {
+  try {
+    if (!sesionActiva || !_platDia.listo) return false;
+    if (motivo === 'abrir' || motivo === 'volver') {
+      _platDia.masTarde = '';
+      try { await cargarPlanUsuario(); } catch (_) {}
+      if (!sesionActiva) return false;
+    }
+    if (_platDia.directo) { _platDia.directo = false; return abrirPlataformaDia('push'); }
+    if ($('#modalPlataforma')) return false;
+    const hoy = hoyNY();
+    let ocupado = false;
+    try { ocupado = !!document.querySelector('.modal') || campoConTexto(document.activeElement); } catch (_) { ocupado = true; }
+    // leida: plan_usuario leído en ESTA carga (la caché del equipo puede ser de ayer: otro equipo pudo confirmarla hoy)
+    if (!debePreguntarPlataforma({ est: plataformaDiaActual(), hoy, min: minutoNY(), leida: _plan.ts > 0, masTarde: _platDia.masTarde === hoy, ocupado })) return false;
+    return abrirPlataformaDia('auto');
+  } catch (_) { return false; }
+}
+// La lectura de cuenta_snapshots para los contratos (caché de 1 min; forzar = ya). Al volver con algo distinto, repinta EN
+// SITIO lo calculado de cada orden lista a la vista. Nunca lanza.
+async function cargarSaldosOL(forzar) {
+  const uid = planUid(); if (!uid) return null;
+  olUsuario(uid);
+  const S = _ol.saldos;
+  if (!forzar && S.ts && Date.now() - S.ts < OL_SALDOS_TTL_MS) return S.filas;
+  if (S.vuelo) return S.vuelo;
+  const p = (async () => {
+    try {
+      const r = await sb.from('cuenta_snapshots').select('broker,saldo_neto,capturado_at');
+      S.ts = Date.now();
+      if (planUid() !== uid || _ol.saldos !== S) return null;
+      if (r && !r.error && Array.isArray(r.data)) {
+        const antes = JSON.stringify(S.filas);
+        S.filas = r.data; S.err = null;
+        if (antes !== JSON.stringify(r.data)) olRepintarTodo();
+      } else S.err = String(((r && r.error) || {}).message || 'sin respuesta');
+    } catch (e) { S.ts = Date.now(); S.err = String((e && e.message) || e); }
+    return S.filas;
+  })();
+  S.vuelo = p;
+  try { return await p; } finally { if (S.vuelo === p) S.vuelo = null; }
+}
+// La lectura viva de E*TRADE / Schwab en ESTE equipo (la de la caché de 5 min que usa el formulario de la orden).
+function olSaldosLocales() {
+  const out = {};
+  [['etrade', ET_K.cache], ['schwab', SW_K.cache]].forEach(([b, k]) => {
+    try {
+      const c = JSON.parse(localStorage.getItem(k) || 'null');
+      if (c && c.snap && Number(c.snap.saldo_neto) > 0) out[b] = { saldo: Number(c.snap.saldo_neto), at: c.snap.capturado_at || (c._ts ? new Date(c._ts).toISOString() : null) };
+    } catch (_) {}
+  });
+  return out;
+}
+// Qué plataforma se ve en la orden lista de la señal `c`: la alternada en pantalla o la del día. → { ver, alt, dia }
+function olVer(c) {
+  const dia = plataformaDiaActual(), a = _ol.alt.get(c) || null;
+  const ver = a || (dia.plataforma ? { plataforma: dia.plataforma, cuenta: dia.cuenta } : null);
+  return { ver, alt: !!a && !(a.plataforma === dia.plataforma && a.cuenta === dia.cuenta), dia };
+}
+// El «Operar en…» del Informe para E*TRADE / Schwab: el de siempre si tiene sesión en ESTE equipo; si no, conectarla.
+function olBoton(plat, s) {
+  let ops = []; try { ops = brokersOperables(); } catch (_) { ops = []; }
+  if (ops.includes(plat)) return botonOrden({ elegida: plat, ops }, preOrdenDeSenal(s), 'Operar en');
+  return `<button class="pri" onclick="MZ.conectar('${esc(plat)}')">Conecta ${esc(BROKER_NOMBRE[plat] || plat)} para operar</button>`;
+}
+// Todo lo que la orden lista de la señal necesita, de la memoria (sin red).
+function olContexto(c, s, donde) {
+  const { ver, alt } = olVer(c);
+  const plan = planActivo(), e = _ol.est.get(c) || {}, plat = (ver && ver.plataforma) || null;
+  const o = { clave: c, s, plataforma: plat, cuenta: ver ? ver.cuenta : null, alt, plan, pct: presupuestoPct(plan),
+    saldo: plat ? saldoPlataforma(_ol.saldos.filas, plat, olSaldosLocales()) : null, ahoraMs: Date.now(),
+    limiteTxt: e.limite != null ? e.limite : null, n: Number.isInteger(e.n) ? e.n : null, donde: donde || 'informe', boton: '' };
+  if (plat && PLATAFORMAS_ORDEN.includes(plat) && o.donde === 'informe') o.boton = olBoton(plat, s);
+  return o;
+}
+// La «Orden lista» de la tarjeta de una señal (Informe / Copiloto). Pide los saldos detrás si están viejos. Nunca lanza.
+function ordenListaHtml(s, donde) {
+  try {
+    const c = claveSenal(s);
+    if (!c || !contratoOrdenTxt(s)) return '';
+    olUsuario(planUid());
+    _ol.sen.set(c, s);
+    if (!_ol.saldos.vuelo && (!_ol.saldos.ts || Date.now() - _ol.saldos.ts > OL_SALDOS_TTL_MS)) cargarSaldosOL(false).catch(() => {});
+    return ordenListaPuraHtml(olContexto(c, s, donde));
+  } catch (_) { return ''; }
+}
+// La línea corta de la tarjeta flotante, para la plataforma del DÍA ('' sin plataforma o sin contrato).
+function olCortaDeSenal(s) {
+  try {
+    const c = claveSenal(s); if (!c || !contratoOrdenTxt(s)) return '';
+    const dia = plataformaDiaActual(); if (!dia.plataforma) return '';
+    olUsuario(planUid());
+    if (!_ol.saldos.vuelo && (!_ol.saldos.ts || Date.now() - _ol.saldos.ts > OL_SALDOS_TTL_MS)) cargarSaldosOL(false).catch(() => {});
+    const o = Object.assign(olContexto(c, s, 'aviso'), { plataforma: dia.plataforma, cuenta: dia.cuenta, boton: '' });
+    o.saldo = saldoPlataforma(_ol.saldos.filas, o.plataforma, olSaldosLocales());   // la del día, aunque en la tarjeta se vea otra
+    const k = ordenListaCalc(o);
+    return ordenListaCortaTxt(o.plataforma, o.cuenta, k.n, k.pr);
+  } catch (_) { return ''; }
+}
+// Repinta EN SITIO lo calculado (#olr_…) de la orden lista de `c`; el campo del límite no se toca.
+function olRepintarRes(c) {
+  try {
+    const s = _ol.sen.get(c), el = $('#olr_' + idDomSenal(c));
+    if (!s || !el) return false;
+    const tab = (location.hash.replace('#/', '') || 'informe');
+    const o = olContexto(c, s, tab === 'copiloto' ? 'copiloto' : 'informe');
+    el.innerHTML = ordenListaResHtml(o);
+    const sal = o.plataforma && o.plataforma !== 'moomoo' ? $('#ols_' + idDomSenal(c)) : null;
+    if (sal) sal.innerHTML = ordenListaSalidaHtml(o);
+    return true;
+  } catch (_) { return false; }
+}
+function olRepintarTodo() { [..._ol.sen.keys()].forEach(olRepintarRes); try { pintarAvisosSenal(); } catch (_) {} }
+// El límite tecleado (texto tal cual: «1,9» del teclado del iPhone vale): se recalculan la salida y los contratos.
+function olLimite(clave, v) {
+  const c = claveSenalValida(clave); if (!c) return;
+  const e = _ol.est.get(c) || {};
+  e.limite = String(v == null ? '' : v).slice(0, 16);
+  _ol.est.set(c, e);
+  olRepintarRes(c);
+}
+// − / + de los contratos: desde los que se ven (los del presupuesto o los ya tocados), mínimo 1.
+function olMas(clave, d) {
+  const c = claveSenalValida(clave); if (!c) return;
+  const s = _ol.sen.get(c); if (!s) return;
+  const k = ordenListaCalc(olContexto(c, s, 'informe'));
+  const e = _ol.est.get(c) || {};
+  e.n = Math.max(1, Math.min(OL_MAX_N, k.n + (Number(d) < 0 ? -1 : 1)));
+  _ol.est.set(c, e);
+  olRepintarRes(c);
+}
+// «armar para otra plataforma»: la siguiente (moomoo → E*TRADE → Schwab → moomoo), SOLO en pantalla (no se guarda nada).
+function olAlternar(clave) {
+  const c = claveSenalValida(clave); if (!c) return;
+  const { ver, dia } = olVer(c);
+  const i = PLATAFORMAS_DIA.indexOf(ver ? ver.plataforma : '');
+  const sig = PLATAFORMAS_DIA[(i + 1) % PLATAFORMAS_DIA.length];
+  const cu = sig === 'moomoo' && dia.plataforma === 'moomoo' ? dia.cuenta : null;
+  if (dia.plataforma === sig && dia.cuenta === cu) _ol.alt.delete(c); else _ol.alt.set(c, { plataforma: sig, cuenta: cu });
+  olRuta();
+}
+// «Copiar» de un valor (o «Copiar todo»). El portapapeles se pide DENTRO del toque (iOS lo exige): sin await antes.
+function olCopiar(clave, que) {
+  const c = claveSenalValida(clave); if (!c) return;
+  const s = _ol.sen.get(c); if (!s) return;
+  const v = olValorCopiar(ordenListaCalc(olContexto(c, s, 'informe')), que);
+  if (!v) { toast('Aún no hay ese valor: pon un límite válido.'); return; }
+  const nombre = { contrato: 'Contrato', n: 'Contratos', limite: 'Límite', tp: 'Profit Taker', sl: 'Stop Loss', todo: 'Orden' }[que] || 'Valor';
+  try {
+    Promise.resolve(navigator.clipboard.writeText(v)).then(() => toast(`${nombre} copiado: ${v}`), () => toast('Copia manual: ' + v));
+  } catch (_) { toast('Copia manual: ' + v); }
+}
+// La compra desde la tarjeta de una señal («Operar en…» del Informe o de la fila del Copiloto) sale con lo que dice su orden
+// lista: el límite tecleado y los contratos tocados con − / + (sin tocar, el formulario los prearma como siempre). Solo
+// entradas de una señal; cualquier otra orden pasa intacta.
+function ordenListaPre(pre) {
+  try {
+    if (!pre || pre.proposito !== 'entrada' || pre.senal_id == null || pre.cantidad != null || pre.accion === 'venta') return pre;
+    const id = idSenal(pre.senal_id); if (!id) return pre;
+    const hit = [..._ol.sen.entries()].find(([, s]) => idSenal(s && s.id) === id);
+    const e = hit && _ol.est.get(hit[0]); if (!e) return pre;
+    const out = Object.assign({}, pre);
+    const l = calcNum(e.limite);
+    if (e.limite != null && l > 0) out.limitPrice = l.toFixed(2);
+    if (Number.isInteger(e.n) && e.n >= 1) out.cantidad = e.n;
+    return out;
+  } catch (_) { return pre; }
+}
+// La plataforma del «Operar en…» de la tarjeta del Copiloto: la que arma su orden lista (la del día o la alternada en pantalla)
+// si es E*TRADE o Schwab y tiene sesión en ESTE equipo; si no, la de siempre (pl).
+function plOrdenLista(pl, s) {
+  try {
+    const c = claveSenal(s); if (!c) return pl;
+    const p = (olVer(c).ver || {}).plataforma;
+    const ops = (pl && Array.isArray(pl.ops)) ? pl.ops : brokersOperables();
+    if (p && PLATAFORMAS_ORDEN.includes(p) && ops.includes(p) && pl && pl.elegida !== p) return Object.assign({}, pl, { elegida: p });
+  } catch (_) {}
+  return pl;
+}
+// ¿Andrés está tecleando el límite de una orden lista dentro de #vista? Entonces el redibujo automático no pisa el campo.
+function ordenListaEnUso() {
+  try {
+    const a = document.activeElement; if (!a || !a.tagName) return false;
+    if (String(a.tagName).toUpperCase() !== 'INPUT' || !(a.classList && a.classList.contains('olin'))) return false;
+    const v = $('#vista'); return !!(v && typeof v.contains === 'function' && v.contains(a));
+  } catch (_) { return false; }
+}
+window.MZ = Object.assign(window.MZ || {}, { plataformaElegir, plataformaMasTarde, plataformaCambiar, olLimite, olMas, olAlternar, olCopiar });
 const claveSesion = () => 'sb-' + new URL(SUPABASE_URL).hostname.split('.')[0] + '-auth-token';
 // Diagnóstico corto (sin tokens) del estado de la sesión en ESTE dispositivo.
 async function diagSesion() {
@@ -10353,7 +10991,7 @@ function texto401Ordenes(msgEtrade) {
 // ---- modal «Orden E*TRADE» ----
 let _ord = null;   // estado del modal: {pre, ctx, f, orden, previewIds, filaId, accountIdKey, caduca, timer, avisos}
 function abrirOrden(pre) {
-  pre = pre || {};
+  pre = ordenListaPre(pre || {});   // v74 parte 2 (E2): desde una señal, con el límite y los contratos de su «Orden lista»
   cerrarOrden();
   const tipo = pre.security_type === 'EQ' ? 'EQ' : pre.direccion === 'PUT' ? 'PUT' : 'CALL';
   const venta = pre.accion === 'venta' || /^salida/.test(pre.proposito || '');
@@ -15020,6 +15658,8 @@ if ('serviceWorker' in navigator) {
       const c = claveSenalValida(d.senal);
       if (c) irASenal(c);
       else if (location.hash === d.url) ruta(); else location.hash = d.url;
+      // v74 parte 2 (E1): el aviso de las 9:00 («¿Con qué plataforma operas hoy?») abre el cuadro directo (sin sesión, al entrar)
+      if (d.plataforma === true) { if (sesionActiva) abrirPlataformaDia('push'); else _platDia.directo = true; }
     }
     if (d.tipo === 'resuscribir') avisosAutocurar();
   });
@@ -15045,6 +15685,25 @@ if ('serviceWorker' in navigator) {
     senalesVistasMarcar([c]);
     _irSenal.clave = c; _irSenal.ts = Date.now();
     if (location.hash !== '#/copiloto') location.hash = '#/copiloto';
+  } catch (_) {}
+})();
+// v74 parte 2 (E1) · El aviso de las 9:00 («¿Con qué plataforma operas hoy?») tocado con la Mesa CERRADA abre
+// ./?plataforma=1#/informe (sw.js): el cuadro se abre directo en cuanto hay sesión (preguntarPlataformaSiToca('abrir')) y el
+// parámetro se limpia de la barra (una recarga no lo vuelve a abrir).
+(function plataformaDeLaUrl() {
+  try {
+    const q = (typeof location === 'object' && location && typeof location.search === 'string') ? location.search : '';
+    if (!q || !/[?&]plataforma=/.test(q) || typeof URLSearchParams !== 'function') return;
+    const par = new URLSearchParams(q);
+    const v = par.get('plataforma');
+    par.delete('plataforma');
+    try {
+      if (typeof history === 'object' && history && typeof history.replaceState === 'function') {
+        const resto = par.toString();
+        history.replaceState(history.state, '', location.pathname + (resto ? '?' + resto : '') + (location.hash || ''));
+      }
+    } catch (_) {}
+    if (v === '1') _platDia.directo = true;
   } catch (_) {}
 })();
 // v74 (B3) · El doble tono necesita un gesto previo: el PRIMER toque (o tecla) desbloquea el audio. rev (jueces): los oyentes

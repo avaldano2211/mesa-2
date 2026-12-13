@@ -321,6 +321,48 @@
   .senest.viva{color:var(--oro);font-weight:700}
   .senq{font-size:11px;color:var(--tx3);border:1px dashed var(--line);border-radius:999px;padding:0 7px}
   body.con-vernueva #avisoPush:not(:empty){margin-top:calc(var(--vernueva-alto,48px) + 8px)}
+  /* v74 parte 2 (spec76) · PLATAFORMA DEL DÍA y ORDEN LISTA. E1: la etiqueta «Hoy operas en: … · Cambiar» encima de la vista
+     (Informe y Copiloto) y los cuatro botones grandes del cuadro «¿Con qué plataforma operas hoy?» (y de ⚙). E2: la «Orden
+     lista» dentro de la tarjeta de la señal (filas etiqueta · valor · Copiar; el límite se teclea; − / + de contratos) y su
+     línea corta en la tarjeta flotante. A 375 px nada desborda de lado (todo se parte). */
+  .platdiaw{margin:2px 16px 4px}
+  .platdiaw:empty{display:none}
+  @media (min-width:900px){#app.ancho .platdiaw{margin:2px 24px 4px}}
+  .platdia{font-size:12.5px;color:var(--tx2);padding:2px 4px;overflow-wrap:anywhere}
+  .platdia b{color:var(--tx)}
+  .platdia[data-plat="ultima"] b,.platdia[data-plat="sin"] b{color:var(--oro)}
+  .platcam{font-weight:700;color:var(--oro);text-decoration:none;white-space:nowrap}
+  .platbtns{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin:10px 0 8px}
+  .platbtn{background:var(--card);border:1px solid var(--line);color:var(--tx);border-radius:14px;padding:16px 10px;min-height:68px;
+    font:700 15px var(--sans);cursor:pointer;text-align:center;overflow-wrap:anywhere;-webkit-tap-highlight-color:transparent}
+  .platbtn small{display:block;margin-top:4px;font-size:10.5px;font-weight:500;color:var(--tx2);line-height:1.3}
+  .platbtn.on{border:2px solid var(--oro);background:rgba(231,181,77,.12)}
+  .platbtn.on small{color:var(--oro)}
+  .ordlista{margin-top:10px;padding:10px 11px;border-radius:12px;background:var(--bg2);border:1px solid rgba(231,181,77,.35);font-size:12.5px;overflow-wrap:anywhere}
+  .ordlista.cad{opacity:.75}
+  .ordlista.vacia{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 10px;color:var(--tx2);border-style:dashed}
+  .olcab{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;margin-bottom:4px}
+  .olcab b{color:var(--oro);font-size:13px}
+  .olalt{margin-left:auto}
+  .olfila{display:flex;align-items:center;gap:8px;padding:4px 0;border-top:1px solid var(--line)}
+  .olk{flex:0 0 92px;color:var(--tx2);font-size:11.5px}
+  .olv{flex:1;min-width:0;display:flex;flex-wrap:wrap;align-items:center;gap:6px;overflow-wrap:anywhere}
+  .olv b{font-size:14px}
+  .olv small{color:var(--tx2)}
+  input.olin{width:88px;max-width:100%;background:var(--card);border:1px solid var(--line);border-radius:9px;padding:7px 9px;color:var(--tx);
+    font:600 15px var(--mono)}
+  input.olin:focus{outline:none;border-color:var(--oro)}
+  .olpm{width:34px;height:32px;border-radius:9px;border:1px solid var(--line);background:var(--card);color:var(--tx);font:700 16px var(--sans);cursor:pointer;
+    -webkit-tap-highlight-color:transparent}
+  .olcp{flex:none;background:transparent;color:var(--oro);border:1px solid rgba(231,181,77,.45);border-radius:9px;padding:6px 10px;font:700 12px var(--sans);
+    cursor:pointer;-webkit-tap-highlight-color:transparent}
+  .olcptodo{display:block;width:100%;margin-top:8px;background:var(--oro);color:#0B0E14;border:0;border-radius:10px;padding:10px;font:700 13px var(--sans);cursor:pointer}
+  .olorig{font-size:11px;color:var(--tx3);margin:0 0 2px 100px}
+  @media (max-width:420px){.olk{flex-basis:78px}.olorig{margin-left:0}}
+  .olsal{margin-top:6px;font-size:12.5px;font-weight:600;color:var(--tx)}
+  .olnota{margin-top:7px;font-size:11px;color:var(--tx3);line-height:1.4}
+  .olbtn{margin-top:8px;display:grid}
+  .avsent .avsenol{color:var(--oro);font-size:12px;font-weight:600}
   .toast{position:fixed;bottom:96px;left:50%;transform:translateX(-50%);z-index:60;
     background:var(--tx);color:var(--bg);padding:10px 16px;border-radius:999px;font-size:13px;font-weight:600;
     box-shadow:0 6px 20px rgba(0,0,0,.3);animation:fade .15s ease}

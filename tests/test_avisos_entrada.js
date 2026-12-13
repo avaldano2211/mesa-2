@@ -536,9 +536,12 @@ const P = construir(PURAS, { esc }, { consts: ['VALIDEZ_SENAL_MIN', 'ESTRATEGIAS
     if (F73) {
       const C73 = casa('git:' + V73 + ':app/main.js', 'v73', { auxiliar: true, fuente: F73 });
       const IGUALES = ['seccionSenales', 'cabeceraSenal', 'motivoSenal', 'detalleSenalInforme', 'textoTicket', 'lineasGtcSenal', 'avisosOrden', 'requiereOverride', 'unirOperaciones',
-        'tarjetaTicker', 'seccionPosiciones', 'vistaTickers', 'pintarAvisoBrokers', 'avisoBrokersHtml', 'leerFillsTodos', 'leerSenalesCuentas', 'abrirCuenta', 'pintarAvisos', 'avisosDesactivar', 'emparejarFillsFIFO'];
+        'tarjetaTicker', 'seccionPosiciones', 'vistaTickers', 'pintarAvisoBrokers', 'avisoBrokersHtml', 'leerFillsTodos', 'leerSenalesCuentas', 'pintarAvisos', 'avisosDesactivar', 'emparejarFillsFIFO'];
       const distintas = IGUALES.filter(n => extraer(n) !== C73.extraer(n));
-      igual(distintas, [], 'byte a byte como en la v73: secciones de señales, avisos de doctrina, unirOperaciones, el gestor, la franja de brókeres, el libro, ⚙…');
+      igual(distintas, [], 'byte a byte como en la v73: secciones de señales, avisos de doctrina, unirOperaciones, el gestor, la franja de brókeres, el libro…');
+      // ⚙ (abrirCuenta): la parte 2 (spec76 E1) le añade SOLO la sección «PLATAFORMA DEL DÍA»; sin ella, byte a byte la de la v73
+      const SEC_PLAT = '\n    <div class="sec" style="margin-top:14px">PLATAFORMA DEL DÍA</div>\n    <div id="cpPlat">${plataformaCuentaHtml(plataformaDiaActual(), plataformasConectadas(), hoyNY())}</div>';
+      igual([extraer('abrirCuenta').includes(SEC_PLAT), extraer('abrirCuenta').replace(SEC_PLAT, '') === C73.extraer('abrirCuenta')], [true, true], '⚙: como en la v73 salvo la sección «PLATAFORMA DEL DÍA» (spec76 E1)');
     }
     const P0 = construir(['avisosSenalHtml', 'avisoSenalHtml', 'panelSenalesHtml', 'avisoPushHtml', 'claveSenal', 'senalesNoVistasHoy'], { esc, ymdNY: C.ymdNY }, { consts: ['AV_SEN_MAX', 'SEN_AV_DIAS', 'RE_CLAVE_SENAL', 'MSG_IOS_INICIO'] });
     igual([P0.avisosSenalHtml([], 0), P0.avisoPushHtml(null), P0.senalesNoVistasHoy([], DIA, {}, null).length], ['', '', 0], 'sin señales ni nada que avisar: ni tarjetas, ni franja, ni número');
