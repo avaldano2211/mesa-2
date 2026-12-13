@@ -41,7 +41,8 @@ const fila = (extra) => Object.assign({ id: 1, user_id: 'u', broker: 'moomoo', s
     const tb = extraer('tradeBrokerCambio');
     assert(/libroRepintarPronto\(\);/.test(tb) && /informeOpsInvalidar\(\)/.test(tb), 'tradeBrokerCambio reutiliza libroRepintarPronto (el debounce y las guardas de los fills) e invalida la caché de operaciones del Informe');
     assert(!/vistaCuentas\(|vistaDiario\(|innerHTML|setTimeout/.test(tb), 'y no repinta por su cuenta ni toca el DOM ni lleva otro timer: nada duplicado');
-    assert(/sb\.from\('broker_trades'\)\.select\('\*'\)/.test(extraer('vistaCuentasSaldos')), 'Cuentas vuelve a leer broker_trades en cada pintado (no guarda una caché que haya que invalidar)');
+    // v74 (B0): la lectura es leerBrokerTradesTodos (paginada, sin caché): cada pintado vuelve a preguntar a la base
+    assert(/const btP = leerBrokerTradesTodos\(\);/.test(extraer('vistaCuentasSaldos')) && /sb\.from\('broker_trades'\)\.select\('\*'\)/.test(extraer('leerBrokerTradesTodos')), 'Cuentas vuelve a leer broker_trades en cada pintado (no guarda una caché que haya que invalidar)');
     assert(!/\.(insert|update|upsert|delete)\(/.test(tb + extraer('libroRepintarPronto') + extraer('repintarVistaLibro')), 'nada de este camino escribe en la base');
   }
 

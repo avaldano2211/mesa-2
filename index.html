@@ -272,6 +272,51 @@
      orden). La hoja cabe en lo que queda (max-height 100% del .modal, sin pasar del 92dvh de siempre) */
   body.con-vernueva .modal{padding-top:calc(env(safe-area-inset-top) + 72px + var(--vernueva-alto,48px))}
   body.con-vernueva .modal>.hoja{max-height:min(92dvh,100%)}
+  /* v74 (spec75) · EL AVISO DE «CUÁNDO ENTRAR». B3: la campana 🔔 de la cabecera (con el número de señales de hoy sin ver),
+     las tarjetas flotantes de señal (fijas bajo la cabecera, sobre la vista y los cuadros —z 66: por debajo de la franja de
+     versión nueva, 70—, NO se cierran solas: «Ver» y «✕») y el panel «Señales» de 10 días. B4: «vale hasta» en oro y
+     «caducada hace N min» atenuada (la tarjeta entera, también). B2: la tarjeta abierta desde el aviso, resaltada. A 375 px
+     todo se parte: nada desborda de lado. */
+  .cfg.campana{position:relative;font-size:14px}
+  .campn{position:absolute;top:-5px;right:-6px;min-width:17px;height:17px;padding:0 4px;border-radius:9px;background:var(--rojo);
+    color:#fff;font:700 10px/17px var(--sans);text-align:center;box-shadow:0 0 0 2px var(--bg)}
+  .avsen{position:fixed;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top) + 64px);z-index:66;
+    display:flex;flex-direction:column;gap:8px;width:min(440px,calc(100vw - 24px));box-sizing:border-box}
+  body.con-vernueva .avsen{top:calc(env(safe-area-inset-top) + 72px + var(--vernueva-alto,48px))}
+  .avsenit{display:flex;align-items:flex-start;gap:10px;background:var(--card);color:var(--tx);border:1px solid rgba(231,181,77,.55);
+    border-radius:14px;padding:10px 10px 10px 12px;font-size:13px;line-height:1.4;box-shadow:0 8px 26px rgba(0,0,0,.35);animation:fade .15s ease}
+  .avsenit.nueva{border:2px solid var(--oro)}
+  .avsent{flex:1;min-width:0;overflow-wrap:anywhere}
+  .avsent b{display:block;font-size:13.5px}
+  .avsent span{display:block;color:var(--tx2);font-size:12.5px;margin-top:2px}
+  .avsent .avsenp{color:var(--tx);margin-top:0}
+  .avsens{display:inline-block;margin-top:4px;font-size:12px;font-weight:700}
+  .avsenb{display:flex;gap:6px;flex:none}
+  .avsenver{background:var(--oro);color:#0B0E14;border:0;border-radius:9px;padding:7px 11px;font:700 12.5px var(--sans);cursor:pointer;-webkit-tap-highlight-color:transparent}
+  .avsenx{background:transparent;color:var(--tx2);border:1px solid var(--line);border-radius:9px;padding:7px 9px;font:600 12.5px var(--sans);cursor:pointer;-webkit-tap-highlight-color:transparent}
+  .avsenmas{align-self:center;background:var(--card);color:var(--tx2);border:1px solid var(--line);border-radius:999px;padding:6px 12px;font:600 12px var(--sans);cursor:pointer}
+  .senval{margin-top:5px;font-size:12px;font-weight:700;color:var(--oro)}
+  .senval.cad{color:var(--tx3);font-weight:600}
+  .card.sencad{opacity:.72}
+  .sencadav{margin-top:7px;font-size:12px;color:var(--avoro);overflow-wrap:anywhere}
+  .card.senfoco{box-shadow:0 0 0 2px var(--oro),0 0 22px rgba(231,181,77,.35);opacity:1}
+  .card[data-senal]{transition:box-shadow .35s ease}
+  .aviso.avcontra{color:var(--avoro);font-weight:600}
+  .senpanel{display:flex;flex-direction:column;gap:6px;margin-top:4px}
+  .sendia{margin-top:8px}
+  .senrow{display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 9px;width:100%;box-sizing:border-box;text-align:left;background:var(--card);
+    border:1px solid var(--line);border-radius:11px;padding:9px 11px;font:13px var(--sans);color:var(--tx);overflow-wrap:anywhere}
+  button.senrow{cursor:pointer;-webkit-tap-highlight-color:transparent}
+  button.senrow:active{border-color:var(--oro)}
+  .senrow.q{opacity:.55}
+  .senh{color:var(--tx2)}
+  .sendir{font-size:10.5px;font-weight:700;letter-spacing:.04em;padding:1px 7px;border-radius:999px}
+  .sendir.call{background:rgba(69,208,140,.13);color:var(--verde)}
+  .sendir.put{background:rgba(242,109,95,.13);color:var(--rojo)}
+  .senest{font-size:12px;color:var(--tx3)}
+  .senest.viva{color:var(--oro);font-weight:700}
+  .senq{font-size:11px;color:var(--tx3);border:1px dashed var(--line);border-radius:999px;padding:0 7px}
+  body.con-vernueva #avisoPush:not(:empty){margin-top:calc(var(--vernueva-alto,48px) + 8px)}
   .toast{position:fixed;bottom:96px;left:50%;transform:translateX(-50%);z-index:60;
     background:var(--tx);color:var(--bg);padding:10px 16px;border-radius:999px;font-size:13px;font-weight:600;
     box-shadow:0 6px 20px rgba(0,0,0,.3);animation:fade .15s ease}
@@ -559,6 +604,7 @@
         <span class="badge b-cerrado" id="estadoWorker"><span class="dot" style="background:var(--tx2)"></span>—</span>
         <button class="cfg" type="button" onclick="MZ.calcAbrir()" aria-label="Calculadora de limit y stop" title="Calculadora de limit y stop"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2.5"/><path d="M8.5 7.5h7M8.5 12h.01M12 12h.01M15.5 12h.01M8.5 16h.01M12 16h.01M15.5 16h.01"/></svg></button>
         <button class="cfg" type="button" onclick="MZ.abrirCuenta()" aria-label="Tu cuenta" title="Tu cuenta">⚙</button>
+        <button class="cfg campana" id="campana" type="button" onclick="MZ.abrirSenales()" aria-label="Señales" title="Señales"><span aria-hidden="true">🔔</span><span class="campn oculto" id="campanaN"></span></button>
       </div>
     </header>
     <main class="vista" id="vista"></main>
@@ -566,7 +612,7 @@
   </div>
 
   <script src="./vendor/supabase.js"></script>
-  <script src="./config.js?v=73"></script>
-  <script src="./app/main.js?v=73"></script>
+  <script src="./config.js?v=74"></script>
+  <script src="./app/main.js?v=74"></script>
 </body>
 </html>

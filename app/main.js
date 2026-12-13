@@ -145,6 +145,8 @@ function arrancar(session) {
     // al arrancar se mira ya, sin esperar al primer tic (el tope de pasadaSyncAhora sigue frenando una recarga en bucle).
     if (!window._mzTimerLibro) window._mzTimerLibro = setInterval(() => { try { syncBrokersFondo(); } catch (_) {} }, LIBRO_SYNC_TIC_MS);
     setTimeout(() => { try { syncBrokersFondo(true); } catch (_) {} }, 1500);
+    // v74 (B3): al abrir, las señales de hoy que no viste («Te perdiste…»), una sola vez aunque arrancar llegue dos veces
+    if (!_senAv.arrancado) { _senAv.arrancado = true; setTimeout(() => { revisarSenalesPerdidas(true).catch(() => {}); }, 2500); }
   } else if (timer) { clearInterval(timer); }
 }
 window.addEventListener('hashchange', ruta);
@@ -357,6 +359,9 @@ document.addEventListener('visibilitychange', () => {
   // v65: y el libro (E*TRADE/Schwab) al volver, sin esperar al tic: iOS congela los timers con la PWA en el fondo. 800 ms
   // para que la red del iPhone despierte (iOS corta los fetch en vuelo al congelar); el tope de pasadaSyncAhora sigue mandando.
   setTimeout(() => { try { syncBrokersFondo(true); } catch (_) {} }, 800);
+  // v74 (B3/B1): al volver, las señales de hoy que no viste («Te perdiste…») y si este aparato sigue recibiendo avisos (con
+  // un mínimo de 1 min entre miradas)
+  if (sesionActiva) setTimeout(() => { try { revisarSenalesPerdidas(false).catch(() => {}); avisoPushRefrescar(Date.now() - _avPush.ts > 60000); } catch (_) {} }, 1200);
   if (!sesionActiva || !_ocultaDesde || Date.now() - _ocultaDesde < 30000) return;
   _ocultaDesde = 0;
   ruta();
@@ -367,6 +372,9 @@ document.addEventListener('visibilitychange', () => {
 // ventana (focus), al volver la red (online) y al volver del bfcache (pageshow con persisted). El mínimo de 15 s de
 // buscarVersionNueva junta los que llegan a la vez.
 window.addEventListener('focus', () => { buscarVersionNueva(); });
+// v74 (B3): en la computadora volver a la ventana es «volver a primer plano» (no hay visibilitychange): «Te perdiste…» (con su
+// mínimo de 20 s entre miradas y lecturas como mucho una por minuto)
+window.addEventListener('focus', () => { if (sesionActiva && typeof revisarSenalesPerdidas === 'function') revisarSenalesPerdidas(false).catch(() => {}); });
 window.addEventListener('online', () => { buscarVersionNueva(); });
 window.addEventListener('pageshow', (e) => { if (e && e.persisted) buscarVersionNueva(); });
 
@@ -388,6 +396,8 @@ function suscribir() {
   if (canal) return;
   canal = sb.channel('mesa2')
     .on('postgres_changes', { event: '*', schema: 'public', table: 'senales' }, ruta)
+    // v74 (B3): una señal NUEVA → tarjeta flotante que no se cierra sola y doble tono (además del redibujo de arriba)
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'senales' }, senalNuevaRT)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'ticker_estado' }, ruta)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'worker_heartbeat' }, ruta)
     // v59 (muralla, 2026-10-03: hay un segundo usuario desde el 14-sep): en las tablas PERSONALES solo INSERT y UPDATE.
@@ -542,6 +552,9 @@ function dibujarNav() {
 async function ruta() {
   if (!sesionActiva) return;
   pintarAvisoBrokers();   // v68 A: la franja «bróker sin conexión», en TODAS las pestañas (estado local: sin red)
+  // v74 (B1/B3): la franja «este aparato no recibe tus avisos» (Informe y Copiloto; su estado va con caché de 10 min), la
+  // campana 🔔 y las tarjetas flotantes de señales (su «vale hasta» pasa a «caducada» con el minuto)
+  try { if (typeof pintarAvisoPush === 'function') { pintarAvisoPush(); pintarCampana(); pintarAvisosSenal(); } } catch (_) {}
   const tab = (location.hash.replace('#/', '') || 'informe');
   if (tab !== 'cuentas' && typeof _diario === 'object' && _diario) _diario.notaPre = null;   // v53: «Nota» del Copiloto solo vale para la visita que abre
   if (tab !== 'cuentas' && typeof diarioAncho === 'function') diarioAncho(false);              // v55: el envoltorio ancho es solo del Diario
@@ -614,6 +627,7 @@ async function vistaInforme(hb, velasSinTope) {
   ]);
   const est = estados.data || [];
   const merc = est.find(e => e.symbol === 'MERCADO');
+  if (typeof senalesAvisosAnotar === 'function') senalesAvisosAnotar(senales);   // v74 (B3): la campana, sin otra consulta
   const sen = senales.data || [];
   const plan = planActivo();
   const velas = vel.velas || {};
@@ -753,7 +767,7 @@ async function opsInforme() {
   const p = (async () => {
     let r;
     try {
-      const [pos, bt] = await Promise.all([sb.from('posiciones').select('*'), sb.from('broker_trades').select('*')]);
+      const [pos, bt] = await Promise.all([sb.from('posiciones').select('*'), leerBrokerTradesTodos()]);   // v74 B0: paginado
       if (!pos || pos.error || !bt || bt.error) r = { ops: null, error: String(((pos && pos.error) || (bt && bt.error) || {}).message || 'sin respuesta') };
       else {
         const libro = await libroParaUnir();
@@ -815,10 +829,13 @@ function tarjetaPlanHoy(plan, r, hoy, fila) {
 }
 // Tarjeta de una señal en el Informe: «hace X h» + motivo (como siempre), el detalle de la señal (detalleSenalInforme) y
 // las líneas del plan (lineasGtcSenal, las mismas del Copiloto).
+// v74 (B4): + «vale hasta 9:47 ET» / «caducada hace N min» (atenuada) y la clave de la señal (B2: el aviso tocado la busca).
 function tarjetaSenalInforme(s, plan) {
-  return `<div class="card">
+  const v = validezSenal(s);
+  return `<div class="card${v && v.caducada ? ' sencad' : ''}"${attrSenal(s)}>
       ${cabeceraSenal(s)}
       ${motivoSenal(s)}
+      ${lineaValidezSenal(s)}
       ${detalleSenalInforme(s)}
       ${lineasGtcSenal(s.instruccion_gtc, plan)}
     </div>`;
@@ -2503,7 +2520,7 @@ async function vistaCopiloto(hb) {
   const [sen, pos, bt, ord, gt] = await Promise.all([
     senP,
     posP,
-    sb.from('broker_trades').select('*'),
+    leerBrokerTradesTodos(),   // v74 B0: paginado (PostgREST corta en 1000)
     sb.from('ordenes').select('*').in('estado', ['enviada', 'error']).order('creado_at', { ascending: false }).limit(20),   // solo ACTIVAS (y las que no se pudo confirmar)
     // TODAS las ventas GTC y de CORTE de las posiciones abiertas, en cualquier estado
     // (canceladas incluidas): deciden la GTC pendiente y el veto de la GTC automática
@@ -2516,6 +2533,7 @@ async function vistaCopiloto(hb) {
     cargarLiquidez(),             // v69: la liquidez de moomoo (caché de 30 s; sin moomoo, UNA consulta barata cada 10 min)
   ]);
   const libroCop = await libroParaUnir();   // v62 rev4: caché de 60 s compartida con el Diario y Cuentas
+  if (typeof senalesAvisosAnotar === 'function') senalesAvisosAnotar(sen);   // v74 (B3): la campana, sin otra consulta
   if (typeof avisoAnotarTrades === 'function') avisoAnotarTrades(bt);                    // v68 A: la franja mira las ejecuciones ya leídas (sin pedir nada)
   const senales = sen.data || [];
   const posic = pos.data || [];
@@ -2583,7 +2601,7 @@ async function vistaCopiloto(hb) {
   // → blur… sin fin; y el cursor se perdía. Se refrescan en sitio las celdas «Salta en» (los marks nuevos ya
   // están en _gestor.filas) y el gráfico sigue su camino; el redibujo entero llega al soltar el campo.
   if (copilotoEnUso()) { (_gestor.filas || []).forEach(p => pintarSaltaEnSitio(p.id)); }
-  else pintarConservandoFoco($('#vista'), h);
+  else { pintarConservandoFoco($('#vista'), h); if (typeof resaltarSenalPendiente === 'function') resaltarSenalPendiente(true); }   // v74 (B2): el aviso tocado
   // v69: sin repintar #vista, la liquidez y sus insignias van EN SITIO; repintado, se anotan las líneas que quedaron en
   // #liq_lineas (el repintado en sitio solo las vuelve a escribir si cambian)
   if (copilotoEnUso()) pintarLiquidezEnSitio(); else _liq.pintadas = liqHtml ? lineasLiquidezHtml(_liq.L, gfvL, ctxL) : null;
@@ -2726,6 +2744,7 @@ function abrirGtcAutomatico(pendientes) {
 // la cadena en vivo permite ajustar con un toque.
 function preOrdenDeSenal(s) {
   const pre = { senal_id: s.id, symbol: s.symbol, direccion: s.direccion, proposito: 'entrada' };
+  if (s.creado_at) pre.senal_creado_at = s.creado_at;   // v74 (B4): el formulario dice «La señal caducó a las 9:47 ET» si ya caducó
   const tk = (s.payload && s.payload.ticket) || null;
   if (tk) {
     if (tk.strike != null && Number.isFinite(Number(tk.strike))) pre.strike = Number(tk.strike);
@@ -2745,20 +2764,24 @@ function textoTicket(s) {
     ? (rangoValido(r[0], r[1]) ? ` · rango $${Math.round(Number(r[0]))}–$${Math.round(Number(r[1]))}` : ' · rango inválido') : '';
   return `<div class="mut mono" style="margin-top:6px">Ticket armado: ${esc(s.symbol)} ${esc(s.direccion || '')} ${esc(tk.strike)} · vence ${esc(tk.exp || '—')}${tk.ask != null ? ' · ask $' + Number(tk.ask).toFixed(2) : ''}${rango}</div>`;
 }
+// v74 (B4): + la validez de la señal (atenuada al caducar) y, caducada, «Operar en…» sigue con la advertencia «la señal caducó
+// a las 9:47 ET»; la clave de la señal en data-senal (B2).
 function tarjetaSenal(s, posic, pl) {
   const yaReg = posic.some(p => p.senal_id === s.id);
   const plan = planActivo();   // la señal dice el 35% doctrinal (C2); la línea del plan propio va aparte
   pl = pl || plataformaOrden(brokersOperables(), brokerOrdenGuardado());
-  return `<div class="card" style="border-color:rgba(231,181,77,.45)">
+  const v = validezSenal(s);
+  return `<div class="card${v && v.caducada ? ' sencad' : ''}" style="border-color:rgba(231,181,77,.45)"${attrSenal(s)}>
     ${cabeceraSenal(s)}
     ${motivoSenal(s)}
+    ${lineaValidezSenal(s)}
     ${textoTicket(s)}
     ${lineasGtcSenal(s.instruccion_gtc, plan)}
     ${yaReg ? `<div class="mut" style="margin-top:8px;color:var(--verde)">✓ ya registraste tu fill</div>`
       : `<div class="dos" style="margin-top:9px">
         <button class="btnsec" onclick='MZ.abrirFill(${JSON.stringify({
           senal_id: s.id, symbol: s.symbol, direccion: s.direccion }).replace(/'/g, "&#39;")})'>Registrar mi fill</button>
-        ${botonOrden(pl, preOrdenDeSenal(s), 'Operar en')}</div>`}
+        ${botonOrden(pl, preOrdenDeSenal(s), 'Operar en')}</div>${avisoCaducadaHtml(s)}`}
   </div>`;
 }
 // Instrucción GTC de la señal (Informe y Copiloto). La señal dice el 35% doctrinal
@@ -3368,18 +3391,20 @@ const avisosSoportado = () => 'serviceWorker' in navigator && 'PushManager' in w
 const conTope = (p, ms, msg) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(msg || 'tiempo agotado')), ms))]);
 const MSG_IOS_INICIO = 'En iPhone: añade la Mesa a la pantalla de inicio (Compartir → Añadir a inicio) y actívalos desde ahí.';
 
-// Estado de los avisos en ESTE dispositivo: {txt, activo, puede}
+// Estado de los avisos en ESTE dispositivo: {txt, activo, puede, motivo}
+// v74 (B1): + motivo ('ios' | 'nosoporta' | 'denegado' | 'activo' | 'inactivo' | 'error'), para que la franja del Informe y
+// del Copiloto diga qué pasa sin leer el texto; ⚙ Tu cuenta sigue usando txt/activo/puede como siempre.
 async function avisosEstado() {
-  if (esIOS() && !esStandalone()) return { txt: MSG_IOS_INICIO, puede: false };
-  if (!avisosSoportado()) return { txt: 'Este navegador no soporta avisos push.', puede: false };
-  if (Notification.permission === 'denied') return { txt: 'Permiso denegado en este navegador. Actívalo en los ajustes del sitio y vuelve a intentarlo.', puede: false };
+  if (esIOS() && !esStandalone()) return { txt: MSG_IOS_INICIO, puede: false, motivo: 'ios' };
+  if (!avisosSoportado()) return { txt: 'Este navegador no soporta avisos push.', puede: false, motivo: 'nosoporta' };
+  if (Notification.permission === 'denied') return { txt: 'Permiso denegado en este navegador. Actívalo en los ajustes del sitio y vuelve a intentarlo.', puede: false, motivo: 'denegado' };
   try {
     const reg = await conTope(navigator.serviceWorker.ready, 5000, 'el service worker no está listo');
     const sub = await reg.pushManager.getSubscription();
     if (sub) avisosAutocurar(sub);   // si el worker borró la fila o rotó el endpoint, reaparece
-    return sub ? { txt: 'activos en este dispositivo', activo: true, puede: true }
-      : { txt: 'desactivados', activo: false, puede: true };
-  } catch (e) { return { txt: 'No pude consultar el estado: ' + ((e && e.message) || e), puede: false }; }
+    return sub ? { txt: 'activos en este dispositivo', activo: true, puede: true, motivo: 'activo' }
+      : { txt: 'desactivados', activo: false, puede: true, motivo: 'inactivo' };
+  } catch (e) { return { txt: 'No pude consultar el estado: ' + ((e && e.message) || e), puede: false, motivo: 'error' }; }
 }
 // Autocuración: vuelve a guardar en la nube la suscripción local (idempotente).
 async function avisosAutocurar(sub) {
@@ -3425,8 +3450,16 @@ async function pushUpsertRest(fila) {
     body: JSON.stringify([fila]) });
   if (!r.ok) { const t = await r.text().catch(() => ''); throw new Error('REST ' + r.status + ' ' + t.slice(0, 120)); }
 }
-async function avisosActivar() {
-  const est = $('#avEstado'), btn = $('#avBtn');
+// v74 (B1): ui = { est, btn } de quien la llama: la franja «Este aparato no recibe tus avisos de entrada» del Informe y del
+// Copiloto (Activar directo, sin pasar por ⚙) o, sin ui, el cuadro de ⚙ Tu cuenta de siempre. Al terminar se vuelve a mirar
+// el estado (la franja desaparece si quedaron activos).
+async function avisosActivar(ui) {
+  const papel = () => ({ textContent: '', style: {}, disabled: false, dataset: {} });   // sin cuadro ni franja a la vista: no revienta
+  const est = (ui && ui.est) || $('#avEstado') || papel(), btn = (ui && ui.btn) || $('#avBtn') || papel();
+  try { return await avisosActivarEn(est, btn); }
+  finally { if (typeof avisoPushRefrescar === 'function') avisoPushRefrescar(true).catch(() => {}); }
+}
+async function avisosActivarEn(est, btn) {
   if (!VAPID_PUBLIC_KEY) { est.textContent = 'Falta la llave VAPID pública en config.js.'; return; }
   const uid = sesionActiva && sesionActiva.user && sesionActiva.user.id;
   if (!uid) { est.textContent = 'Sin sesión. Sal y vuelve a entrar.'; avisosDiag('sin_uid'); return; }
@@ -3498,6 +3531,615 @@ function avisosToggle() {
   if (!btn) return;
   return btn.dataset.activo ? avisosDesactivar() : avisosActivar();
 }
+// ---------- v74 · EL AVISO DE «CUÁNDO ENTRAR» (spec75, Andrés 12-dic-2026) ----------
+// «me gusta el modelo de notificaciones de Mesa de Mercado pero me gusta el modelo de Mesa 2.0», «quiero mejorar el aviso de
+// cuándo entrar». Lo medido en sus datos (14-sep → 11-dic, 555 viajes): seguir una señal en ≤ 15 min = +$113/viaje y más
+// tarde +$17; comprar CONTRA la dirección de la CT15 del día, después de ella = 46 viajes, 45,7 % y −$12,2k. Y tenía 0
+// suscripciones push: la 2.0 no le avisaba de nada. En la app:
+//   B1 · una franja en el Informe y el Copiloto cuando ESTE aparato no recibe avisos («Activar» directo; en el iPhone sin
+//        instalar y con el permiso denegado, cómo arreglarlo) y, si ningún aparato suyo está suscrito, también lo dice
+//   B2 · tocar el aviso ABRE LA SEÑAL: el Copiloto con esa tarjeta resaltada (?senal=<clave> o el mensaje del SW)
+//   B3 · el modelo de avisos de la Mesa original: tarjeta flotante que no se cierra sola y doble tono (660/440 Hz) con cada
+//        señal nueva por Realtime, la campana 🔔 con las de hoy sin ver y su panel de 10 días, y «Te perdiste…» al volver
+//   B4 · cada señal vale VALIDEZ_SENAL_MIN minutos: «vale hasta 9:47 ET» y, pasada, «caducada hace N min»
+//   B5 · la compra (E*TRADE/Schwab) dice si va contra la CT15 de hoy; NO bloquea ni pide override
+// Solo HECHOS: nada recomienda comprar, vender ni mantener. Nada aquí escribe en la base (lee senales, senales_ocultas y
+// push_suscripciones; activar los avisos es el flujo de siempre de ⚙) ni manda órdenes.
+const VALIDEZ_SENAL_MIN = 15;                    // una sola fuente de verdad: la misma del worker (config)
+const ESTRATEGIAS_CONTRA = ['E8', 'E9'];         // CT15A / CT15B: su dirección filtra el día (la de E5, NO)
+const ETIQUETA_ESTRATEGIA = { E8: 'CT15A', E9: 'CT15B' };
+// La clave ESTABLE de una señal, la misma que manda el worker 0.1.18 en el push (data.senal): 'fecha_ny|SYMBOL|estrategia_id'
+// (senales es única por esas tres). Sin comillas ni <>: va tal cual en un onclick y en un selector de atributo.
+const RE_CLAVE_SENAL = /^\d{4}-\d{2}-\d{2}\|[A-Z][A-Z0-9.]{0,9}\|[A-Za-z0-9_]{1,12}$/;
+// PURA: la clave de una fila de senales ('' si le falta algo: una señal de bloque sin estrategia no tiene tarjeta que abrir).
+function claveSenal(s) {
+  if (!s || typeof s !== 'object') return '';
+  const f = /^\d{4}-\d{2}-\d{2}$/.test(String(s.fecha_ny || '')) ? String(s.fecha_ny) : (s.creado_at ? ymdNY(s.creado_at) : '');
+  const c = `${f}|${String(s.symbol || '').trim().toUpperCase()}|${String(s.estrategia_id || '').trim()}`;
+  return RE_CLAVE_SENAL.test(c) ? c : '';
+}
+// PURA: la clave si tiene la forma de la casa; si no (lo que venga de una URL o de un mensaje), ''.
+function claveSenalValida(c) { const t = String(c == null ? '' : c).trim(); return RE_CLAVE_SENAL.test(t) ? t : ''; }
+// PURA (B4): hasta cuándo vale una señal (ms): creado_at + VALIDEZ_SENAL_MIN. null sin una fecha válida.
+function valeHastaSenal(s) {
+  const t = Date.parse((s && s.creado_at) || '');
+  return Number.isFinite(t) ? t + VALIDEZ_SENAL_MIN * 60000 : null;
+}
+// PURA: «9:47» (la hora NY sin el cero de delante, como la dice el push del worker).
+function horaCortaNY(ms) { return Number.isFinite(Number(ms)) ? horaNY(Number(ms)).replace(/^0(\d)/, '$1') : ''; }
+// PURA (B4): la validez de una señal a `ahoraMs` (por defecto, ahora) → { hasta, hora: '9:47', caducada, min } (min: los que
+// faltan o, caducada, los que hace que caducó) o null sin creado_at.
+function validezSenal(s, ahoraMs) {
+  const h = valeHastaSenal(s); if (h == null) return null;
+  const ahora = (ahoraMs != null && Number.isFinite(Number(ahoraMs))) ? Number(ahoraMs) : Date.now();
+  const caducada = ahora >= h;
+  return { hasta: h, hora: horaCortaNY(h), caducada, min: caducada ? Math.floor((ahora - h) / 60000) : Math.ceil((h - ahora) / 60000) };
+}
+// PURA (B4): «vale hasta 9:47 ET» / «caducada hace N min» («caducada hace 2 h 5 min» pasada la hora; «caducada ahora» en el
+// primer minuto).
+function textoValidezSenal(v) {
+  if (!v) return '';
+  if (!v.caducada) return `vale hasta ${v.hora} ET`;
+  const m = Math.max(0, Number(v.min) || 0);
+  if (m < 1) return 'caducada ahora';
+  return m < 60 ? `caducada hace ${m} min` : `caducada hace ${Math.floor(m / 60)} h${m % 60 ? ' ' + (m % 60) + ' min' : ''}`;
+}
+// PURA (B4): la línea de validez de la tarjeta de la señal (Informe y Copiloto); caducada va atenuada (.senval.cad).
+function lineaValidezSenal(s, ahoraMs) {
+  const v = validezSenal(s, ahoraMs); if (!v) return '';
+  return `<div class="senval${v.caducada ? ' cad' : ''}">${esc(textoValidezSenal(v))}</div>`;
+}
+// PURA (B4): la advertencia junto a «Operar en…» con la señal ya caducada (el botón sigue: decide Andrés).
+function avisoCaducadaHtml(s, ahoraMs) {
+  const v = validezSenal(s, ahoraMs);
+  return v && v.caducada ? `<div class="sencadav">⚠ la señal caducó a las ${esc(v.hora)} ET</div>` : '';
+}
+// PURA: el atributo con la clave de la tarjeta (B2: la busca quien abre la señal); '' sin clave.
+function attrSenal(s) { const c = claveSenal(s); return c ? ` data-senal="${esc(c)}"` : ''; }
+// PURA: la etiqueta corta de la estrategia: CT15A / CT15B (E8 / E9, o el código del detector o del título), E5…
+function etiquetaSenal(s) {
+  const e = estrategiaSenal(s);
+  return e.codigo || ETIQUETA_ESTRATEGIA[String(e.id || '').toUpperCase()] || e.id || '';
+}
+// PURA: el símbolo para comparar (SPXW = SPX: las opciones semanales del índice).
+function normSimboloSenal(x) { const t = String(x == null ? '' : x).trim().toUpperCase(); return t === 'SPXW' ? 'SPX' : t; }
+// PURA: CALL / PUT de una señal (la columna; si faltara, la del ticket); '' si no es ninguna.
+function direccionSenal(s) {
+  const d = String((s && (s.direccion || (s.payload && s.payload.ticket && s.payload.ticket.direccion))) || '').trim().toUpperCase();
+  return d === 'CALL' || d === 'PUT' ? d : '';
+}
+// PURA: «TSLA CALL CT15A».
+function nombreSenalCorto(s) { return [String((s && s.symbol) || '').trim().toUpperCase(), direccionSenal(s), etiquetaSenal(s)].filter(Boolean).join(' '); }
+// PURA (B5): la señal de HOY contra la que va comprar `direccion` en `symbol`: una E8/E9 del mismo símbolo (SPXW = SPX) en
+// la dirección OPUESTA y ninguna en la misma (con señales en las dos direcciones el día no filtra: nada). La más temprana.
+// null si no hay. La de E5 no cuenta: alineado con E5 todo el día también se pierde.
+function contraSenalHoy(senales, symbol, direccion, hoy) {
+  const sym = normSimboloSenal(symbol), dir = String(direccion || '').trim().toUpperCase();
+  if (!sym || (dir !== 'CALL' && dir !== 'PUT')) return null;
+  const del = (Array.isArray(senales) ? senales : []).filter(s => s && ESTRATEGIAS_CONTRA.includes(String(s.estrategia_id || '').trim().toUpperCase())
+    && (!hoy || String(s.fecha_ny || '') === hoy) && normSimboloSenal(s.symbol) === sym && !!direccionSenal(s));
+  if (!del.length || del.some(s => direccionSenal(s) === dir)) return null;
+  return del.slice().sort((a, b) => (Date.parse(a.creado_at) || 0) - (Date.parse(b.creado_at) || 0))[0];
+}
+// PURA (B5): «Esta compra va contra la señal de hoy (CT15A CALL 9:32 ET)».
+function textoContraSenal(s) {
+  if (!s) return '';
+  const t = Date.parse(s.creado_at || '');
+  return `Esta compra va contra la señal de hoy (${[etiquetaSenal(s), direccionSenal(s), Number.isFinite(t) ? horaCortaNY(t) + ' ET' : ''].filter(Boolean).join(' ')})`;
+}
+// PURA (B5): las advertencias de HECHOS de una orden (no piden override ni bloquean). f = leerFormOrden(); ctx.senalesContra =
+// las E8/E9 de hoy (cargarCtxOrden); pre.senal_creado_at = la señal de la que salió el formulario («Operar en…», B4).
+function avisosContraOrden(f, ctx, pre, hoy, ahoraMs) {
+  f = f || {}; const out = [];
+  if (f.accion === 'venta') return out;
+  if (f.tipo === 'CALL' || f.tipo === 'PUT') {
+    const c = contraSenalHoy(ctx && ctx.senalesContra, f.symbol, f.tipo, hoy);
+    if (c) out.push(textoContraSenal(c));
+  }
+  if (pre && pre.senal_creado_at && normSimboloSenal(pre.symbol) === normSimboloSenal(f.symbol)) {
+    const v = validezSenal({ creado_at: pre.senal_creado_at }, ahoraMs);
+    if (v && v.caducada) out.push(`La señal caducó a las ${v.hora} ET`);
+  }
+  return out;
+}
+// PURA: el contrato del ticket de la señal como lo dice el push: «355C 12-dic» ('' sin ticket).
+function contratoTicketTxt(s) {
+  const tk = (s && s.payload && s.payload.ticket) || null;
+  if (!tk || tk.strike == null || tk.strike === '' || typeof tk.strike === 'boolean' || !Number.isFinite(Number(tk.strike))) return '';
+  const d = String(tk.direccion || (s && s.direccion) || '').trim().toUpperCase();
+  const exp = /^\d{4}-\d{2}-\d{2}$/.test(String(tk.exp || '')) ? ' ' + fechaDiaMes(String(tk.exp)) : '';
+  return `${Number(tk.strike)}${d === 'CALL' ? 'C' : d === 'PUT' ? 'P' : ''}${exp}`;
+}
+// PURA (B3): cuánto se movió la acción desde la señal, en % A FAVOR de su dirección (CALL: lo que subió; PUT: lo que bajó).
+// El spot de la señal es senales.spot (o el del ticket); spotAhora, el último a mano (spotDe). null si falta alguno.
+function movimientoSenal(s, spotAhora) {
+  const num = (v) => (v == null || v === '' || typeof v === 'boolean' || !Number.isFinite(Number(v)) || Number(v) <= 0) ? null : Number(v);
+  const s0 = num(s && s.spot) || num(s && s.payload && s.payload.ticket && s.payload.ticket.spot), s1 = num(spotAhora);
+  const d = direccionSenal(s);
+  if (s0 == null || s1 == null || !d) return null;
+  const pct = (s1 - s0) / s0 * 100;
+  return d === 'PUT' ? -pct : pct;
+}
+// PURA: «ya corrió +0.32 % a favor» / «−0.10 % en contra» ('' sin dato).
+function textoMovimientoSenal(pct) {
+  if (pct == null || !Number.isFinite(Number(pct))) return '';
+  const r = Math.round(Number(pct) * 100) / 100;
+  if (r === 0) return 'la acción sigue donde sonó (0.00 %)';
+  return r > 0 ? `ya corrió +${r.toFixed(2)} % a favor` : `−${Math.abs(r).toFixed(2)} % en contra`;
+}
+// PURA: «hace segundos» / «hace 6 min» / «hace 2 h» de un instante ISO, contado a `ahoraMs`.
+function haceSenalTxt(iso, ahoraMs) {
+  const t = Date.parse(iso || ''); if (!Number.isFinite(t)) return '';
+  const min = ((ahoraMs != null && Number.isFinite(Number(ahoraMs)) ? Number(ahoraMs) : Date.now()) - t) / 60000;
+  if (min < 1) return 'hace segundos';
+  return min < 60 ? `hace ${Math.round(min)} min` : `hace ${Math.floor(min / 60)} h`;
+}
+// PURA (B3): «Te perdiste: TSLA CALL CT15A hace 6 min · vale hasta 9:47 ET» (o «· caducada») y, con el movimiento de la
+// acción desde la señal, «· ya corrió +0.32 % a favor» / «· −0.10 % en contra».
+function textoTePerdiste(s, ahoraMs, mov) {
+  const v = validezSenal(s, ahoraMs), hace = haceSenalTxt(s && s.creado_at, ahoraMs);
+  const partes = [`Te perdiste: ${nombreSenalCorto(s)}${hace ? ' ' + hace : ''}`];
+  if (v) partes.push(v.caducada ? 'caducada' : `vale hasta ${v.hora} ET`);
+  const m = textoMovimientoSenal(mov);
+  if (m) partes.push(m);
+  return partes.join(' · ');
+}
+// PURA (B3): una tarjeta flotante. it = { modo: 'nueva' | 'perdida', s (fila de senales), mov (movimientoSenal), sinSonido }.
+// Todo lo dinámico pasa por esc(); la clave (RE_CLAVE_SENAL: sin comillas ni <>) va en el onclick.
+function avisoSenalHtml(it, ahoraMs) {
+  const s = it && it.s, c = claveSenal(s); if (!c) return '';
+  const nueva = it.modo === 'nueva';
+  let cuerpo;
+  if (nueva) {
+    const v = validezSenal(s, ahoraMs), tk = (s.payload && s.payload.ticket) || {};
+    const ask = Number(tk.ask) > 0 && typeof tk.ask !== 'boolean' ? 'ask al sonar ' + Number(tk.ask).toFixed(2) : '';
+    const linea = [contratoTicketTxt(s), ask, v ? textoValidezSenal(v) : ''].filter(Boolean).join(' · ');
+    cuerpo = `<b>Señal nueva · ${esc(nombreSenalCorto(s))}</b>${linea ? `<span>${esc(linea)}</span>` : ''}`
+      + (it.sinSonido ? '<a href="#" class="avsens" onclick="MZ.senalSonido();return false">toca para activar el sonido</a>' : '');
+  } else cuerpo = `<span class="avsenp">${esc(textoTePerdiste(s, ahoraMs, it.mov))}</span>`;
+  return `<div class="avsenit ${nueva ? 'nueva' : 'perdida'}" data-senal="${esc(c)}"${nueva ? ' role="alert"' : ''}>`
+    + `<div class="avsent">${cuerpo}</div>`
+    + `<div class="avsenb"><button type="button" class="avsenver" onclick="MZ.senalVer('${esc(c)}')">Ver</button>`
+    + `<button type="button" class="avsenx" onclick="MZ.senalCerrar('${esc(c)}')" aria-label="Cerrar este aviso">✕</button></div></div>`;
+}
+const AV_SEN_MAX = 3;   // tarjetas flotantes a la vista; las demás, «+N señales más · 🔔» (abre el panel)
+// PURA (B3): la pila de tarjetas flotantes, de la señal más nueva a la más vieja ('' sin ninguna).
+function avisosSenalHtml(items, ahoraMs) {
+  const l = (Array.isArray(items) ? items : []).filter(it => it && claveSenal(it.s))
+    .sort((a, b) => (Date.parse(b.s.creado_at) || 0) - (Date.parse(a.s.creado_at) || 0));
+  if (!l.length) return '';
+  const mas = l.length - AV_SEN_MAX;
+  return l.slice(0, AV_SEN_MAX).map(it => avisoSenalHtml(it, ahoraMs)).join('')
+    + (mas > 0 ? `<button type="button" class="avsenmas" onclick="MZ.abrirSenales()">+${mas} señal${mas === 1 ? '' : 'es'} más · 🔔</button>` : '');
+}
+// PURA (B3): las señales de HOY sin ver (vistas: { clave: … }) y no quitadas (quitada(id) → bool), de la más vieja a la más
+// nueva y una por clave.
+function senalesNoVistasHoy(filas, hoy, vistas, quitada) {
+  const v = vistas || {}, ya = new Set();
+  return (Array.isArray(filas) ? filas : []).filter(s => {
+    if (!s || String(s.fecha_ny || '') !== String(hoy || '')) return false;
+    const c = claveSenal(s); if (!c || v[c] || ya.has(c)) return false;
+    if (typeof quitada === 'function' && quitada(s.id)) return false;
+    ya.add(c); return true;
+  }).sort((a, b) => (Date.parse(a.creado_at) || 0) - (Date.parse(b.creado_at) || 0));
+}
+// PURA: une dos listas de señales por id (la segunda manda), solo las de `desde` en adelante (fecha_ny), de la más nueva a
+// la más vieja. Sin id no entra (Realtime y PostgREST siempre lo traen).
+function fusionarSenales(a, b, desde) {
+  const m = new Map();
+  [].concat(a || [], b || []).forEach(s => {
+    if (!s || typeof s !== 'object') return;
+    if (desde && String(s.fecha_ny || '') < desde) return;
+    const id = idSenal(s.id); if (id) m.set(id, s);
+  });
+  return [...m.values()].sort((x, y) => (Date.parse(y.creado_at) || 0) - (Date.parse(x.creado_at) || 0));
+}
+// PURA: AAAA-MM-DD menos n días ('' si no es una fecha).
+function ymdMenosDias(ymd, n) {
+  const d = new Date(String(ymd || '') + 'T12:00:00Z');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(ymd || '')) || !Number.isFinite(d.getTime())) return '';
+  d.setUTCDate(d.getUTCDate() - (Number(n) || 0));
+  return d.toISOString().slice(0, 10);
+}
+// PURA (B3): el panel «Señales» de la campana: las de los últimos días, por día (hoy primero), cada una con su hora NY, la
+// estrategia, CALL/PUT, el ticker, el contrato del ticket y «vale hasta» / «caducada» / «quitada». Las de hoy no quitadas
+// llevan a su tarjeta (MZ.senalIr). filas null = aún leyendo.
+function panelSenalesHtml(filas, hoy, ahoraMs, quitada, error) {
+  const l = (Array.isArray(filas) ? filas : []).filter(s => s && /^\d{4}-\d{2}-\d{2}$/.test(String(s.fecha_ny || '')));
+  let h = error ? `<div class="err" style="text-align:left">No pude leer las señales: ${esc(error)}</div>` : '';
+  if (!l.length) return h + (filas == null && !error ? '<div class="mut">leyendo…</div>' : `<div class="mut">Sin señales en los últimos ${SEN_AV_DIAS} días.</div>`);
+  const dias = [...new Set(l.map(s => String(s.fecha_ny)))].sort().reverse();
+  dias.forEach(d => {
+    h += `<div class="sec sendia">${d === hoy ? 'HOY · ' : ''}${esc(fechaCortaAviso(d) || d)}</div>`;
+    l.filter(s => String(s.fecha_ny) === d).sort((a, b) => (Date.parse(a.creado_at) || 0) - (Date.parse(b.creado_at) || 0)).forEach(s => {
+      const c = claveSenal(s), q = typeof quitada === 'function' && !!quitada(s.id);
+      const t = Date.parse(s.creado_at || ''), dir = direccionSenal(s), ctto = contratoTicketTxt(s);
+      const v = d === hoy ? validezSenal(s, ahoraMs) : null;
+      const est = d !== hoy ? 'caducada' : v ? (v.caducada ? 'caducada' : `vale hasta ${v.hora} ET`) : '';
+      const partes = `<span class="senh mono">${Number.isFinite(t) ? esc(horaCortaNY(t)) : '—'}</span>`
+        + `<b>${esc(etiquetaSenal(s) || '—')}</b>`
+        + (dir ? `<span class="sendir ${dir === 'CALL' ? 'call' : 'put'}">${dir}</span>` : '')
+        + `<b>${esc(String(s.symbol || '').toUpperCase())}</b>`
+        + (ctto ? `<span class="mono">${esc(ctto)}</span>` : '')
+        + (est ? `<span class="senest${est === 'caducada' ? '' : ' viva'}">${esc(est)}</span>` : '')
+        + (q ? '<span class="senq">quitada</span>' : '');
+      h += (d === hoy && c && !q) ? `<button type="button" class="senrow" onclick="MZ.senalIr('${esc(c)}')">${partes}</button>`
+        : `<div class="senrow${q ? ' q' : ''}">${partes}</div>`;
+    });
+  });
+  return h;
+}
+
+// ---- B1 · la franja «Este aparato no recibe tus avisos de entrada» (Informe y Copiloto, arriba) ----
+// avisosEstado (el mismo de ⚙) dice si ESTE aparato recibe; la consulta propia a push_suscripciones (RLS ps_mia: solo tus
+// filas) dice si ALGUNO tuyo los recibe. Las dos con caché de 10 min (y al volver a primer plano, con 1 min): ruta() corre
+// cada minuto y con cada fila de Realtime. «Ocultar hasta mañana» como la franja de brókeres (vale el día NY en que se
+// pulsó; sin almacenamiento, en memoria). La sección de ⚙ se queda como está.
+const AVISO_PUSH_K = 'mz_aviso_push_oculto';
+const AV_PUSH_TTL_MS = 10 * 60000;
+const _avPush = { uid: null, est: null, subs: null, ts: 0, vuelo: null, mem: '' };
+// PURA (B1): la línea de la franja (o null). e = { est: avisosEstado() | null (aún no se sabe), subs: filas propias en
+// push_suscripciones (0 = ningún aparato tuyo; null = no se pudo saber), oculto: «ocultar hasta mañana» de hoy }.
+function avisoPushEstado(e) {
+  e = e || {};
+  if (e.oculto || !e.est) return null;
+  const m = e.est.motivo, ninguno = e.subs === 0;
+  if (m === 'activo') return null;                        // este aparato los recibe (avisosEstado repone su fila si faltaba)
+  if (m === 'error') return ninguno ? { tipo: 'error', ninguno, txt: String(e.est.txt || '') } : null;   // de este no se sabe: solo lo seguro
+  if (!['ios', 'nosoporta', 'denegado', 'inactivo'].includes(m)) return null;
+  return { tipo: m === 'inactivo' ? 'activar' : m, ninguno };
+}
+// PURA (B1): el HTML de la franja ('' sin línea). «Activar» solo si este navegador puede (avisosActivar directo); en el
+// iPhone sin instalar, MSG_IOS_INICIO; con el permiso denegado, dónde se arregla.
+function avisoPushHtml(l) {
+  if (!l) return '';
+  const cuerpo = l.tipo === 'activar' ? 'cuando suene una señal de entrada, el aviso no llega a este aparato.'
+    : l.tipo === 'ios' ? MSG_IOS_INICIO
+    : l.tipo === 'denegado' ? 'el permiso de avisos está bloqueado en este navegador: permítelo en los ajustes del sitio (en el iPhone: Ajustes › Notificaciones › Mesa 2.0) y vuelve a abrir la Mesa.'
+    : l.tipo === 'nosoporta' ? 'este navegador no soporta avisos push (en el iPhone, ábrela desde la pantalla de inicio).'
+    : `no pude comprobar este aparato (${l.txt || 'sin respuesta'}).`;
+  const tit = l.tipo === 'error' ? '<b class="avtit">Ningún aparato tuyo recibe avisos</b>'
+    : '<b class="avtit">Este aparato no recibe tus avisos de entrada</b>' + (l.ninguno ? ' · <b class="avtit">Ningún aparato tuyo recibe avisos</b>' : '');
+  return `<div class="avl ambar" data-push="${esc(l.tipo)}">`
+    + `<div class="avt">${tit} — ${esc(cuerpo)}<span class="avf" id="avpEstado"></span></div>`
+    + `<div class="avb">${l.tipo === 'activar' ? '<button type="button" class="avc" id="avpBtn" onclick="MZ.avisoPushActivar()">Activar</button>' : ''}`
+    + '<button type="button" class="avo" onclick="MZ.avisoPushOcultar()" aria-label="Ocultar hasta mañana el aviso de que este aparato no recibe avisos">Ocultar hasta mañana</button></div></div>';
+}
+function avisoPushOculto() {
+  const hoy = hoyNY();
+  if (_avPush.mem === hoy) return true;
+  try { return localStorage.getItem(AVISO_PUSH_K) === hoy; } catch (_) { return false; }
+}
+// Vuelve a mirar (con caché; forzar = ya) y repinta la franja si cambió. Nunca lanza.
+function avisoPushRefrescar(forzar) {
+  const uid = planUid();
+  if (!uid) return Promise.resolve(false);
+  if (_avPush.uid !== uid) { _avPush.uid = uid; _avPush.est = null; _avPush.subs = null; _avPush.ts = 0; _avPush.vuelo = null; }
+  if (_avPush.vuelo) return _avPush.vuelo;
+  if (!forzar && _avPush.ts && Date.now() - _avPush.ts < AV_PUSH_TTL_MS) return Promise.resolve(false);
+  const p = (async () => {
+    let est = null, subs = null;
+    try { est = await avisosEstado(); } catch (_) { est = null; }
+    // ¿algún aparato tuyo? Solo hace falta si este no los recibe (con este activo no hay franja que pintar)
+    if (!est || est.motivo !== 'activo') {
+      try {
+        const r = await sb.from('push_suscripciones').select('id').eq('user_id', uid).limit(1);
+        if (r && !r.error) subs = (r.data || []).length;
+      } catch (_) { subs = null; }
+    }
+    if (planUid() !== uid || _avPush.uid !== uid) return false;
+    _avPush.est = est; _avPush.subs = subs; _avPush.ts = Date.now();
+    pintarAvisoPush();
+    return true;
+  })().catch(() => false);
+  _avPush.vuelo = p;
+  p.then(() => { if (_avPush.vuelo === p) _avPush.vuelo = null; });
+  return p;
+}
+// Pinta (o vacía) la franja #avisoPush, encima de #vista como la de brókeres; solo en el Informe y el Copiloto. Solo toca el
+// DOM si el HTML cambió (no se pisa lo que «Activar» va escribiendo en #avpEstado). Devuelve el HTML (para las pruebas).
+function pintarAvisoPush() {
+  let html = '';
+  try {
+    const tab = (location.hash.replace('#/', '') || 'informe');
+    if (sesionActiva && (tab === 'informe' || tab === 'copiloto')) {
+      avisoPushRefrescar(false);
+      html = avisoPushHtml(avisoPushEstado({ est: _avPush.uid === planUid() ? _avPush.est : null, subs: _avPush.subs, oculto: avisoPushOculto() }));
+    }
+  } catch (_) { html = ''; }
+  try {
+    let el = $('#avisoPush');
+    if (!el) {
+      if (!html) return html;
+      const v = $('#vista');
+      if (!v || !v.parentNode) return html;
+      el = document.createElement('div');
+      el.id = 'avisoPush'; el.className = 'avbrk';
+      el.setAttribute('role', 'status'); el.setAttribute('aria-live', 'polite');
+      v.parentNode.insertBefore(el, v);
+    }
+    if (el._avisoHtml !== html) { el.innerHTML = html; el._avisoHtml = html; }
+  } catch (_) {}
+  return html;
+}
+function avisoPushOcultar() {
+  const hoy = hoyNY();
+  _avPush.mem = hoy;
+  try { localStorage.setItem(AVISO_PUSH_K, hoy); } catch (_) {}
+  pintarAvisoPush();
+}
+// «Activar» de la franja: el flujo de siempre (permiso → suscripción → push_suscripciones), escribiendo en la franja. Sin
+// await antes: el permiso se pide dentro del toque (iOS lo exige).
+function avisoPushActivar() { return avisosActivar({ est: $('#avpEstado'), btn: $('#avpBtn') }); }
+
+// ---- B3 · señales: caché de 10 días, vistas, campana, tarjetas flotantes, sonido ----
+const SEN_VISTAS_K = 'mz_senales_vistas';   // { 'fecha_ny|SYM|eid': 'AAAA-MM-DD' (día NY en que se vio) }, poda a 20 días
+const SEN_AV_DIAS = 10;                      // el panel de la campana: los últimos 10 días
+const SEN_AV_TTL_MS = 5 * 60000;             // la lectura de 10 días; lo de hoy llega antes por Realtime y por el Informe/Copiloto
+const SEN_AV_TOPE = 400;
+const _senAv = { uid: null, filas: null, ocultas: new Set(), ts: 0, err: null, vuelo: null, avisos: new Map(), revisado: 0, arrancado: false, vistasMem: {} };
+const _irSenal = { clave: null, ts: 0 };     // B2: la tarjeta que hay que resaltar en cuanto el Copiloto la pinte
+const _sonido = { ctx: null, listo: false };
+function senAvUsuario(uid) {
+  if (_senAv.uid === uid) return;
+  _senAv.uid = uid; _senAv.filas = null; _senAv.ocultas = new Set(); _senAv.ts = 0; _senAv.err = null; _senAv.vuelo = null; _senAv.avisos.clear();
+}
+function senalesVistasAlmacen() {
+  try { const o = JSON.parse(localStorage.getItem(SEN_VISTAS_K) || 'null'); return (o && typeof o === 'object' && !Array.isArray(o)) ? o : {}; }
+  catch (_) { return {}; }
+}
+// Las vistas de este equipo (localStorage con try/catch; sin almacenamiento, en memoria).
+function senalesVistasLeer() { return Object.assign({}, senalesVistasAlmacen(), _senAv.vistasMem); }
+function senalVista(c) { return !!(c && senalesVistasLeer()[c]); }
+function senalesVistasMarcar(claves) {
+  const l = (Array.isArray(claves) ? claves : []).map(claveSenalValida).filter(Boolean);
+  if (!l.length) return;
+  const hoy = hoyNY();
+  l.forEach(c => { _senAv.vistasMem[c] = hoy; });
+  try {
+    const o = senalesVistasAlmacen(), tope = ymdMenosDias(hoy, 20);
+    l.forEach(c => { o[c] = hoy; });
+    Object.keys(o).forEach(k => { if (String(k).slice(0, 10) < tope) delete o[k]; });
+    localStorage.setItem(SEN_VISTAS_K, JSON.stringify(o));
+  } catch (_) {}
+}
+// ¿Quitada (senales_ocultas)? Para las de hoy manda lo que ya sabe el Informe/Copiloto (_ocultas, con lo optimista); para
+// las demás, la lectura de la campana.
+function senalQuitada(id) {
+  const k = idSenal(id); if (!k) return false;
+  if (_ocultas.hoy && _ocultas.hoy.has(k)) return _ocultas.ids.has(k);
+  return _ocultas.ids.has(k) || _senAv.ocultas.has(k);
+}
+// Las señales de los últimos SEN_AV_DIAS días y cuáles quitaste (caché de 5 min; forzar = ya). → { filas, error }
+async function cargarSenalesAvisos(forzar) {
+  const uid = planUid(); if (!uid) return { filas: [], error: null };
+  senAvUsuario(uid);
+  if (!forzar && _senAv.filas && _senAv.ts && Date.now() - _senAv.ts < SEN_AV_TTL_MS) return { filas: _senAv.filas, error: _senAv.err };
+  if (_senAv.vuelo) return _senAv.vuelo;
+  const p = (async () => {
+    const desde = ymdMenosDias(hoyNY(), SEN_AV_DIAS - 1);
+    try {
+      const r = await sb.from('senales').select('*').gte('fecha_ny', desde).order('creado_at', { ascending: false }).limit(SEN_AV_TOPE);
+      if (!r || r.error) throw new Error(String(((r && r.error) || {}).message || 'sin respuesta'));
+      const leidas = r.data || [];
+      const ids = leidas.map(s => idSenal(s && s.id)).filter(Boolean);
+      let ocultas = new Set();
+      if (ids.length) {
+        const o = await sb.from('senales_ocultas').select('senal_id').eq('user_id', uid).in('senal_id', ids);
+        ocultas = (o && !o.error) ? new Set((o.data || []).map(x => idSenal(x && x.senal_id)).filter(Boolean)) : null;
+      }
+      if (planUid() !== uid || _senAv.uid !== uid) return { filas: [], error: null };
+      _senAv.filas = fusionarSenales(_senAv.filas, leidas, desde);   // lo llegado por Realtime mientras se leía no se pierde
+      if (ocultas) _senAv.ocultas = ocultas;
+      _senAv.ts = Date.now(); _senAv.err = null;
+    } catch (e) {
+      if (_senAv.uid === uid) { _senAv.err = String((e && e.message) || e); _senAv.ts = Date.now() - SEN_AV_TTL_MS + 60000; }   // reintento al minuto
+    }
+    return { filas: _senAv.filas || [], error: _senAv.err };
+  })();
+  _senAv.vuelo = p;
+  try { return await p; } finally { if (_senAv.vuelo === p) _senAv.vuelo = null; }
+}
+// Lo de hoy que ya leyeron el Informe o el Copiloto ({ data, error }) entra en la caché sin otra consulta.
+function senalesAvisosAnotar(r) {
+  try {
+    const uid = planUid();
+    if (!uid || !r || r.error || !Array.isArray(r.data)) return;
+    senAvUsuario(uid);
+    _senAv.filas = fusionarSenales(_senAv.filas, r.data, ymdMenosDias(hoyNY(), SEN_AV_DIAS - 1));
+    pintarCampana();
+  } catch (_) {}
+}
+// La campana 🔔 de la cabecera: el número de señales de hoy sin ver (y no quitadas). Sin red.
+function pintarCampana() {
+  try {
+    const n = (sesionActiva && _senAv.uid === planUid()) ? senalesNoVistasHoy(_senAv.filas, hoyNY(), senalesVistasLeer(), senalQuitada).length : 0;
+    const el = $('#campanaN'), b = $('#campana');
+    if (el) {
+      const t = n > 0 ? (n > 9 ? '9+' : String(n)) : '';
+      if (el.textContent !== t) el.textContent = t;
+      if (el.classList) el.classList.toggle('oculto', !n);
+    }
+    if (b && b.setAttribute) b.setAttribute('aria-label', n ? `Señales: ${n} de hoy sin ver` : 'Señales');
+    return n;
+  } catch (_) { return 0; }
+}
+// Las tarjetas flotantes (#avSen): se quitan las de otro día, las ya vistas (en otro sitio: la campana, el aviso tocado) y
+// las quitadas. No se cierran solas: «Ver» o «✕».
+function pintarAvisosSenal() {
+  try {
+    const hoy = hoyNY();
+    for (const [c, it] of [..._senAv.avisos]) {
+      if (!it || !it.s || String(it.s.fecha_ny || '') !== hoy || senalVista(c) || senalQuitada(it.s.id)) _senAv.avisos.delete(c);
+    }
+    const html = avisosSenalHtml([..._senAv.avisos.values()], Date.now());
+    let el = $('#avSen');
+    if (!html) { if (el && el.remove) el.remove(); return ''; }
+    if (!el) {
+      el = document.createElement('div'); el.id = 'avSen'; el.className = 'avsen';
+      el.setAttribute('aria-live', 'polite');
+      document.body.appendChild(el);
+    }
+    if (el._html !== html) { el.innerHTML = html; el._html = html; }
+    return html;
+  } catch (_) { return ''; }
+}
+// Realtime: una fila NUEVA de senales (INSERT). De hoy, no quitada, no vista y sin tarjeta: tarjeta flotante y doble tono
+// (si aún vale; una que llega caducada, sin sonido, como «Te perdiste»). Con un formulario de compra abierto, una CT15 nueva
+// entra en su advertencia «contra la señal de hoy» sin cerrarlo.
+function senalNuevaRT(payload) {
+  try {
+    const s = payload && payload.new;
+    if (!s || typeof s !== 'object' || !sesionActiva) return false;
+    senAvUsuario(planUid());
+    const hoy = hoyNY();
+    if (String(s.fecha_ny || '') !== hoy) return false;
+    _senAv.filas = fusionarSenales(_senAv.filas, [s], ymdMenosDias(hoy, SEN_AV_DIAS - 1));
+    if (typeof _ord !== 'undefined' && _ord && _ord.ctx && ESTRATEGIAS_CONTRA.includes(String(s.estrategia_id || '').toUpperCase())) {
+      _ord.ctx.senalesContra = fusionarSenales(_ord.ctx.senalesContra, [s], hoy);
+      try { pintarAvisosOrden(); } catch (_) {}
+    }
+    const c = claveSenal(s);
+    if (!c || senalQuitada(s.id) || senalVista(c) || _senAv.avisos.has(c)) { pintarCampana(); return false; }
+    const v = validezSenal(s);
+    const fresca = !!v && !v.caducada;
+    const sono = fresca ? sonidoEntrada() : false;
+    _senAv.avisos.set(c, { modo: fresca ? 'nueva' : 'perdida', s, mov: null, sinSonido: fresca && !sono });
+    pintarAvisosSenal(); pintarCampana();
+    return true;
+  } catch (_) { return false; }
+}
+// Al abrir la app y al volver a primer plano: las señales de hoy sin ver → «Te perdiste…» con cuánto se movió la acción desde
+// la señal (spotDe: la cotización en vivo o el spot del worker de las velas de 15 min, que se piden si no están en caché).
+async function revisarSenalesPerdidas(forzar) {
+  if (!sesionActiva) return 0;
+  const ahora = Date.now();
+  if (!forzar && ahora - _senAv.revisado < 20000) return 0;   // focus + visibilitychange + pageshow juntos: una
+  _senAv.revisado = ahora;
+  await cargarSenalesAvisos(!!forzar || !_senAv.ts || ahora - _senAv.ts > 60000);
+  const hoy = hoyNY();
+  const pend = senalesNoVistasHoy(_senAv.filas, hoy, senalesVistasLeer(), senalQuitada).filter(s => !_senAv.avisos.has(claveSenal(s)));
+  if (pend.length) {
+    const syms = [...new Set(pend.map(s => String(s.symbol || '').toUpperCase()).filter(Boolean))];
+    try { await cargarVelas(syms, 'm15'); } catch (_) {}
+    pend.forEach(s => {
+      const c = claveSenal(s); if (!c || _senAv.avisos.has(c) || senalVista(c)) return;   // llegó por Realtime o se vio mientras tanto
+      let sp = null; try { sp = spotDe(s.symbol); } catch (_) { sp = null; }
+      _senAv.avisos.set(c, { modo: 'perdida', s, mov: movimientoSenal(s, sp && sp.spot), sinSonido: false });
+    });
+    pintarAvisosSenal();
+  }
+  pintarCampana();
+  return pend.length;
+}
+// «✕» de una tarjeta flotante: queda vista (no vuelve) y se va.
+function senalCerrar(clave) {
+  const c = claveSenalValida(clave); if (!c) return;
+  senalesVistasMarcar([c]); _senAv.avisos.delete(c);
+  pintarAvisosSenal(); pintarCampana();
+}
+// B2 · Abrir una señal: queda vista, el Copiloto la pone a la vista y la resalta (si ya está pintada, en el acto; si no, en
+// cuanto vistaCopiloto termine: resaltarSenalPendiente).
+function irASenal(clave) {
+  const c = claveSenalValida(clave); if (!c) return false;
+  senalesVistasMarcar([c]); _senAv.avisos.delete(c);
+  pintarAvisosSenal(); pintarCampana();
+  _irSenal.clave = c; _irSenal.ts = Date.now();
+  if ((location.hash.replace('#/', '') || 'informe') === 'copiloto' && resaltarSenal(c)) { _irSenal.clave = null; return true; }
+  if (location.hash !== '#/copiloto') location.hash = '#/copiloto';   // hashchange → ruta → vistaCopiloto → resaltarSenalPendiente
+  else if (typeof ruta === 'function') ruta();
+  return true;
+}
+function senalVer(clave) { sonidoDesbloquear(); return irASenal(clave); }
+// Lleva a la vista la tarjeta [data-senal="clave"] de #vista y la resalta unos segundos. ¿La encontró?
+function resaltarSenal(c) {
+  try {
+    const v = $('#vista'); if (!v || typeof v.querySelector !== 'function') return false;
+    const el = v.querySelector(`[data-senal="${c}"]`); if (!el) return false;
+    if (typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    if (el.classList) { el.classList.add('senfoco'); setTimeout(() => { try { el.classList.remove('senfoco'); } catch (_) {} }, 4000); }
+    return true;
+  } catch (_) { return false; }
+}
+// Tras pintar el Copiloto: la señal pendiente de abrir (B2). final: este pintado ya trae las señales de hoy; si no está su
+// tarjeta (quitada, de otro día o una lectura que falló) se dice, en vez de no hacer nada. Pendiente de más de 1 min: se olvida.
+function resaltarSenalPendiente(final) {
+  const c = _irSenal.clave; if (!c) return false;
+  if (Date.now() - _irSenal.ts > 60000) { _irSenal.clave = null; return false; }
+  if (resaltarSenal(c)) { _irSenal.clave = null; return true; }
+  if (final) { _irSenal.clave = null; toast('Esa señal no está entre las de hoy de tu lista (quitada o de otro día): la campana 🔔 las tiene todas.'); }
+  return false;
+}
+// La campana: el panel «Señales» de los últimos 10 días. Abrirlo es verlas: las de hoy quedan vistas y sus tarjetas
+// flotantes se van.
+async function abrirSenales() {
+  cerrarSenales();
+  sonidoDesbloquear();
+  const m = document.createElement('div'); m.className = 'modal'; m.id = 'modalSenales';
+  m.innerHTML = `<div class="hoja">
+    <div class="fila"><h3 style="margin:0">Señales</h3><button type="button" class="btnquitar" onclick="MZ.cerrarSenales()" aria-label="Cerrar el panel de señales">✕</button></div>
+    <div class="fresco">Las de los últimos ${SEN_AV_DIAS} días, por día · hora NY · cada señal vale ${VALIDEZ_SENAL_MIN} min desde que suena</div>
+    <div id="senPanel" class="senpanel">${panelSenalesHtml(_senAv.uid === planUid() ? _senAv.filas : null, hoyNY(), Date.now(), senalQuitada, null)}</div>
+  </div>`;
+  m.addEventListener('click', (e) => { if (e && e.target === m) cerrarSenales(); });
+  document.body.appendChild(m);
+  const r = await cargarSenalesAvisos(true);
+  const hoy = hoyNY();
+  senalesVistasMarcar(senalesNoVistasHoy(_senAv.filas, hoy, {}, senalQuitada).map(claveSenal));
+  pintarAvisosSenal(); pintarCampana();
+  const p = $('#senPanel');
+  if (p && $('#modalSenales')) p.innerHTML = panelSenalesHtml(_senAv.filas || [], hoy, Date.now(), senalQuitada, r && r.error);
+}
+function cerrarSenales() { const m = $('#modalSenales'); if (m && m.remove) m.remove(); }
+function senalIr(clave) { cerrarSenales(); return irASenal(clave); }
+// El doble tono de la Mesa original (660 Hz y luego 440 Hz), SOLO para las entradas. El navegador no deja sonar sin un gesto
+// previo: el AudioContext se crea o se reanuda en el PRIMER toque del usuario (sonidoDesbloquear, abajo al cargar); hasta
+// entonces la tarjeta flotante dice «toca para activar el sonido».
+function sonidoDesbloquear() {
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return false;
+    if (!_sonido.ctx) _sonido.ctx = new AC();
+    const ctx = _sonido.ctx;
+    if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
+      Promise.resolve(ctx.resume()).then(() => { if (ctx.state === 'running') { _sonido.listo = true; quitarPistaSonido(); } }).catch(() => {});
+    }
+    try { const b = ctx.createBuffer(1, 1, 22050), src = ctx.createBufferSource(); src.buffer = b; src.connect(ctx.destination); src.start(0); } catch (_) {}   // iOS: un búfer mudo dentro del gesto
+    if (ctx.state === 'running') _sonido.listo = true;
+    if (_sonido.listo) quitarPistaSonido();
+    return _sonido.listo;
+  } catch (_) { return false; }
+}
+function quitarPistaSonido() {
+  let cambio = false;
+  _senAv.avisos.forEach(it => { if (it && it.sinSonido) { it.sinSonido = false; cambio = true; } });
+  if (cambio) pintarAvisosSenal();
+}
+// Suena el doble tono si el audio ya está desbloqueado. ¿Sonó?
+function sonidoEntrada() {
+  try {
+    const ctx = _sonido.ctx;
+    if (!ctx || ctx.state !== 'running') return false;
+    const t0 = ctx.currentTime + 0.02;
+    [[660, 0], [440, 0.24]].forEach(([f, dt]) => {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = 'sine'; o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, t0 + dt);
+      g.gain.exponentialRampToValueAtTime(0.3, t0 + dt + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dt + 0.2);
+      o.connect(g); g.connect(ctx.destination);
+      o.start(t0 + dt); o.stop(t0 + dt + 0.22);
+    });
+    return true;
+  } catch (_) { return false; }
+}
+// «toca para activar el sonido»: desbloquea y lo hace sonar (para que se oiga que ya funciona).
+function senalSonido() {
+  sonidoDesbloquear();
+  if (sonidoEntrada()) { quitarPistaSonido(); return; }
+  setTimeout(() => { if (sonidoEntrada()) quitarPistaSonido(); }, 200);   // resume() es asíncrono
+}
+window.MZ = Object.assign(window.MZ || {}, { avisoPushActivar, avisoPushOcultar, abrirSenales, cerrarSenales, senalVer, senalCerrar, senalIr, senalSonido });
 const claveSesion = () => 'sb-' + new URL(SUPABASE_URL).hostname.split('.')[0] + '-auth-token';
 // Diagnóstico corto (sin tokens) del estado de la sesión en ESTE dispositivo.
 async function diagSesion() {
@@ -6965,7 +7607,7 @@ async function vistaCuentasSaldos() {
   // UNA vez cada consulta (el builder de supabase-js la lanza en cada then): posiciones y broker_trades las usa también
   // la lectura de señales (A2) para saber desde qué día y de qué símbolos pedir.
   const posP = Promise.resolve(sb.from('posiciones').select('*'));
-  const btP = Promise.resolve(sb.from('broker_trades').select('*'));
+  const btP = leerBrokerTradesTodos();   // v74 B0: paginado (PostgREST corta en 1000)
   // A2 (v62): el libro de fills (la misma caché de 60 s del Diario) y las señales, en el mismo Promise.all. Si una
   // lectura falla, la vista sale igual y cada tarjeta lo dice; nunca se rompe por esto.
   const fallo = (e) => ({ filas: [], error: String((e && e.message) || e || 'error') });
@@ -9673,6 +10315,7 @@ function abrirOrden(pre) {
       <div id="oPrecioWrap"><label id="oPrecioLbl">Límite</label><input id="oPrecio" type="number" inputmode="decimal" step="0.01" value="${precio0 == null ? '' : esc(precio0)}" placeholder="ej. 0.98"></div></div>
     <div id="oCalcWrap" class="fresco" style="margin:2px 2px 0;text-align:right"><a href="#" class="lnk" onclick="MZ.calcDeOrden();return false">Calcular el limit con tu costo y tu objetivo</a></div>
     <label id="oGtcAutoWrap" style="display:flex;align-items:center;gap:8px;margin:8px 2px 0;font-size:12.5px;font-weight:500;letter-spacing:0;text-transform:none;color:var(--tx)"><input type="checkbox" id="oGtcAuto" ${gtcAutoDefecto() ? 'checked' : ''} style="width:auto;margin:0"> Al llenarse, enviar sola la venta GTC +${planActivo().gtcPct}% (pide PIN si el equipo está desarmado)</label>
+    <div id="oContra"></div>
     <div id="oAvisos"></div>
     <div id="oPrev"></div>
     <div class="err" id="oErr" style="text-align:left"></div>
@@ -9955,12 +10598,15 @@ function cadenaElegir(lado, strike, ask, bid) {
 }
 // Contexto de doctrina (rango por ticker, cupo semanal y del día, saldo, hora, plan): una consulta.
 async function cargarCtxOrden() {
-  const [te, pos, bt, cs] = await Promise.all([
+  const hoyCtx = hoyNY();
+  const [te, pos, bt, cs, , senC] = await Promise.all([
     sb.from('ticker_estado').select('symbol,payload'),
     sb.from('posiciones').select('*'),
-    sb.from('broker_trades').select('*'),
+    leerBrokerTradesTodos(),   // v74 B0: paginado (PostgREST corta en 1000)
     sb.from('cuenta_snapshots').select('broker,saldo_neto'),
     cargarPlanUsuario(),
+    // v74 (B5): las CT15 de hoy (E8/E9) para «Esta compra va contra la señal de hoy». Si falla, sin advertencia: no bloquea nada
+    Promise.resolve(sb.from('senales').select('id,fecha_ny,symbol,estrategia_id,direccion,titulo,creado_at').eq('fecha_ny', hoyCtx).in('estrategia_id', ESTRATEGIAS_CONTRA)).catch(() => null),
   ]);
   const libroOrd = await libroParaUnir();   // v62 rev4
   const est = te.data || [];
@@ -9983,7 +10629,8 @@ async function cargarCtxOrden() {
   const plan = planActivo(), antes1030 = antesDe1030NY(merc);
   if (_ord) _ord.ctx = { rangos, opsSemana, opsHoy, saldo, saldos, broker, saldoBroker, antes1030, plan,
     fueraVentana: fueraVentanaNY(plan.ventanaMin), focoHoy: focoDeHoy(planFilaCache(), hoy),
-    expHoyTras1030: antes1030 ? null : hoy };        // la fecha NY de hoy si ya pasaron las 10:30 ET; si no, null
+    expHoyTras1030: antes1030 ? null : hoy,          // la fecha NY de hoy si ya pasaron las 10:30 ET; si no, null
+    senalesContra: (senC && !senC.error && Array.isArray(senC.data)) ? senC.data : [] };   // v74 (B5)
 }
 // Cantidad prearmada: presupuesto (% del plan sobre el saldo del bróker) ÷ valor del contrato.
 // Solo en compras, solo si el usuario no tocó la cantidad a mano y hay precio.
@@ -10039,6 +10686,7 @@ function pintarAvisosOrden() {
   const box = $('#oAvisos'); if (!box) return;
   const f = leerFormOrden();
   const c = _ord.ctx;
+  pintarContraOrden(f, c);   // v74 (B5): contra la CT15 de hoy / señal caducada, en su caja: sin override
   const cad = (_ord.cadena && String(_ord.cadenaClave || '').split('|')[0] === f.symbol) ? _ord.cadena : null;
   const av = c ? avisosOrden(f, { rango: c.rangos[f.symbol] || null, opsSemana: c.opsSemana, saldo: c.saldo, saldoBroker: c.saldoBroker, antes1030: c.antes1030, spread: spreadDeForm(f, cad),
     plan: c.plan, opsHoy: c.opsHoy, focoHoy: c.focoHoy, expHoyTras1030: c.expHoyTras1030,
@@ -10054,6 +10702,16 @@ function pintarAvisosOrden() {
   box.innerHTML = av.length ? `<div class="aviso"><div style="font-weight:700;margin-bottom:3px">Avisos de doctrina</div>
     ${av.map(a => `<div>· ${esc(a)}</div>`).join('')}
     <label class="check"><input type="checkbox" id="oOverride" ${marcado ? 'checked' : ''}> Entiendo, rompo la regla</label></div>` : '';
+}
+// v74 (B5) · Las advertencias de HECHOS de la orden (va contra la CT15 de hoy, la señal de la que salió ya caducó) en su propia
+// caja (#oContra), FUERA de avisosOrden: no piden «Entiendo, rompo la regla» ni bloquean nada (decide Andrés). Solo toca el
+// DOM si cambió.
+function pintarContraOrden(f, c) {
+  const box = $('#oContra'); if (!box || !_ord) return;
+  let l = [];
+  try { l = avisosContraOrden(f, c, _ord.pre, hoyNY(), Date.now()); } catch (_) { l = []; }
+  const html = l.length ? `<div class="aviso avcontra">${l.map(x => `<div>⚠ ${esc(x)}</div>`).join('')}</div>` : '';
+  if (box._html !== html) { box.innerHTML = html; box._html = html; }
 }
 function bloquearFormOrden(si) {
   const m = $('#modalOrden'); if (!m) return;
@@ -11921,7 +12579,7 @@ function reglasRotas(ops, saldo, saldos) {
 async function vistaDisciplina() {
   const [posR, btR, csR, corR] = await Promise.all([
     sb.from('posiciones').select('*'),
-    sb.from('broker_trades').select('*'),
+    leerBrokerTradesTodos(),   // v74 B0: paginado (PostgREST corta en 1000)
     sb.from('cuenta_snapshots').select('broker,saldo_neto,capturado_at'),
     // ventas de CORTE ejecutadas: esa operación cortó (Disciplina no la acusa de no cortar)
     sb.from('ordenes').select('posicion_id').eq('proposito', 'salida_corte').eq('estado', 'ejecutada'),
@@ -12330,6 +12988,22 @@ async function leerFillsTodos(forzar) {
   _libro.maxLeido = completa ? maxIdLibro(leidas) : Math.max(Number(_libro.maxLeido) || 0, maxIdLibro(leidas));
   if (completa) _libro.tsCompleta = _libro.ts;
   return { filas: libroVigente(filas), error: null };
+}
+// v74 (spec75 B0) · broker_trades ENTERO. PostgREST corta cada petición en 1000 filas y las vistas lo leían con un
+// select('*') a pelo: con 1472 idas y vueltas (Andrés, 12-dic) Copiloto, Informe, Cuentas, Disciplina, el Diario y los
+// cupos de la orden veían solo 1000 (las de antes del 8-sep faltaban en Cuentas). Ahora se pagina como leerFillsTodos:
+// order('id') (estable mientras entran filas) y range de 1000 en bucle, hasta una página corta (tope de 30 páginas). La
+// misma forma que antes, { data, error }: ninguna pantalla cambia de lógica, solo ve todas las filas. Una página que
+// falla devuelve el error (data null), como lo devolvía la lectura única: la vista lo trata igual que siempre.
+async function leerBrokerTradesTodos() {
+  const filas = []; const PAG = 1000;
+  for (let v = 0; v < 30; v++) {
+    const r = await sb.from('broker_trades').select('*').order('id', { ascending: true }).range(v * PAG, v * PAG + PAG - 1);
+    if (!r || r.error) return { data: null, error: (r && r.error) || { message: 'sin respuesta' } };
+    const d = r.data || []; filas.push(...d);
+    if (d.length < PAG) break;
+  }
+  return { data: filas, error: null };
 }
 // v65 · Realtime de `fills` (canal 'mesa2-fills', sql 0021): cada evento se FUSIONA en la caché (INSERT añade, UPDATE
 // reemplaza: así llega también el spot que escribe spot_fills) y el Diario o Cuentas, si están a la vista, se repintan
@@ -13701,7 +14375,7 @@ async function vistaDiario(forzar) {
   const gen = ++_diario.gen;
   carteraDesdeCache();
   // v69: + la liquidez de moomoo (la misma caché del Copiloto) para la insignia de good faith de los abiertos
-  const [fillsR, posR, btR] = await Promise.all([leerFillsTodos(), sb.from('posiciones').select('*'), sb.from('broker_trades').select('*'), notasCargar(),
+  const [fillsR, posR, btR] = await Promise.all([leerFillsTodos(), sb.from('posiciones').select('*'), leerBrokerTradesTodos(), notasCargar(),   // v74 B0: broker_trades paginado
     typeof cargarLiquidez === 'function' ? cargarLiquidez() : null,
     typeof cargarPlanUsuario === 'function' ? cargarPlanUsuario().catch(() => null) : null]);   // v73: «Ocultar pérdidas» vive en plan_usuario
   if (typeof avisoAnotarTrades === 'function') avisoAnotarTrades(btR);                                                 // v68 A: la franja, con lo ya leído
@@ -14232,8 +14906,45 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.addEventListener('message', (e) => {
     const d = e.data || {};
     if (d.tipo === 'navegar' && typeof d.url === 'string' && d.url.startsWith('#/')) {
-      if (location.hash === d.url) ruta(); else location.hash = d.url;
+      // v74 (B2): con la clave de la señal (data.senal del push), al Copiloto con esa tarjeta resaltada
+      const c = claveSenalValida(d.senal);
+      if (c) irASenal(c);
+      else if (location.hash === d.url) ruta(); else location.hash = d.url;
     }
     if (d.tipo === 'resuscribir') avisosAutocurar();
   });
 }
+
+// v74 (B2) · El aviso tocado con la Mesa CERRADA abre ./?senal=<clave>#/copiloto (sw.js): la señal queda vista, el Copiloto la
+// resalta en cuanto la pinte y el parámetro se limpia de la barra (history.replaceState: una recarga no la vuelve a abrir).
+// Solo una clave con la forma de la casa; cualquier otra cosa se limpia y se ignora.
+(function senalDeLaUrl() {
+  try {
+    const q = (typeof location === 'object' && location && typeof location.search === 'string') ? location.search : '';
+    if (!q || !/[?&]senal=/.test(q) || typeof URLSearchParams !== 'function') return;
+    const par = new URLSearchParams(q);
+    const c = claveSenalValida(par.get('senal'));
+    par.delete('senal');
+    try {
+      if (typeof history === 'object' && history && typeof history.replaceState === 'function') {
+        const resto = par.toString();
+        history.replaceState(history.state, '', location.pathname + (resto ? '?' + resto : '') + (location.hash || ''));
+      }
+    } catch (_) {}
+    if (!c) return;
+    senalesVistasMarcar([c]);
+    _irSenal.clave = c; _irSenal.ts = Date.now();
+    if (location.hash !== '#/copiloto') location.hash = '#/copiloto';
+  } catch (_) {}
+})();
+// v74 (B3) · El doble tono necesita un gesto previo: el PRIMER toque (o tecla) desbloquea el audio; cuando ya suena, los
+// oyentes se quitan.
+(function sonidoAlPrimerToque() {
+  try {
+    const evs = ['pointerdown', 'touchend', 'keydown', 'click'];
+    const f = () => {
+      if (sonidoDesbloquear() && typeof document.removeEventListener === 'function') evs.forEach(ev => document.removeEventListener(ev, f, true));
+    };
+    evs.forEach(ev => document.addEventListener(ev, f, true));
+  } catch (_) {}
+})();

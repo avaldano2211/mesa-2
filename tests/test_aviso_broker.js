@@ -318,7 +318,8 @@ igual(RED, { fetch: 0, proxy: 0, sb: 0 }, 'en TODO el recorrido (crear, repintar
   // las vistas que YA leen broker_trades la alimentan (sin consultas nuevas)
   [['vistaCopiloto', 'bt'], ['vistaDisciplina', 'btR'], ['vistaCuentasSaldos', 'btR'], ['vistaDiario', 'btR'], ['opsInforme', 'bt']].forEach(([f, v]) => {
     const src = extraer(f);
-    assert(src.includes(`avisoAnotarTrades(${v})`) && /from\('broker_trades'\)/.test(src), f + ': anota los broker_trades que ya leía');
+    // v74 (B0): la lectura va por leerBrokerTradesTodos (paginada): la vista sigue leyendo broker_trades, ahora entero
+    assert(src.includes(`avisoAnotarTrades(${v})`) && /leerBrokerTradesTodos\(\)/.test(src), f + ': anota los broker_trades que ya leía');
   });
   assert(!/sb\.from|fetch\(|etProxy\(/.test(['pintarAvisoBrokers', 'avisoBrokersLeer', 'avisoBrokersEstado', 'avisoBrokersHtml', 'avisoDatosBrokers', 'avisoAnotarTrades', 'avisoOcultar', 'ultimaEjecucionBrokers'].map(extraer).join('\n')),
     'el código del aviso no tiene ni una llamada de red (ni sb.from, ni fetch, ni etProxy)');

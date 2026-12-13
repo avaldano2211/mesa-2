@@ -784,7 +784,7 @@ function sbGrabador(respuestas) {
       seccionOperacionesDiario: () => '', seccionAbiertosDiario: () => '', seccionEjecucionesDiario: () => '', seccionNotasDiario: () => '<textarea id="nTexto"></textarea>', esc, _notas: { lista: [], editando: null, err: null },
       localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
     };
-    const W = construir(['vistaDiario', 'sincronizarLibroFondo', 'diarioEnUso', 'pintarConservandoFoco', 'diarioCapturarCampos', 'notaBorradorLeer', 'notaBorradorPoner'], deps,
+    const W = construir(['vistaDiario', 'leerBrokerTradesTodos', 'sincronizarLibroFondo', 'diarioEnUso', 'pintarConservandoFoco', 'diarioCapturarCampos', 'notaBorradorLeer', 'notaBorradorPoner'], deps,
       'let _cuentasVista = "diario"; const _diario = { gen: 0, brokerFiltro: "todos", masEjec: false, notaPre: null, syms: [], posic: [], fills: [], borrador: null, rangoTmp: null, enfocarNota: false }; const NOTA_BORRADOR_K = "k";\n');
     await W.vistaDiario();
     assert(lecturas === 0 && vista2.innerHTML === '', 'vistaDiario (timer/Realtime) con la nota enfocada: NO lee ni repinta nada');
@@ -798,7 +798,7 @@ function sbGrabador(respuestas) {
     igual([lecturas, sincronizaciones], [1, 1], 'una entrada al Diario con la sincronización cacheada (fills: 12, cambio: false) = UNA lectura del libro y UNA sincronización: ya no se muerde la cola');
     lecturas = 0; sincronizaciones = 0; let primera = true;
     deps.etradeSincronizar = async () => { sincronizaciones++; const r = primera ? { estado: 'ok', fills: 3, cambio: true } : { estado: 'ok', fills: 3, cambio: false }; primera = false; return r; };
-    const W2 = construir(['vistaDiario', 'sincronizarLibroFondo', 'diarioEnUso', 'pintarConservandoFoco', 'diarioCapturarCampos', 'notaBorradorLeer', 'notaBorradorPoner'], deps,
+    const W2 = construir(['vistaDiario', 'leerBrokerTradesTodos', 'sincronizarLibroFondo', 'diarioEnUso', 'pintarConservandoFoco', 'diarioCapturarCampos', 'notaBorradorLeer', 'notaBorradorPoner'], deps,
       'let _cuentasVista = "diario"; const _diario = { gen: 0, brokerFiltro: "todos", masEjec: false, notaPre: null, syms: [], posic: [], fills: [], borrador: null, rangoTmp: null, enfocarNota: false }; const NOTA_BORRADOR_K = "k";\n');
     await W2.vistaDiario();
     for (let i = 0; i < 60; i++) await new Promise(r => setImmediate(r));
@@ -809,7 +809,7 @@ function sbGrabador(respuestas) {
     const deps3 = { ...deps, etradeSincronizar: async () => ({ estado: 'sin' }), localStorage: { getItem: (k) => (k in almN ? almN[k] : null), setItem: (k, v) => { almN[k] = String(v); }, removeItem: (k) => { delete almN[k]; } } };
     const ta3 = nodo('nTexto', 'TEXTAREA', ''); ta3.scrollIntoView = function () { this.scrolls = (this.scrolls || 0) + 1; };
     deps3.document = { activeElement: null, querySelector: (s) => (s === '#vista' ? vista2 : s === '#nTexto' ? ta3 : null) }; deps3.$ = deps3.document.querySelector;
-    const W3 = construir(['vistaDiario', 'sincronizarLibroFondo', 'diarioEnUso', 'pintarConservandoFoco', 'diarioCapturarCampos', 'notaBorradorLeer', 'notaBorradorPoner'], deps3,
+    const W3 = construir(['vistaDiario', 'leerBrokerTradesTodos', 'sincronizarLibroFondo', 'diarioEnUso', 'pintarConservandoFoco', 'diarioCapturarCampos', 'notaBorradorLeer', 'notaBorradorPoner'], deps3,
       'let _cuentasVista = "diario"; const _diario = { gen: 0, brokerFiltro: "todos", masEjec: false, notaPre: { posicion_id: 7, symbol: "META", fecha: "2026-09-25" }, syms: [], posic: [], fills: [], borrador: null, rangoTmp: null, enfocarNota: false }; const NOTA_BORRADOR_K = "k";\nconst __d = () => _diario;\n', );
     await W3.vistaDiario(); await W3.vistaDiario(); await W3.vistaDiario();
     assert(ta3.focos === 1 && ta3.scrolls === 1 && W3.notaBorradorLeer().posicion_id === 7 && W3.notaBorradorLeer().symbol === 'META', '«Nota» del Copiloto: se enfoca y se centra UNA sola vez; la posición y el ticker quedan en el borrador para los redibujos siguientes');
@@ -1043,8 +1043,8 @@ function sbGrabador(respuestas) {
 
   // ════════════════ 9. LA VERSIÓN y el módulo ENTERO ════════════════
   // v54: 31184c9 (v53) ya está publicado; sin subir el número la Mesa instalada no se actualiza sola
-  assert(/config\.js\?v=73/.test(INDEX) && /app\/main\.js\?v=73/.test(INDEX), 'index.html carga config.js?v=73 y app/main.js?v=73 (v66: la Mesa se actualiza sola también en la computadora)');
-  assert(/const VER = 'mesa2-v62';/.test(SW), 'sw.js VER mesa2-v62');
+  assert(/config\.js\?v=74/.test(INDEX) && /app\/main\.js\?v=74/.test(INDEX), 'index.html carga config.js?v=74 y app/main.js?v=74 (v66: la Mesa se actualiza sola también en la computadora)');
+  assert(/const VER = 'mesa2-v63';/.test(SW), 'sw.js VER mesa2-v63');
   // v55: el CSS del Diario (envoltorio ancho solo con el Diario, rejilla de tarjetas, historial en línea/apilado por @container)
   assert(/@media \(min-width:900px\)\{#app\.ancho\{max-width:1180px\}/.test(INDEX) && /\.diario\{[^}]*container-type:inline-size/.test(INDEX) && /@container \(min-width:860px\)\{/.test(INDEX), 'v55 CSS: #app.ancho a 1180 px desde 900 px y .diario como contenedor de @container (min-width:860px)');
   assert(/\.dcards\{display:grid;grid-template-columns:1fr 1fr/.test(INDEX) && /\.dcards\{grid-template-columns:repeat\(auto-fill,minmax\(168px,1fr\)\)\}/.test(INDEX) && /\.dcard \.vl\{font-family:var\(--mono\)/.test(INDEX), 'v55 CSS: tarjetas a dos columnas en el iPhone, en filas en el Mac, número monoespaciado');

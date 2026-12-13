@@ -2,7 +2,7 @@
    de la mesa privada: JAMÁS cachear datos de mercado. Toda petición a
    *.supabase.co se deja pasar a la red SIEMPRE — una foto vieja no puede
    disfrazarse del mercado de ahora. Offline: abre el shell y falla honesto. */
-const VER = 'mesa2-v62';
+const VER = 'mesa2-v63';
 const SHELL = [
   './', './index.html', './app/main.js',
   './vendor/supabase.js', './manifest.webmanifest',
@@ -48,18 +48,32 @@ self.addEventListener('fetch', (e) => {
 // ---- Avisos push (los manda el worker del VPS con la llave VAPID) ----
 // Payload esperado (JSON): { titulo, cuerpo, tag?, url? } — url es una ruta de
 // la app ('#/copiloto'). Si no llega JSON, el texto crudo va de cuerpo.
+// v63 (app v74, spec75 B2): el worker 0.1.18 añade { tipo: 'senal' | 'contra', senal: 'fecha_ny|SYMBOL|estrategia_id',
+// vale_hasta } (arriba o dentro de `data`). La clave de la señal viaja en la notificación para que tocarla ABRA ESA SEÑAL, y
+// las de entrada ('senal') y las de «vas contra la señal de hoy» ('contra') no se van solas (requireInteraction).
+// Clave de la señal con la forma de la casa (la misma regla que la app: RE_CLAVE_SENAL); cualquier otra cosa, ''.
+function claveSenalSW(v) {
+  const t = String(v == null ? '' : v).trim();
+  return /^\d{4}-\d{2}-\d{2}\|[A-Z][A-Z0-9.]{0,9}\|[A-Za-z0-9_]{1,12}$/.test(t) ? t : '';
+}
 self.addEventListener('push', (e) => {
   let d = {};
   if (e.data) {
     try { d = e.data.json(); } catch (_) { d = { cuerpo: e.data.text() }; }
   }
   if (!d || typeof d !== 'object') d = { cuerpo: String(d == null ? '' : d) };
+  const x = (d.data && typeof d.data === 'object') ? d.data : {};
+  const u0 = typeof d.url === 'string' ? d.url : x.url;
+  const tipo = String(d.tipo || x.tipo || '');
+  const senal = claveSenalSW(d.senal != null ? d.senal : x.senal);
   const op = {
     body: String(d.cuerpo || ''),
     // solo rutas internas de la app (#/…): nunca un destino externo del payload
-    data: { url: (typeof d.url === 'string' && d.url.startsWith('#/')) ? d.url : '#/copiloto' },
+    data: { url: (typeof u0 === 'string' && u0.startsWith('#/')) ? u0 : '#/copiloto' },
     icon: './icon-192.png', badge: './icon-192.png',
   };
+  if (senal) op.data.senal = senal;
+  if (tipo === 'senal' || tipo === 'contra') { op.data.tipo = tipo; op.requireInteraction = true; }   // no se cierra sola
   // renotify exige tag no vacío (si no, el navegador lanza TypeError).
   if (d.tag) { op.tag = String(d.tag); op.renotify = true; }
   e.waitUntil(self.registration.showNotification(String(d.titulo || 'Mesa de Mercado 2.0'), op));
@@ -69,7 +83,10 @@ self.addEventListener('notificationclick', (e) => {
   e.notification.close();
   const u0 = (e.notification.data && e.notification.data.url) || '#/copiloto';
   const url = (typeof u0 === 'string' && u0.startsWith('#/')) ? u0 : '#/copiloto';
-  const abs = new URL('./' + url, self.registration.scope).href;   // siempre dentro de la app
+  // v63 (app v74, B2): con la clave de la señal, la app abre ESA tarjeta: en el mensaje 'navegar' y, sin ventana, en
+  // ./?senal=<clave>#/copiloto (la app la resalta y limpia el parámetro)
+  const senal = claveSenalSW(e.notification.data && e.notification.data.senal);
+  const abs = new URL('./' + (senal ? '?senal=' + encodeURIComponent(senal) : '') + url, self.registration.scope).href;   // siempre dentro de la app
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(cs => {
     const c = cs.find(x => x.url && x.url.startsWith(self.registration.scope)) || cs[0];
     if (!c) return self.clients.openWindow(abs);
@@ -77,7 +94,7 @@ self.addEventListener('notificationclick', (e) => {
     // recibir el mensaje; si la ruta no es un hash, se navega de verdad.
     return Promise.resolve(c.focus ? c.focus() : c).then(w => {
       const cli = w || c;
-      cli.postMessage({ tipo: 'navegar', url }); return cli;
+      cli.postMessage(senal ? { tipo: 'navegar', url, senal } : { tipo: 'navegar', url }); return cli;
     }).catch(() => self.clients.openWindow(abs));
   }));
 });
