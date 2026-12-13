@@ -1,0 +1,1008 @@
+<!doctype html>
+<html lang="es" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mesa 2.0 · v75 · PATRONES · 390 y 1200 px</title>
+<style>
+  :root{
+    --bg:#0B0E14; --bg2:#0D1119; --card:#141A26; --line:rgba(255,255,255,.07);
+    --tx:#E9EDF5; --tx2:#8C96AB; --tx3:#5C6678; --oro:#E7B54D;
+    --verde:#45D08C; --rojo:#F26D5F; --azul:#6FA8F5; --morado:#B48CF2; --itm:rgba(111,168,245,.16);
+    --avrojo:#F26D5F; --avoro:#E7B54D;
+    --mono:ui-monospace,'SF Mono',Menlo,monospace;
+    --sans:'Instrument Sans',system-ui,-apple-system,sans-serif;
+  }
+  @media(prefers-color-scheme:light){:root:not([data-theme="dark"]){
+    --bg:#F7F5F1; --bg2:#FFFFFF; --card:#FFFFFF; --line:rgba(24,32,48,.12);
+    --tx:#1B2333; --tx2:#5F6B7E; --tx3:#8A93A5; --oro:#A97A18;
+    --verde:#178A54; --rojo:#D5453B; --azul:#2E6BC7; --morado:#6E44C4; --itm:rgba(46,107,199,.11);
+    --avrojo:#B0322A; --avoro:#80600F;
+  }}
+  :root[data-theme="light"]{
+    --bg:#F7F5F1; --bg2:#FFFFFF; --card:#FFFFFF; --line:rgba(24,32,48,.12);
+    --tx:#1B2333; --tx2:#5F6B7E; --tx3:#8A93A5; --oro:#A97A18;
+    --verde:#178A54; --rojo:#D5453B; --azul:#2E6BC7; --morado:#6E44C4; --itm:rgba(46,107,199,.11);
+    --avrojo:#B0322A; --avoro:#80600F;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--tx);font-family:var(--sans);
+    -webkit-font-smoothing:antialiased;overscroll-behavior-y:none}
+  a{color:var(--oro)}
+  .oculto{display:none!important}
+  /* ---- login ---- */
+  #login{min-height:100dvh;display:flex;flex-direction:column;justify-content:center;
+    align-items:center;padding:32px;gap:18px}
+  #login .marca{font-family:'Newsreader',Georgia,serif;font-size:30px;font-weight:600;letter-spacing:.01em}
+  #login .sub{color:var(--tx2);font-size:13px;margin-top:-10px}
+  #login form{width:100%;max-width:340px;display:flex;flex-direction:column;gap:11px;margin-top:8px}
+  input{background:var(--card);border:1px solid var(--line);border-radius:12px;
+    padding:13px 14px;color:var(--tx);font-size:15px;font-family:var(--sans);width:100%}
+  input:focus{outline:none;border-color:var(--oro)}
+  button.pri{background:var(--oro);color:#0B0E14;border:none;border-radius:12px;
+    padding:13px;font-size:15px;font-weight:700;font-family:var(--sans);cursor:pointer}
+  .err{color:var(--rojo);font-size:12.5px;min-height:16px;text-align:center}
+  /* ---- app ---- */
+  #app{max-width:440px;margin:0 auto;min-height:100dvh;display:flex;flex-direction:column}
+  header.top{padding:calc(env(safe-area-inset-top) + 16px) 20px 10px;display:flex;
+    align-items:center;justify-content:space-between}
+  header.top .t{font-family:'Newsreader',Georgia,serif;font-size:23px;font-weight:500}
+  header.top .fecha{font-size:10.5px;font-weight:700;letter-spacing:.13em;color:var(--tx2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  /* rev67: con el botón de la calculadora y la píldora sin partir, a 375 px la fecha se partía («VIERNES, 30 OCT ·» / «NY»)
+     y el título bajaba a 2–3 líneas: la cabecera pasaba de 62 a 97 px con el mercado cerrado. Ahora el bloque del título
+     cede (min-width:0: si no cabe, se parte el título, no la fecha) y, en pantallas estrechas, la píldora de «en vivo» y
+     «mercado cerrado» se queda en su punto (verde / gris: el texto sigue ahí para el lector de pantalla). La de «worker
+     caído» y «sin latido» conserva sus palabras: una alarma se lee, no se adivina por un color; con ella, a 320 px (o a 375
+     con un «MIÉRCOLES, 30 SEPT»), la fecha se recorta con «…» en vez de partirse o montarse sobre la píldora. */
+  header.top{gap:8px}   /* y nunca pegado a la píldora: un título largo (El informe de la mañana) se parte antes de tocarla */
+  header.top>div:first-child{min-width:0}
+  @media(max-width:400px){#estadoWorker.b-vivo,#estadoWorker.b-cerrado{font-size:0;gap:0;padding:6px}}
+  .badge{display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:999px;
+    font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap}   /* v65: con la calculadora en la cabecera, la píldora no se parte en dos («sin / latido»): cede el título */
+  .dot{width:7px;height:7px;border-radius:99px;flex:none}
+  .b-vivo{background:rgba(69,208,140,.13);color:var(--verde)}
+  .b-cerrado{background:rgba(140,150,171,.14);color:var(--tx2)}
+  .b-caido{background:rgba(242,109,95,.13);color:var(--rojo)}
+  main.vista{flex:1;padding:8px 16px 96px;display:flex;flex-direction:column;gap:11px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px 16px}
+  .card h3{margin:0 0 3px;font-size:15px;font-weight:700}
+  .fila{display:flex;align-items:center;justify-content:space-between;gap:10px}
+  .chip{display:inline-flex;padding:3px 9px;border-radius:999px;font-size:10px;font-weight:700;letter-spacing:.04em}
+  .c-op{background:rgba(69,208,140,.13);color:var(--verde)}
+  .c-vig{background:rgba(231,181,77,.16);color:var(--oro)}
+  .c-esp{background:rgba(140,150,171,.14);color:var(--tx2)}
+  .c-vet{background:rgba(242,109,95,.13);color:var(--rojo)}
+  .sec{font-size:10.5px;font-weight:700;letter-spacing:.12em;color:var(--tx2);margin:6px 2px 2px}
+  .mut{color:var(--tx2);font-size:12.5px;line-height:1.45}
+  .mono{font-family:var(--mono)}
+  .tend{display:flex;gap:5px;flex-wrap:wrap}
+  .tg{font-size:10.5px;color:var(--tx2)}
+  .tg b{color:var(--tx)}
+  .vacio{text-align:center;color:var(--tx3);font-size:12.5px;padding:14px}
+  /* nav */
+  nav.tabs{position:fixed;bottom:0;left:0;right:0;max-width:440px;margin:0 auto;
+    display:flex;justify-content:space-between;padding:9px 16px calc(env(safe-area-inset-bottom) + 12px);
+    border-top:1px solid var(--line);background:var(--bg2)}
+  nav.tabs a{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;
+    color:var(--tx2);text-decoration:none;font-size:9.5px;font-weight:600}
+  nav.tabs a.on{color:var(--oro)}
+  nav.tabs svg{width:22px;height:22px}
+  .prox{text-align:center;color:var(--tx3);padding:60px 24px;font-size:13.5px;line-height:1.6}
+  .fresco{font-size:10px;color:var(--tx3)}
+  button.pri{cursor:pointer}
+  .btnsec{flex:1;background:transparent;border:1px solid var(--line);color:var(--tx);
+    border-radius:11px;padding:10px;font-size:13px;font-weight:600;font-family:var(--sans);cursor:pointer}
+  .btnsec:active{background:var(--card)}
+  /* modal */
+  .modal{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;
+    justify-content:center;z-index:50;animation:fade .15s ease}
+  @keyframes fade{from{opacity:0}to{opacity:1}}
+  .hoja{background:var(--bg2);border:1px solid var(--line);border-radius:20px 20px 0 0;
+    width:100%;max-width:440px;padding:20px 18px calc(env(safe-area-inset-bottom) + 20px);
+    display:flex;flex-direction:column;gap:6px;max-height:92dvh;overflow:auto}
+  .hoja h3{font-size:16px;font-weight:700}
+  .hoja label{font-size:10.5px;font-weight:700;letter-spacing:.06em;color:var(--tx2);margin:8px 2px 1px}
+  .hoja input,.hoja select{background:var(--card);border:1px solid var(--line);border-radius:11px;
+    padding:12px;color:var(--tx);font-size:15px;font-family:var(--sans);width:100%}
+  .hoja input:focus,.hoja select:focus{outline:none;border-color:var(--oro)}
+  .hoja .dos{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+  .gtcprev{margin-top:10px;padding:11px 12px;border-radius:11px;background:rgba(231,181,77,.12);
+    border:1px solid rgba(231,181,77,.3);color:var(--oro);font-family:var(--mono);font-size:13px;font-weight:700;text-align:center}
+  .rango{display:flex;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap;
+    font-size:11px;color:var(--tx2)}
+  .rango b{color:var(--oro);font-size:13px}
+  .rangohint{margin-top:9px;padding:9px 11px;border-radius:10px;font-size:12px;text-align:center;
+    background:var(--card);border:1px solid var(--line);color:var(--tx2)}
+  .rangohint[data-n="ok"]{background:rgba(69,208,140,.12);border-color:rgba(69,208,140,.3);color:var(--verde)}
+  .rangohint[data-n="aviso"]{background:rgba(231,181,77,.12);border-color:rgba(231,181,77,.3);color:var(--oro)}
+  .rangohint[data-n="alto"]{background:rgba(242,109,95,.12);border-color:rgba(242,109,95,.3);color:var(--rojo)}
+  .rangohint b{font-weight:700}
+  .periodos{display:flex;gap:7px;margin:2px 0 2px}
+  .perbtn{flex:1;background:var(--card);border:1px solid var(--line);color:var(--tx2);
+    border-radius:11px;padding:9px;font-size:13px;font-weight:700;font-family:var(--sans);cursor:pointer}
+  .perbtn.on{background:var(--oro);border-color:var(--oro);color:#0B0E14}
+  .hist{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin-top:9px}
+  .hist>div{display:flex;flex-direction:column;gap:1px}
+  .hist span{font-size:9.5px;font-weight:700;letter-spacing:.06em;color:var(--tx3);text-transform:uppercase}
+  .hist b{font-size:12.5px;font-weight:600}
+  .cfg{background:transparent;border:1px solid var(--line);color:var(--tx2);border-radius:999px;
+    width:32px;height:32px;font-size:15px;line-height:1;cursor:pointer;flex:none;padding:0}
+  .cfg:active{background:var(--card)}
+  .cfg svg{display:block;margin:auto}
+  /* v65 · CALCULADORA DE LIMIT Y STOP (Andrés 2026-10-30): una hoja como la del fill o la orden. Los números van en mono
+     tabular (las cifras no bailan al teclear); los campos a 16 px (por debajo Safari en el iPhone amplía la página al
+     enfocarlos y no vuelve solo). El LIMIT en oro y grande, el STOP en rojo; colores de la app (claro y oscuro). */
+  .hoja.calc:focus{outline:none}   /* rev67: en el teléfono el foco entra en la hoja misma (tabindex=-1, sin sacar el teclado): sin marco alrededor del cuadro */
+  .calc .clotes{display:flex;flex-direction:column;gap:6px;margin-top:4px}
+  .calc .clote{display:grid;grid-template-columns:18px minmax(0,1fr) minmax(0,1.4fr) 40px;gap:7px;align-items:center}
+  .calc .clote.cab span{font-size:9.5px;font-weight:700;letter-spacing:.06em;color:var(--tx3);text-transform:uppercase}
+  .calc .cnum{font-family:var(--mono);font-size:12px;color:var(--tx3);text-align:center}
+  .calc input{font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:16px;padding:10px 11px;min-width:0}
+  .calc .cquitar{height:40px;background:transparent;border:1px solid var(--line);border-radius:11px;color:var(--tx2);font-size:18px;line-height:1;cursor:pointer;padding:0}
+  .calc .cquitar:disabled{opacity:.35;cursor:default}
+  .calc .cseg{display:inline-flex;gap:3px;background:var(--card);border:1px solid var(--line);border-radius:11px;padding:3px;flex:none}
+  .calc .cseg button{background:transparent;border:0;color:var(--tx2);border-radius:8px;padding:8px 14px;font:700 13px var(--sans);cursor:pointer;-webkit-tap-highlight-color:transparent}
+  .calc .cseg button.on{background:var(--oro);color:#0B0E14}
+  .calc .dos .cseg{display:flex;margin-top:0}
+  .calc .dos .cseg button{flex:1}
+  .calc .chips .chip2{font-family:var(--mono);padding:8px 11px}
+  .calc .cres{margin-top:10px;padding:12px 13px;border-radius:13px;background:rgba(231,181,77,.08);border:1px solid rgba(231,181,77,.35)}
+  .calc .cres.cstop{margin-top:6px;background:rgba(242,109,95,.06);border-color:rgba(242,109,95,.35)}
+  .calc .cprecio{font:700 40px/1.1 var(--mono);font-variant-numeric:tabular-nums;color:var(--oro);letter-spacing:-.02em;margin-top:4px;overflow-wrap:anywhere}
+  .calc .cstop .cprecio{color:var(--rojo)}
+  .calc .cprecio small{font-size:12.5px;font-weight:600;color:var(--tx2);letter-spacing:0;margin-left:8px;white-space:nowrap}
+  .calc .cnums{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px 10px;margin-top:8px}
+  .calc .cnums span{display:block;font-size:9.5px;font-weight:700;letter-spacing:.06em;color:var(--tx3);text-transform:uppercase}
+  .calc .cnums b{display:block;font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:13px;overflow-wrap:anywhere}
+  .calc .cnums i{display:block;font-style:normal;font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:11.5px;margin-top:1px}
+  .calc .cbtns{display:flex;gap:8px;margin-top:10px}
+  .calc .cbtns>button{flex:1;padding:11px}
+  .calc #cResumen b{color:var(--tx);font-variant-numeric:tabular-nums}
+  .calc .cform{margin-top:10px;font-size:12px;color:var(--tx2)}
+  .calc .cform summary{cursor:pointer;color:var(--oro);font-weight:600;padding:6px 0;-webkit-tap-highlight-color:transparent}
+  .calc .cformula{font:11.5px/1.6 var(--mono);font-variant-numeric:tabular-nums;white-space:pre;overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:9px 11px}
+  /* órdenes E*TRADE */
+  .aviso{margin-top:10px;padding:10px 12px;border-radius:11px;background:rgba(231,181,77,.12);
+    border:1px solid rgba(231,181,77,.35);color:var(--oro);font-size:12.5px;line-height:1.45}
+  .aviso .check{display:flex;gap:8px;align-items:center;margin:8px 0 0;font-size:13px;font-weight:700;
+    letter-spacing:0;color:var(--tx);cursor:pointer}
+  .aviso .check input{width:auto;height:auto;margin:0;accent-color:var(--oro)}
+  .cadena{margin-top:10px;padding:9px 10px;border-radius:11px;background:var(--card);border:1px solid var(--line);font-size:12px}
+  .cadena table{width:100%;border-collapse:collapse;font-family:var(--mono);font-size:11.5px}
+  .cadena th{font-size:9.5px;font-weight:700;letter-spacing:.06em;color:var(--tx3);text-transform:uppercase;padding:2px 4px;text-align:center}
+  .cadena th:first-child,.cadena td:first-child{text-align:left}
+  .cadena th:last-child,.cadena td:last-child{text-align:right}
+  .cadena td{padding:6px 4px;border-top:1px solid var(--line);white-space:nowrap}
+  .cadena td.k{text-align:center;font-weight:700;color:var(--tx)}
+  .cadena td.cel{cursor:pointer}
+  .cadena td.cel small{color:var(--tx3);font-size:9.5px}
+  .cadena td.cel small.sp{color:var(--rojo);font-weight:700}
+  .cadena td.itm{background:var(--itm)}
+  .cadena td.en-rango{color:var(--oro);font-weight:700}
+  .cadena td.en-rango:not(.itm){background:rgba(231,181,77,.16)}
+  .cadena td.borde:not(.itm){background:rgba(231,181,77,.07)}
+  .cadena td.itm.en-rango{box-shadow:inset 0 0 0 1.5px var(--oro)}
+  .cadena tr.atm td.k{color:var(--oro)}
+  .cadena tr.atm-linea td{padding:0;height:0;border-top:2px solid var(--oro);text-align:center;line-height:0}
+  .cadena tr.atm-linea span{display:inline-block;background:var(--card);color:var(--oro);font-size:9.5px;font-weight:700;letter-spacing:.08em;padding:0 7px;line-height:13px;transform:translateY(-7px);border:1px solid var(--oro);border-radius:8px}
+  .cadena .leyenda .sw{display:inline-block;width:10px;height:10px;border-radius:2px;vertical-align:-1px;border:1px solid var(--line)}
+  .cadena .leyenda .sw.itm{background:var(--itm)}
+  .cadena .leyenda .sw.otm{background:transparent}
+  .cadena .leyenda .sw.rango{background:rgba(231,181,77,.16);border-color:var(--oro)}
+  .prevbox{margin-top:10px;padding:11px 12px;border-radius:11px;background:var(--card);border:1px solid var(--line);font-size:13px}
+  .prevbox .fila{padding:2px 0}
+  .hoja input.pin{text-align:center;letter-spacing:.3em;font-size:18px}
+  .hoja input:disabled,.hoja select:disabled{opacity:.55}
+  .sec a{color:var(--oro);text-decoration:none;font-size:11px;letter-spacing:0}
+  /* señales de hoy: Quitar / Restaurar (v49) */
+  .sec .acc{display:inline-flex;align-items:center;gap:24px;flex:none}
+  .sec .acc a{display:inline-block;padding:10px 0;margin:-10px 0}
+  @media (max-width:380px){.sec .acc{gap:18px}}   /* a 375 px el encabezado del Informe cabe en 1 línea */
+  .btnquitar{flex:none;background:transparent;border:1px solid var(--line);color:var(--tx2);border-radius:999px;
+    min-height:32px;padding:0 12px;font-size:12px;font-weight:600;font-family:var(--sans);cursor:pointer;
+    -webkit-tap-highlight-color:transparent}
+  .btnquitar:active{background:var(--line)}
+  .btnquitar:disabled{opacity:.6;cursor:default}
+  .card.quitada{background:transparent;border-style:dashed}
+  .card.quitada .tenue{opacity:.55}
+  .card.quitada .btnquitar,.vacio .btnquitar{color:var(--oro);border-color:rgba(231,181,77,.45)}
+  /* v66 (A1): la franja discreta de «versión nueva» (arriba, justo debajo de la cabecera para no tapar ⚙ ni la calculadora, y
+     por encima de un cuadro abierto: .modal es 50-60) con «Actualizar ahora» y ✕, y la marca «v65 → v66» junto a la fecha de
+     la cabecera (solo mientras haya una pendiente) */
+  .vernueva{position:fixed;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top) + 64px);z-index:70;
+    display:flex;align-items:center;gap:10px;width:max-content;max-width:calc(100vw - 32px);box-sizing:border-box;
+    background:var(--card);color:var(--tx);border:1px solid rgba(231,181,77,.45);border-radius:12px;
+    padding:7px 8px 7px 12px;font-size:12px;font-weight:600;line-height:1.35;box-shadow:0 6px 20px rgba(0,0,0,.3)}
+  .vernueva span{flex:1;min-width:0}
+  .vernueva button{flex:none;background:var(--oro);color:#0B0E14;border:0;border-radius:9px;padding:7px 10px;
+    font:700 12px var(--sans);cursor:pointer;white-space:nowrap;-webkit-tap-highlight-color:transparent}
+  .vernueva .vercerrar{background:transparent;color:var(--tx2);padding:7px 6px;font-size:13px}
+  .vercab{color:var(--oro);margin-right:6px;letter-spacing:.02em}
+  /* v68 A: la franja «bróker sin conexión» (#avisoBrk, la pone main.js entre la cabecera y la vista: en TODAS las pestañas),
+     una línea por bróker: roja (más de 1 día hábil sin sincronizar) o ámbar (falta el login de hoy), con «Conectar» y
+     «Ocultar hasta mañana». A 375 px el texto se parte y los botones bajan a su fila: sin desborde lateral. */
+  .avbrk{margin:2px 16px 4px;display:flex;flex-direction:column;gap:8px}
+  .avbrk:empty{display:none}
+  .avl{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 12px;border-radius:12px;font-size:12.5px;line-height:1.45;
+    color:var(--tx);background:rgba(242,109,95,.10);border:1px solid rgba(242,109,95,.5)}
+  .avl.ambar{background:rgba(231,181,77,.10);border-color:rgba(231,181,77,.55)}
+  .avl .avt{flex:1 1 260px;min-width:0;overflow-wrap:anywhere}
+  /* rev70: el título de la franja con su propio tono (en claro, --rojo y --oro sobre el fondo teñido daban 3,7 y 3,3:1; ahora
+     5,2 y 5,1:1, AA para 12,5 px; en oscuro, los mismos de siempre) */
+  .avl .avtit{color:var(--avrojo)}
+  .avl.ambar .avtit{color:var(--avoro)}
+  .avl .avf{display:block;color:var(--tx2);font-size:11.5px;margin-top:2px}
+  .avl .avb{display:flex;flex-wrap:wrap;gap:6px;flex:0 1 auto;max-width:100%}
+  .avl .avc{background:var(--oro);color:#0B0E14;border:0;border-radius:9px;padding:8px 12px;font:700 12.5px var(--sans);cursor:pointer;white-space:nowrap;-webkit-tap-highlight-color:transparent}
+  .avl .avo{background:transparent;color:var(--tx2);border:1px solid var(--tx3);border-radius:9px;padding:8px 10px;font:600 12px var(--sans);cursor:pointer;white-space:nowrap;-webkit-tap-highlight-color:transparent}
+  @media (min-width:900px){#app.ancho .avbrk{margin:2px 24px 4px}}
+  /* v69 (spec71): la liquidez de moomoo (cuenta de efectivo) y el aviso de good faith. Rojo y ámbar del texto con --avrojo y
+     --avoro (AA en claro sobre el fondo teñido, como la franja de brókeres). Todo se parte a 375 px: ni la tarjeta ni la
+     insignia desbordan de lado (overflow-wrap) y la cifra no se separa de su etiqueta en mitad del número (nowrap en <b>). */
+  #liq_moomoo:empty{display:none}
+  .liq .liqcab{align-items:baseline;flex-wrap:wrap;gap:2px 10px}
+  .liq .liqcab h3{flex:1 1 220px;min-width:0}
+  .liqedad{font-size:10.5px;color:var(--tx3);white-space:nowrap}
+  .liqedad.viejo{color:var(--avoro);font-weight:700;white-space:normal}
+  .liqfila{font-size:13px;line-height:1.5;margin-top:5px;color:var(--tx2);overflow-wrap:anywhere}
+  .liqfila b{color:var(--tx);font-size:14px;white-space:nowrap}
+  .liqfila .liqd{font-size:12px;color:var(--tx2)}
+  .liqal,.liqam,.gfv{overflow-wrap:anywhere;line-height:1.4;border-radius:10px}
+  .liqal{margin-top:8px;padding:8px 10px;font-size:12.5px;color:var(--avrojo);background:rgba(242,109,95,.10);border:1px solid rgba(242,109,95,.5)}
+  .liqam{margin-top:8px;padding:8px 10px;font-size:12.5px;color:var(--avoro);background:rgba(231,181,77,.10);border:1px solid rgba(231,181,77,.55)}
+  .liq .fresco{margin-top:7px;line-height:1.45}
+  .gfvw:empty{display:none}
+  .gfvw{margin:4px 0 2px}
+  .gfv{display:inline-block;max-width:100%;padding:4px 9px;font-size:11.5px;font-weight:700;white-space:normal;color:var(--avrojo);background:rgba(242,109,95,.12);border:1px solid rgba(242,109,95,.55)}
+  .aviso.gfvav{color:var(--avrojo);background:rgba(242,109,95,.10);border-color:rgba(242,109,95,.5)}
+  .gfv.nose{color:var(--avoro);background:rgba(231,181,77,.12);border-color:rgba(231,181,77,.6)}
+  .aviso.gfvav.nose{color:var(--avoro);background:rgba(231,181,77,.10);border-color:rgba(231,181,77,.55)}
+  .liqcta.viejo{color:var(--avoro)}
+  .liqf{white-space:nowrap}
+  /* rev70: con la franja fija de «versión nueva» a la vista (top 64 px, z 70) la de brókeres empieza DEBAJO: le tapaba el título */
+  body.con-vernueva #avisoBrk:not(:empty){margin-top:calc(var(--vernueva-alto,48px) + 8px)}
+  /* rev68 (revisor de A1): con la franja a la vista (body.con-vernueva, --vernueva-alto = su alto medido), el cuadro abierto
+     empieza DEBAJO de ella: tapaba la primera banda de las hojas altas (el ✕ de la calculadora, el título del formulario de
+     orden). La hoja cabe en lo que queda (max-height 100% del .modal, sin pasar del 92dvh de siempre) */
+  body.con-vernueva .modal{padding-top:calc(env(safe-area-inset-top) + 72px + var(--vernueva-alto,48px))}
+  body.con-vernueva .modal>.hoja{max-height:min(92dvh,100%)}
+  /* v74 (spec75) · EL AVISO DE «CUÁNDO ENTRAR». B3: la campana 🔔 de la cabecera (con el número de señales de hoy sin ver),
+     las tarjetas flotantes de señal (fijas bajo la cabecera, sobre la vista y los cuadros —z 66: por debajo de la franja de
+     versión nueva, 70—, NO se cierran solas: «Ver» y «✕») y el panel «Señales» de 10 días. B4: «vale hasta» en oro y
+     «caducada hace N min» atenuada (la tarjeta entera, también). B2: la tarjeta abierta desde el aviso, resaltada. A 375 px
+     todo se parte: nada desborda de lado. */
+  .cfg.campana{position:relative;font-size:14px}
+  .campn{position:absolute;top:-5px;right:-6px;min-width:17px;height:17px;padding:0 4px;border-radius:9px;background:var(--rojo);
+    color:#fff;font:700 10px/17px var(--sans);text-align:center;box-shadow:0 0 0 2px var(--bg)}
+  .avsen{position:fixed;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top) + 64px);z-index:66;
+    display:flex;flex-direction:column;gap:8px;width:min(440px,calc(100vw - 24px));box-sizing:border-box}
+  body.con-vernueva .avsen{top:calc(env(safe-area-inset-top) + 72px + var(--vernueva-alto,48px))}
+  /* v74 rev (jueces): con un cuadro abierto (la hoja de la orden, el panel de señales, el chart…) las tarjetas flotantes NO
+     lo tapan (fijas a 64 px y apiladas hasta 3, tapaban el título, el bróker y el ticker de la orden justo de 9:32 a 9:47):
+     se esconden y queda la campana con su número; al cerrar el cuadro vuelven (siguen en la lista hasta «Ver» o «✕») */
+  body:has(> .modal) .avsen{display:none}
+  .avsenit{display:flex;align-items:flex-start;gap:10px;background:var(--card);color:var(--tx);border:1px solid rgba(231,181,77,.55);
+    border-radius:14px;padding:10px 10px 10px 12px;font-size:13px;line-height:1.4;box-shadow:0 8px 26px rgba(0,0,0,.35);animation:fade .15s ease}
+  .avsenit.nueva{border:2px solid var(--oro)}
+  .avsent{flex:1;min-width:0;overflow-wrap:anywhere}
+  .avsent b{display:block;font-size:13.5px}
+  .avsent span{display:block;color:var(--tx2);font-size:12.5px;margin-top:2px}
+  .avsent .avsenp{color:var(--tx);margin-top:0}
+  .avsens{display:inline-block;margin-top:4px;font-size:12px;font-weight:700}
+  .avsenb{display:flex;gap:6px;flex:none}
+  .avsenver{background:var(--oro);color:#0B0E14;border:0;border-radius:9px;padding:7px 11px;font:700 12.5px var(--sans);cursor:pointer;-webkit-tap-highlight-color:transparent}
+  .avsenx{background:transparent;color:var(--tx2);border:1px solid var(--line);border-radius:9px;padding:7px 9px;font:600 12.5px var(--sans);cursor:pointer;-webkit-tap-highlight-color:transparent}
+  .avsenmas{align-self:center;background:var(--card);color:var(--tx2);border:1px solid var(--line);border-radius:999px;padding:6px 12px;font:600 12px var(--sans);cursor:pointer}
+  .senval{margin-top:5px;font-size:12px;font-weight:700;color:var(--oro)}
+  .senval.cad{color:var(--tx3);font-weight:600}
+  .card.sencad{opacity:.72}
+  .sencadav{margin-top:7px;font-size:12px;color:var(--avoro);overflow-wrap:anywhere}
+  .card.senfoco{box-shadow:0 0 0 2px var(--oro),0 0 22px rgba(231,181,77,.35);opacity:1}
+  .card[data-senal]{transition:box-shadow .35s ease}
+  .aviso.avcontra{color:var(--avoro);font-weight:600}
+  .senpanel{display:flex;flex-direction:column;gap:6px;margin-top:4px}
+  .sendia{margin-top:8px}
+  .senrow{display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 9px;width:100%;box-sizing:border-box;text-align:left;background:var(--card);
+    border:1px solid var(--line);border-radius:11px;padding:9px 11px;font:13px var(--sans);color:var(--tx);overflow-wrap:anywhere}
+  button.senrow{cursor:pointer;-webkit-tap-highlight-color:transparent}
+  button.senrow:active{border-color:var(--oro)}
+  .senrow.q{opacity:.55}
+  .senh{color:var(--tx2)}
+  .sendir{font-size:10.5px;font-weight:700;letter-spacing:.04em;padding:1px 7px;border-radius:999px}
+  .sendir.call{background:rgba(69,208,140,.13);color:var(--verde)}
+  .sendir.put{background:rgba(242,109,95,.13);color:var(--rojo)}
+  .senest{font-size:12px;color:var(--tx3)}
+  .senest.viva{color:var(--oro);font-weight:700}
+  .senq{font-size:11px;color:var(--tx3);border:1px dashed var(--line);border-radius:999px;padding:0 7px}
+  body.con-vernueva #avisoPush:not(:empty){margin-top:calc(var(--vernueva-alto,48px) + 8px)}
+  /* v74 parte 2 (spec76) · PLATAFORMA DEL DÍA y ORDEN LISTA. E1: la etiqueta «Hoy operas en: … · Cambiar» encima de la vista
+     (Informe y Copiloto) y los cuatro botones grandes del cuadro «¿Con qué plataforma operas hoy?» (y de ⚙). E2: la «Orden
+     lista» dentro de la tarjeta de la señal (filas etiqueta · valor · Copiar; el límite se teclea; − / + de contratos) y su
+     línea corta en la tarjeta flotante. A 375 px nada desborda de lado (todo se parte). */
+  .platdiaw{margin:2px 16px 4px}
+  .platdiaw:empty{display:none}
+  @media (min-width:900px){#app.ancho .platdiaw{margin:2px 24px 4px}}
+  /* rev (jueces): con la franja fija de «versión nueva» (body.con-vernueva) la PRIMERA de las de arriba que se ve empieza debajo
+     de ella (la etiqueta «Hoy operas en…» también: quedaba tapada) y las siguientes van pegadas, sin el hueco repetido */
+  body.con-vernueva #platDia:not(:empty){margin-top:calc(var(--vernueva-alto,48px) + 8px)}
+  body.con-vernueva :is(#avisoBrk,#avisoPush,#platDia):not(:empty)~:is(#avisoBrk,#avisoPush,#platDia):not(:empty){margin-top:2px}
+  .platdia{font-size:12.5px;color:var(--tx2);padding:2px 4px;overflow-wrap:anywhere}
+  .platdia b{color:var(--tx)}
+  .platdia[data-plat="ultima"] b,.platdia[data-plat="sin"] b{color:var(--oro)}
+  .platcam{font-weight:700;color:var(--oro);text-decoration:none;white-space:nowrap}
+  .platbtns{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin:10px 0 8px}
+  .platbtn{background:var(--card);border:1px solid var(--line);color:var(--tx);border-radius:14px;padding:16px 10px;min-height:68px;
+    font:700 15px var(--sans);cursor:pointer;text-align:center;overflow-wrap:anywhere;-webkit-tap-highlight-color:transparent}
+  .platbtn small{display:block;margin-top:4px;font-size:10.5px;font-weight:500;color:var(--tx2);line-height:1.3}
+  .platbtn.on{border:2px solid var(--oro);background:rgba(231,181,77,.12)}
+  .platbtn.on small{color:var(--oro)}
+  .ordlista{margin-top:10px;padding:10px 11px;border-radius:12px;background:var(--bg2);border:1px solid rgba(231,181,77,.35);font-size:12.5px;overflow-wrap:anywhere}
+  .ordlista.cad{opacity:.75}
+  .ordlista.vacia{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 10px;color:var(--tx2);border-style:dashed}
+  .olcab{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;margin-bottom:4px}
+  .olcab b{color:var(--oro);font-size:13px}
+  .olalt{margin-left:auto}
+  .olfila{display:flex;align-items:center;gap:8px;padding:4px 0;border-top:1px solid var(--line)}
+  .olk{flex:0 0 92px;color:var(--tx2);font-size:11.5px}
+  .olv{flex:1;min-width:0;display:flex;flex-wrap:wrap;align-items:center;gap:6px;overflow-wrap:anywhere}
+  .olv b{font-size:14px}
+  .olv small{color:var(--tx2)}
+  input.olin{width:88px;max-width:100%;background:var(--card);border:1px solid var(--line);border-radius:9px;padding:7px 9px;color:var(--tx);
+    font:600 15px var(--mono)}
+  input.olin:focus{outline:none;border-color:var(--oro)}
+  .olpm{width:34px;height:32px;border-radius:9px;border:1px solid var(--line);background:var(--card);color:var(--tx);font:700 16px var(--sans);cursor:pointer;
+    -webkit-tap-highlight-color:transparent}
+  .olcp{flex:none;background:transparent;color:var(--oro);border:1px solid rgba(231,181,77,.45);border-radius:9px;padding:6px 10px;font:700 12px var(--sans);
+    cursor:pointer;-webkit-tap-highlight-color:transparent}
+  .olcptodo{display:block;width:100%;margin-top:8px;background:var(--oro);color:#0B0E14;border:0;border-radius:10px;padding:10px;font:700 13px var(--sans);cursor:pointer}
+  .olorig{font-size:11px;color:var(--tx3);margin:0 0 2px 100px}
+  @media (max-width:420px){.olk{flex-basis:78px}.olorig{margin-left:0}}
+  .olsal{margin-top:6px;font-size:12.5px;font-weight:600;color:var(--tx)}
+  .olnota{margin-top:7px;font-size:11px;color:var(--tx3);line-height:1.4}
+  .olbtn{margin-top:8px;display:grid}
+  .avsent .avsenol{color:var(--oro);font-size:12px;font-weight:600}
+  .toast{position:fixed;bottom:96px;left:50%;transform:translateX(-50%);z-index:60;
+    background:var(--tx);color:var(--bg);padding:10px 16px;border-radius:999px;font-size:13px;font-weight:600;
+    box-shadow:0 6px 20px rgba(0,0,0,.3);animation:fade .15s ease}
+  /* charts de Tickers (velas + Bollinger + H-lines) */
+  .chart{margin-top:9px;cursor:pointer;-webkit-tap-highlight-color:transparent}
+  .chart .fila{margin-bottom:4px}
+  .chart svg{display:block;width:100%;height:auto;border-radius:10px;background:var(--bg2);border:1px solid var(--line)}
+  .chart svg text{font-family:var(--mono);font-size:9px}
+  .chart .vacio{padding:26px 14px;border-radius:10px;background:var(--bg2);border:1px solid var(--line)}
+  /* v67 rev69 (juez, iPhone 375 px: «lejos del precio: fuera de este gráfico · el más optimista de los analistas» con nowrap
+     desbordaba la hoja y aplastaba el nombre en «target / alto / 250.00»): el NOMBRE de la línea nunca se parte; el
+     subtítulo, si no cabe al lado, baja a su propia fila (flex-wrap), alineado a la derecha, y se parte por palabras */
+  .hl{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:2px 8px;font-size:12.5px;padding:6px 0;border-top:1px solid var(--line)}
+  .hl:first-child{border-top:none}
+  .hl i{display:inline-block;width:14px;height:0;border-top:2px solid currentColor;vertical-align:middle;margin-right:7px}
+  .hl>span:first-child{white-space:nowrap}
+  .hl .fresco{text-align:right;margin-left:auto;min-width:0;overflow-wrap:anywhere}
+  /* v67: la muestra de una línea del gráfico fuera de él (lista H-LINES, leyenda del gestor): un trocito del lienzo oscuro
+     (el fondo va en línea, CHART_COL.lienzo) con la línea en su color y su trazo, igual en tema claro y oscuro */
+  .hl i.chsw,.gleg span i.chsw,i.chsw{display:inline-block;width:24px;height:11px;border:0;border-radius:3px;vertical-align:middle;
+    margin-right:7px;flex:none;background-size:18px 2px;background-position:center;background-repeat:no-repeat}
+  i.chsw{background-image:linear-gradient(currentColor,currentColor)}
+  i.chsw[data-trazo="guiones"]{background-image:repeating-linear-gradient(90deg,currentColor 0 5px,transparent 5px 7px)}
+  i.chsw[data-trazo="puntos"]{background-image:repeating-linear-gradient(90deg,currentColor 0 2px,transparent 2px 4px)}
+  i.chsw[data-trazo="rayaPunto"]{background-image:repeating-linear-gradient(90deg,currentColor 0 7px,transparent 7px 9px,currentColor 9px 11px,transparent 11px 13px)}
+  .hl.mut{font-size:11px;padding:3px 0}
+  .hl.fuera>span:first-child{opacity:.6}
+  /* v58: editor de tickers EN la pestaña Tickers (agregar / reactivar / quitar) y el botón «Extendido».
+     El campo va a 16 px: por debajo Safari en el iPhone amplía la página al enfocarlo y no vuelve solo. */
+  .tkedit{display:flex;gap:7px;flex-wrap:wrap;align-items:center;margin:2px 0}
+  .tkedit input{flex:1 1 150px;min-width:0;background:var(--card);border:1px solid var(--line);border-radius:11px;padding:9px 10px;color:var(--tx);font-size:16px;font-family:var(--sans)}
+  .tkedit .btnsec{flex:none;padding:9px 12px}
+  .tkedit .err{flex:1 1 100%;text-align:left;min-height:0}
+  .tkedit .err:empty{display:none}
+  .tkoff{color:var(--tx2)}
+  .tkder{display:flex;align-items:center;flex:none}
+  .tkquitar{flex:none;background:transparent;border:1px solid var(--line);color:var(--tx3);border-radius:9px;padding:4px 8px;font-size:12px;cursor:pointer;margin-left:8px}
+  .tkquitar:active{background:var(--card)}
+  .tkconf .mut{color:var(--tx)}
+  .perbtn:disabled{opacity:.45;cursor:not-allowed}
+  /* Diario (v52): tablas compactas con scroll horizontal, chips de período y notas */
+  .tw{overflow-x:auto;-webkit-overflow-scrolling:touch;margin-top:4px}
+  .tbl{width:100%;border-collapse:collapse;font-size:11.5px;white-space:nowrap}
+  .tbl th{font-size:9.5px;font-weight:700;letter-spacing:.06em;color:var(--tx3);text-transform:uppercase;text-align:right;padding:5px 6px;border-bottom:1px solid var(--line)}
+  .tbl td{padding:7px 6px;border-bottom:1px solid var(--line);text-align:right;font-family:var(--mono)}
+  .tbl tr:last-child td{border-bottom:none}
+  .tbl th:first-child,.tbl td:first-child{text-align:left;font-family:var(--sans)}
+  .tbl tr.pick{cursor:pointer}
+  .tbl tr.sel td{background:rgba(231,181,77,.10)}
+  .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+  .chip2{background:var(--card);border:1px solid var(--line);color:var(--tx2);border-radius:999px;padding:9px 12px;font-size:11.5px;font-weight:600;font-family:var(--sans);cursor:pointer;-webkit-tap-highlight-color:transparent}
+  .chip2.on{background:var(--oro);border-color:var(--oro);color:#0B0E14}
+  .chip2 small{font-weight:600;margin-left:5px;font-size:10.5px}
+  /* 16 px: por debajo, Safari en el iPhone amplía la página al enfocar el campo y no vuelve solo */
+  .card textarea{background:var(--bg2);border:1px solid var(--line);border-radius:11px;padding:11px;color:var(--tx);font-size:16px;line-height:1.45;font-family:var(--sans);width:100%;min-height:76px;resize:vertical}
+  .card textarea:focus{outline:none;border-color:var(--oro)}
+  .card select,.card input[type=date]{background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:9px 10px;color:var(--tx);font-size:16px;font-family:var(--sans);width:100%;min-width:0}
+  .tbl-dias td{padding:7px 4px}
+  /* enlaces pequeños con área de toque de 32 px sin cambiar el texto */
+  a.lnk{display:inline-block;padding:10px 8px;margin:-10px -2px;font-size:12px}
+  #tkSym::placeholder{text-transform:none}
+  /* Diario v55: igual a la mesa vieja. En pantallas anchas el envoltorio se ensancha solo con el Diario
+     (#app.ancho); dentro, .diario es un contenedor (@container) y su CSS reacciona al ancho REAL que tiene:
+     en el iPhone tarjetas a dos columnas e historial apilado; en el Mac fila de tarjetas y una sola línea. */
+  @media (min-width:900px){#app.ancho{max-width:1180px} #app.ancho main.vista{padding:8px 24px 96px}}
+  /* v57: la pestaña TICKERS en GRANDE en pantallas anchas (Andrés 2026-09-29, desde el laptop: «están muy
+     chiquitos»): el envoltorio crece hasta 1560 px, las tarjetas van en rejilla (2 columnas desde ~1230 px,
+     3 desde ~1850), el gráfico se dibuja con un viewBox más ancho y alto (velas más grandes y legibles) y la
+     tipografía sube un escalón. En el iPhone nada cambia. La hoja del gráfico (#modalChart) también crece. */
+  @media (min-width:900px){
+    #app.ancho.tk{max-width:1560px}
+    #app.ancho.cta{max-width:1560px}   /* v62 rev2: Cuentas también usa el ancho grande (a 1400 px las 15 columnas, sin desplazar de lado) */
+    #app.tk main.vista{display:grid;grid-template-columns:repeat(auto-fit,minmax(600px,1fr));gap:14px;align-content:start;padding:8px 24px 96px}
+    #app.tk main.vista>#chartSel{grid-column:1/-1;display:flex;gap:12px;flex-wrap:wrap}
+    #app.tk main.vista>#chartSel .periodos{flex:1 1 340px;margin:0}
+    #app.tk main.vista>#chartSel .tkedit{flex:1 1 100%}
+    #app.tk .perbtn{font-size:15px;padding:12px 10px}
+    #app.tk .card{padding:18px 22px;border-radius:18px}
+    #app.tk .card h3{font-size:26px}
+    #app.tk .tg{font-size:14.5px}
+    #app.tk .tend{gap:12px}
+    #app.tk .rango{gap:10px;margin-top:10px}
+    #app.tk .rango>span:first-child{font-size:14px}
+    #app.tk .rango b{font-size:22px}
+    #app.tk .fresco{font-size:12.5px}
+    #app.tk .mut{font-size:14px}
+    #app.tk .chart{margin-top:12px}
+    #app.tk .chart svg text{font-size:10.5px}
+    #modalChart .hoja{max-width:1000px}
+  }
+  .diario{display:flex;flex-direction:column;gap:11px;container-type:inline-size}
+  .diario .etq{font-size:10px;font-weight:700;letter-spacing:.08em;color:var(--tx3);align-self:center;min-width:52px}
+  .dcards{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .dcard{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;min-width:0}
+  .dcard .lb{font-size:10px;font-weight:700;letter-spacing:.08em;color:var(--tx2);text-transform:uppercase}
+  .dcard .vl{font-family:var(--mono);font-size:19px;font-weight:800;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .dcard .sb{font-size:11px;color:var(--tx2);margin-top:2px;line-height:1.35}
+  .histcta{font-size:12px;color:var(--tx2);line-height:1.55;padding:10px 13px}
+  .histcta .hcl{display:block;font-weight:700;color:var(--tx2)}
+  .histcta .hc{display:block}
+  .histcta .hc b{color:var(--tx)}
+  .tbl-res td.util{font-size:14.5px}
+  @container (min-width:860px){
+    .dcards{grid-template-columns:repeat(auto-fill,minmax(168px,1fr))}
+    .histcta .hcl,.histcta .hc{display:inline}
+    .histcta .hc+.hc::before{content:' · ';color:var(--tx3)}
+    .diario .tbl{font-size:12.5px}
+    .diario .tbl td{padding:7px 9px}
+  }
+  /* v75 (spec77 B4): «Patrones» (Cuentas → Patrones) va dentro de .diario (mismo ancho y mismas tarjetas que el Diario). En el
+     teléfono, un bloque debajo de otro; en la computadora (el contenedor ≥ 860 px) de dos en dos, y a lo ancho la balanza, los
+     desgloses (en rejilla) y el simulador (.pfull). La curva es un SVG que ocupa el ancho de su tarjeta. Solo colores de la app. */
+  .patg{display:grid;grid-template-columns:minmax(0,1fr);gap:11px;align-items:start}
+  .patg>section{min-width:0}
+  .patdes{display:grid;grid-template-columns:minmax(0,1fr);gap:11px;align-items:start}
+  .patdes>.card{min-width:0;padding:11px 13px}
+  .patr .patsvg{display:block;width:100%;height:150px;margin:8px 0 2px}
+  .patr .petq{display:block;min-width:0}
+  .patr .ptbl th,.patr .ptbl td{padding:6px 4px}
+  .patr .ptbl td:first-child{white-space:normal;min-width:76px}
+  .patr .dcard .sb{overflow-wrap:anywhere}
+  .pataviso{margin-top:9px;border:1px solid var(--oro);border-radius:11px;padding:8px 11px;font-size:12px;line-height:1.45;color:var(--tx)}
+  @container (min-width:860px){
+    .patg{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .patg>.pfull{grid-column:1/-1}
+    .patdes{grid-template-columns:repeat(auto-fill,minmax(330px,1fr))}
+    .patr .pbal .dcards{grid-template-columns:repeat(4,minmax(0,1fr))}
+    .patr .patsvg{height:190px}
+  }
+  /* v62: la vista «Cuentas» con todo el detalle (Andrés 2026-10-11: «dame más detalles y completa la pantalla en la
+     computadora»). En el teléfono: tiles a 2 columnas (.dcards), «por activo» y «por bróker» apilados y el historial en
+     tarjetas con el desglose plegable. En la computadora (≥ 900 px, #app.ancho.cta hasta 1560 px, v62 rev2): brókeres en rejilla,
+     los tiles en una fila, las dos tablas lado a lado y el historial como TABLA en su propio panel de casi toda la altura
+     de la ventana: el encabezado queda fijo al desplazar (sticky dentro del panel) y, si la ventana es estrecha (900 a
+     ~1200 px), la tabla se desplaza de lado dentro del panel en vez de salirse de la tarjeta (nunca la página).
+     v62 rev2: en la tabla, Acción / Strike vs acción / Señal / P&L van en CORTO (una línea .c1 sin partir y, debajo, las
+     etiquetas cortas en .csub); el texto largo de la tarjeta queda en el title de la celda. */
+  .ctav{display:flex;flex-direction:column;gap:11px}
+  .ctabrk,.ctados{display:grid;grid-template-columns:1fr;gap:11px}
+  .ctalista{display:flex;flex-direction:column;gap:11px}   /* v62 rev: las tarjetas en su lista, para que «ver más» las AÑADA */
+  .dcard .vl.vl2{font-size:15px}
+  /* v62 rev: «MEJOR / PEOR» a 1400 px cortaba la cifra («$530 / -$1,…», que se lee −$1): los dos valores parten en la «/»
+     y cada uno queda entero */
+  .ctav .dcard .vl.vl2{white-space:normal;overflow:visible;text-overflow:clip;line-height:1.25}
+  .ctav .dcard .vl.vl2 span{white-space:nowrap}
+  .cdesg .tbl td,.cdesg .tbl th{padding:6px 5px}
+  .ctasen{margin-top:8px;font-size:12px;line-height:1.4}
+  .ctav .hist b span{font-size:10px;font-weight:500;letter-spacing:0;text-transform:none}   /* «(15 min)» dentro de un dato no es una etiqueta */
+  .ctasen>span:first-child{font-size:9.5px;font-weight:700;letter-spacing:.06em;color:var(--tx3);text-transform:uppercase;margin-right:7px}
+  .ctram{margin-top:8px;font-size:11.5px;color:var(--tx2)}
+  .ctram summary{cursor:pointer;color:var(--oro);font-weight:600;padding:6px 0;-webkit-tap-highlight-color:transparent}
+  .ctramo{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,.5fr) minmax(0,1.4fr) minmax(0,1fr);gap:6px;padding:5px 0;border-top:1px solid var(--line)}
+  .ctramo b{text-align:right}
+  .ctramo .ctspot{grid-column:1/-1;font-size:10.5px;color:var(--tx3);margin-top:-3px}   /* v62 rev: la acción de ESA ida y vuelta */
+  .ctabla{padding:0 8px 8px;overflow:auto;max-height:calc(100dvh - 110px);overscroll-behavior-x:contain}
+  .ctbl{width:100%;border-collapse:separate;border-spacing:0;font-size:11.5px}
+  .ctbl th{position:sticky;top:0;z-index:2;background:var(--card);font-size:9.5px;font-weight:700;letter-spacing:.05em;color:var(--tx3);text-transform:uppercase;text-align:right;padding:8px 4px 6px;border-bottom:1px solid var(--line);vertical-align:bottom}
+  .ctbl th.l{text-align:left}
+  .ctbl th small{display:block;font-size:8.5px;font-weight:600;letter-spacing:.02em;text-transform:none;margin-top:1px}
+  .ctbl td{padding:7px 4px;border-bottom:1px solid var(--line);text-align:right;font-family:var(--mono);white-space:nowrap;vertical-align:top}
+  .ctbl td:nth-child(-n+3){text-align:left}
+  .ctbl td.ctxt{white-space:normal;text-align:left;font-family:var(--sans);min-width:92px}
+  .ctbl td.ctxt .c1{display:block;white-space:nowrap;font-variant-numeric:tabular-nums}   /* «$387.31 → $385.42 (-0.49 %)» · «392.5 · +$5.08 (+1.31 %) fuera» en UNA línea */
+  .ctbl td.ctxt.csen{white-space:nowrap;min-width:0;font-family:var(--mono)}       /* «E5 · 9:31» o «—» */
+  .ctbl .csub{display:block;font-size:10px;color:var(--tx3);margin-top:2px;line-height:1.3;white-space:normal}
+  .ctbl td:not(.ctxt) .csub{white-space:nowrap}                                     /* «bruto $X» / «sin comisión» en una sola línea */
+  .ctbl tr.cdet td{padding:0 8px 8px;text-align:left;font-family:var(--sans);white-space:normal}
+  .ctbl tr.crow:has(+ tr.cdet) td{border-bottom:none}
+  .ctbl tr.crow:hover td{background:rgba(231,181,77,.06)}
+  @media (min-width:900px){
+    #app.cta .ctabrk{grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
+    #app.cta .ctabrk>.ctatot{grid-column:1/-1;display:flex;align-items:baseline;gap:16px;flex-wrap:wrap}
+    #app.cta .ctav .dcards{grid-template-columns:repeat(auto-fill,minmax(128px,1fr))}
+    #app.cta .ctados{grid-template-columns:1fr 1fr;align-items:start}
+  }
+  /* v63: el INFORME con más detalle y a pantalla completa en la computadora (Andrés 2026-10-12, desde el laptop: todo en la
+     columna de 440 px en una pantalla de 2000). Señal: con el Plan 10% «Tu plan (manda)» PRIMERO y en grande (.gtcplan) y la
+     doctrina del curso debajo, pequeña y gris (.gtcdoc) — igual en el Copiloto; debajo del motivo, el detalle (.infdet:
+     estrategia, hora, la acción al sonar, rango, contrato). Ticker: los números del día en una línea en el teléfono
+     (.infdet1) y en casillas en la computadora (.infnum). En ≥ 900 px (#app.ancho.inf hasta 1560 px): fila de tres tarjetas
+     (.infarriba), señales en rejilla de 2 (.infsen) y tickers en rejilla de 3 con su mini gráfico de hoy (.inftk). Los
+     envoltorios solo existen en la computadora; si quedan un instante en una ventana estrecha (resize), son una columna. */
+  .gtcplan{margin-top:7px;color:var(--azul);font-size:14px;font-weight:700;line-height:1.4}
+  .gtcdoc{margin-top:3px;color:var(--tx3);font-size:11px;line-height:1.4}
+  .infdet{display:flex;flex-wrap:wrap;gap:3px 12px;margin-top:7px;font-size:11.5px;color:var(--tx2);line-height:1.45}
+  .infdet b{color:var(--tx);font-family:var(--mono);font-weight:700}
+  .infdet1{margin-top:7px;font-size:11.5px}
+  .infdet1 b{color:var(--tx);font-family:var(--mono)}
+  .infnum{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px 12px;margin-top:10px}
+  .infnum>div{display:flex;flex-direction:column;gap:1px;min-width:0}
+  .infnum span{font-size:9.5px;font-weight:700;letter-spacing:.06em;color:var(--tx3);text-transform:uppercase;white-space:nowrap}
+  .infnum b{font-size:14px;white-space:nowrap}
+  .infnum .infcamb{grid-column:span 2}                      /* fila 1: spot y el cambio · fila 2: apertura, máx y mín de hoy */
+  .infnum .infhoy{grid-column:1/-1}
+  .infnum .infhoy b{font-size:12.5px;color:var(--tx2);font-weight:600}
+  .infchart .fila>.fresco:first-child{white-space:nowrap}
+  .infav>div{margin-top:2px}
+  .infarriba,.infsen,.inftk{display:flex;flex-direction:column;gap:11px}
+  @media (min-width:900px){
+    #app.ancho.inf{max-width:1560px}
+    #app.ancho.inf main.vista{gap:14px}
+    #app.ancho.inf .infarriba{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;align-items:stretch}
+    #app.ancho.inf .infsen{display:grid;grid-template-columns:repeat(auto-fit,minmax(460px,1fr));gap:14px;align-items:start}
+    #app.ancho.inf .infsen>.sec,#app.ancho.inf .infsen>.vacio,#app.ancho.inf .infsen>.fresco{grid-column:1/-1}
+    /* v63 rev: auto-fit no colapsa ninguna pista porque el encabezado (1/-1) las ocupa todas: una señal SOLA (lo normal,
+       detrás del encabezado) llena la fila en vez de dejar media vacía */
+    #app.ancho.inf .infsen>.card:nth-child(2):last-child{grid-column:1/-1}
+    #app.ancho.inf .inftk{display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:14px;align-items:start}
+    #app.ancho.inf .card{padding:16px 20px;border-radius:18px}
+    #app.ancho.inf .card h3{font-size:19px}
+    #app.ancho.inf .mut{font-size:13.5px}
+    #app.ancho.inf .fresco{font-size:11px}
+    #app.ancho.inf .tg{font-size:12.5px}
+    #app.ancho.inf .tend{gap:10px}
+    #app.ancho.inf .rango b{font-size:16px}
+    #app.ancho.inf .infdet{font-size:12.5px}
+    #app.ancho.inf .gtcplan{font-size:16px}
+    #app.ancho.inf .gtcdoc{font-size:11.5px}
+    #app.ancho.inf .sec{font-size:11.5px}
+  }
+  /* Gestor de posiciones v55 (igual al de la mesa vieja): la TABLA de 10 columnas en Mac (≥ 900 px,
+     dentro de #app.ancho) y el mismo bloque en cada tarjeta en iPhone. */
+  .gtbl{width:100%;border-collapse:collapse;font-size:11.5px;white-space:nowrap}
+  .gtbl th{font-size:9.5px;font-weight:700;letter-spacing:.06em;color:var(--tx3);text-transform:uppercase;text-align:left;padding:6px 6px;border-bottom:1px solid var(--line)}
+  .gtbl td{padding:8px 5px 5px;vertical-align:top}
+  .gtbl tr.grow td{border-top:1px solid var(--line)}
+  .gtbl tr.grow td:first-child{white-space:normal;max-width:150px}
+  .gtbl tr.gdet td{padding:0 6px 10px;white-space:normal;font-size:11.5px;color:var(--tx2)}
+  .gtbl tr.gdet .aviso{margin-top:6px}
+  .gtbl tr.hot td{background:rgba(242,109,95,.07)}
+  .gtbl tr.dormida td{background:rgba(242,109,95,.13);opacity:.75}
+  .gtbl td.gparams{white-space:nowrap}
+  .gtbl .gp1,.gtbl .gp2{display:block}
+  .gtbl .gp2{margin-top:5px}
+  .gtbl .gchips{flex-direction:column;align-items:flex-start;gap:4px}
+  .gtbl .gsalta{min-width:128px}
+  .gsub2{display:block;font-size:10px;color:var(--tx3);white-space:nowrap;margin-top:2px;line-height:1.3}
+  .gl{font-size:11px;color:var(--tx2)}
+  .gin{width:52px;padding:4px 5px;font-size:12px;border-radius:8px;background:var(--bg2);border:1px solid var(--line);color:var(--tx);font-family:var(--mono);min-width:0;display:inline-block;-moz-appearance:textfield}
+  .gin::-webkit-inner-spin-button,.gin::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+  .gin:focus{outline:none;border-color:var(--oro)}
+  .gchk{font-size:11.5px;color:var(--tx);white-space:nowrap;cursor:pointer;margin-left:6px;display:inline-flex;align-items:center;gap:4px}
+  .gchk input,.gact{width:auto;height:auto;margin:0;accent-color:var(--oro);vertical-align:middle}
+  .gchips{display:inline-flex;gap:4px;flex-wrap:wrap}
+  .gchip{background:var(--card);border:1px solid var(--line);color:var(--tx2);border-radius:999px;padding:5px 9px;font-size:11px;font-weight:700;font-family:var(--sans);cursor:pointer;-webkit-tap-highlight-color:transparent}
+  .gchip.on{background:var(--oro);border-color:var(--oro);color:#0B0E14}
+  .gbrk{font-size:9px;border:1px solid var(--tx3);border-radius:4px;padding:0 4px;margin-left:5px;color:var(--tx2);vertical-align:middle;font-weight:600}
+  .gvender{background:var(--rojo);color:#fff;border:none;border-radius:9px;padding:8px 10px;font-size:12px;font-weight:700;font-family:var(--sans);cursor:pointer;white-space:nowrap}
+  .gtbl .gvender{white-space:normal;max-width:96px;line-height:1.25}
+  .gbarra .gnums{display:flex;gap:22px;flex-wrap:wrap;align-items:baseline;margin-top:6px}
+  .gbarra .gnums b{font-family:var(--mono);font-size:19px;margin-left:8px}
+  .gbarra .gnums .gl{font-size:10.5px;letter-spacing:.05em;font-weight:700}
+  .gbarra .gnums .gsub2{margin-left:8px}
+  .gest{margin-top:9px;padding:9px 10px;border-radius:11px;background:var(--bg2);border:1px solid var(--line)}
+  .gest.dormida{background:rgba(242,109,95,.10);border-color:rgba(242,109,95,.4)}
+  .gest .gparams{display:flex;flex-wrap:wrap;align-items:center;gap:4px;row-gap:7px}
+  .gest .gsalta b{font-size:17px}
+  .gest .gsalta .gsub2{white-space:normal}
+  .card.dormida{background:rgba(242,109,95,.08);border-color:rgba(242,109,95,.45)}
+  .gcard .gchipbar{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;align-items:center}
+  .gchart{margin-top:8px;touch-action:pan-y;cursor:grab;user-select:none;-webkit-user-select:none}
+  .gchart:active{cursor:grabbing}
+  .gchart svg{display:block;width:100%;height:auto;border-radius:10px;background:var(--bg2);border:1px solid var(--line)}
+  .gchart svg text{font-family:var(--mono);font-size:9px}
+  .gchart .vacio{padding:26px 14px;border-radius:10px;background:var(--bg2);border:1px solid var(--line)}
+  .gleg{display:flex;gap:10px;flex-wrap:wrap;font-size:11px;margin-top:8px;align-items:center}
+  .gleg span i{display:inline-block;width:14px;height:0;border-top:2px solid currentColor;vertical-align:middle;margin-right:5px}
+  .gleg span.prima i{border-top-style:dotted}
+  .gleg span.fuera{opacity:.6}   /* v67 rev69: la línea que el gráfico de al lado no dibujó */
+  .gin[disabled],.gchip[disabled]{opacity:.45;cursor:not-allowed}
+  /* iPhone (< 900 px): controles del gestor y del gráfico con área de toque (≥ 32 px; la casilla Activo decide si una
+     posición queda sin vigilancia y medía 13 px). En Mac las reglas de arriba siguen tal cual. */
+  @media (max-width:899px){
+    .gchip{padding:9px 12px;font-size:12px;min-height:34px}
+    .gin{padding:8px 6px;font-size:14px;min-height:34px;width:58px}
+    .gvender{padding:10px 13px;font-size:13px;min-height:36px}
+    .gchk{padding:8px 6px;margin:-8px 0 -8px 0;min-height:34px}
+    .gchk input,.gact{width:22px;height:22px}
+  }
+</style>
+<style>
+  body{padding:22px 18px 60px}
+  .tablero{display:flex;flex-direction:column;gap:30px;align-items:flex-start;max-width:none}
+  .caso{flex:none}
+  .caso > h2{font-family:'Newsreader',Georgia,serif;font-size:17px;font-weight:600;margin:0 0 3px;color:var(--tx)}
+  .caso > p{margin:0 0 9px;color:var(--tx2);font-size:11.5px;line-height:1.5;max-width:900px}
+  .marco{background:var(--bg);border:1px solid var(--line);border-radius:18px;padding:10px 16px 18px;display:flex;flex-direction:column;gap:11px;box-sizing:border-box}
+  .marco.ancho{padding:10px 24px 18px}
+  .cab{font-family:'Newsreader',Georgia,serif;font-size:21px;color:var(--tx);margin:2px 0 0}
+  .nota{max-width:1240px;margin:0 0 20px;color:var(--tx2);font-size:12.5px;line-height:1.55}
+  .nota b{color:var(--tx)}
+</style></head><body>
+<h1 style="font-family:'Newsreader',Georgia,serif;font-weight:600;font-size:26px;margin:0 0 6px">Mesa de Mercado 2.0 · v75 · PATRONES</h1>
+<p class="nota">Dibujado evaluando <b>app/main.js entero</b> en un DOM de juguete con un Supabase falso (libro de fills <b>inventado</b>, octubre → diciembre 2026) y el CSS real de <code>index.html</code>. Tema oscuro; sin fuentes externas ni ninguna llamada de red. Nada en este camino arma ni envía órdenes.</p>
+<div class="tablero">
+  <section class="caso" style="width:390px"><h2>iPhone · 390 px · Cuentas → Patrones · todo el historial</h2><p>La vista REAL (vistaPatrones) sobre un libro de fills inventado, con «Ocultar pérdidas» ENCENDIDO: la línea fija arriba y los números con todas las operaciones. Los bloques en el orden de la spec, uno debajo de otro; las tablas se desplazan de lado dentro de su tarjeta si no caben.</p>
+    <div class="marco " style="width:390px"><div class="cab">Cuentas y diario</div><div class="diario patr"><div class="periodos" id="selCuentas">
+    <button class="perbtn" onclick="MZ.cuentasVista('diario')">Diario</button>
+    <button class="perbtn on" onclick="MZ.cuentasVista('patrones')">Patrones</button>
+    <button class="perbtn" onclick="MZ.cuentasVista('cuentas')">Cuentas</button></div><div class="card" id="patrOc" style="border-color:var(--oro);padding:9px 12px;margin:6px 0;font-size:12.5px">Patrones cuenta todas tus operaciones, también las que el Diario oculta.</div><div class="card">
+    <div class="fila"><h3>Período</h3><span class="fresco">todo el historial</span></div>
+    <div class="chips"><span class="etq">PERÍODO</span>
+      <button class="chip2 on" onclick="MZ.diarioPeriodo('todo')">Todo el historial</button>
+      <button class="chip2" onclick="MZ.diarioPeriodoRapido('dia','2026-12-13')" title="">Hoy</button>
+      <button class="chip2" onclick="MZ.diarioPeriodoRapido('mes','2026-12')" title="">Este mes</button>
+      <button class="chip2" onclick="MZ.diarioPeriodoRapido('sem','2026-12-07')" title="">Esta semana</button>
+      <button class="chip2" onclick="MZ.diarioPeriodo('mes','2026-12')" title="22 operaciones · toca varios meses para sumarlos">diciembre 2026<small style="color:var(--rojo)">-$3,019</small></button><button class="chip2" onclick="MZ.diarioPeriodo('mes','2026-11')" title="41 operaciones · toca varios meses para sumarlos">noviembre 2026<small style="color:var(--rojo)">-$8,700</small></button><button class="chip2" onclick="MZ.diarioPeriodo('mes','2026-10')" title="49 operaciones · toca varios meses para sumarlos">octubre 2026<small style="color:var(--rojo)">-$2,348</small></button></div>
+    <div class="chips"><span class="etq">SEMANAS</span><button class="chip2" onclick="MZ.diarioPeriodo('sem','2026-12-07')" title="del 2026-12-07 al 2026-12-11 · 13 operaciones · toca varias para sumarlas">7–11 dic<small style="color:var(--rojo)">-$1,481</small></button><button class="chip2" onclick="MZ.diarioPeriodo('sem','2026-11-30')" title="del 2026-11-30 al 2026-12-04 · 10 operaciones · toca varias para sumarlas">30 nov – 4 dic<small style="color:var(--rojo)">-$1,524</small></button><button class="chip2" onclick="MZ.diarioPeriodo('sem','2026-11-23')" title="del 2026-11-23 al 2026-11-27 · 12 operaciones · toca varias para sumarlas">23–27 nov<small style="color:var(--rojo)">-$1,211</small></button><button class="chip2" onclick="MZ.diarioPeriodo('sem','2026-11-16')" title="del 2026-11-16 al 2026-11-20 · 9 operaciones · toca varias para sumarlas">16–20 nov<small style="color:var(--rojo)">-$329</small></button><button class="chip2" onclick="MZ.diarioPeriodo('sem','2026-11-09')" title="del 2026-11-09 al 2026-11-13 · 7 operaciones · toca varias para sumarlas">9–13 nov<small style="color:var(--rojo)">-$6,325</small></button><button class="chip2" onclick="MZ.diarioPeriodo('sem','2026-11-02')" title="del 2026-11-02 al 2026-11-06 · 12 operaciones · toca varias para sumarlas">2–6 nov<small style="color:var(--rojo)">-$850</small></button><button class="chip2" onclick="MZ.diarioPeriodo('sem','2026-10-26')" title="del 2026-10-26 al 2026-10-30 · 15 operaciones · toca varias para sumarlas">26–30 oct<small style="color:var(--rojo)">-$645</small></button><button class="chip2" onclick="MZ.diarioPeriodo('sem','2026-10-19')" title="del 2026-10-19 al 2026-10-23 · 9 operaciones · toca varias para sumarlas">19–23 oct<small style="color:var(--verde)">+$286</small></button>
+      <span class="fresco" style="align-self:center">las 8 más recientes · elige un mes para ver todas sus semanas</span></div>
+    <div class="chips" style="align-items:center"><span class="etq">RANGO A MEDIDA</span>
+      <input type="date" id="dDesde" value="" style="flex:1;min-width:128px" onchange="MZ.diarioRangoTmp('desde', this.value)">
+      <span class="mut">→</span>
+      <input type="date" id="dHasta" value="" style="flex:1;min-width:128px" onchange="MZ.diarioRangoTmp('hasta', this.value)">
+      <button class="btnsec" style="flex:none;padding:9px 12px" onclick="MZ.diarioRango()">Ver</button></div>
+  </div><div class="fresco" style="padding:0 4px">112 viajes cerrados del 1 oct al 11 dic (fecha de salida) · los mismos viajes del Diario, con todas sus operaciones · resultado con comisiones</div><div class="patg"><section class="card pfull pbal" data-b="balanza"><div class="fila"><h3>La balanza</h3><span class="fresco">112 viajes · 52 días</span></div>
+    <div class="dcards" style="margin-top:8px">
+      <div class="dcard"><div class="lb">ACIERTO</div><div class="vl" style="color:var(--tx)">54.5 %</div><div class="sb">61 de 112 en verde · al 95 %: 44.4 % a 64.5 %</div></div>
+      <div class="dcard"><div class="lb">ACIERTO NECESARIO</div><div class="vl" style="color:var(--tx)">74.0 %</div><div class="sb">para no perder con estas medias: |perdedora| ÷ (ganadora + |perdedora|)</div></div>
+      <div class="dcard"><div class="lb">GANADORA MEDIA</div><div class="vl" style="color:var(--verde)">+$167.17</div><div class="sb">61 ganadoras</div></div>
+      <div class="dcard"><div class="lb">PERDEDORA MEDIA</div><div class="vl" style="color:var(--rojo)">-$475.75</div><div class="sb">51 perdedoras · ratio 0.35</div></div>
+      <div class="dcard"><div class="lb">POR VIAJE</div><div class="vl" style="color:var(--rojo)">-$125.59</div><div class="sb">resultado medio · al 95 %: -$225.89 a -$25.29 · cada 10 viajes -$1,255.92</div></div>
+      <div class="dcard"><div class="lb">VIAJE MEDIANO</div><div class="vl" style="color:var(--verde)">+$14.00</div><div class="sb">la mitad de los viajes queda por encima y la otra mitad por debajo</div></div>
+      <div class="dcard"><div class="lb">PROFIT FACTOR</div><div class="vl" style="color:var(--tx)">0.42</div><div class="sb">lo ganado ÷ lo perdido</div></div>
+      <div class="dcard"><div class="lb">TOTAL</div><div class="vl" style="color:var(--rojo)">-$14,066.25</div><div class="sb">con comisiones</div></div>
+    </div>
+    <div class="fresco" style="margin-top:6px">Un viaje va de la primera compra a quedar en cero; acierto = viajes que ganaron. Los intervalos cuentan por días (los viajes de un mismo día no son independientes).</div>
+    <div class="mut" style="margin-top:6px">Con estas medias, el acierto que necesitas para no perder es 74.0 %; el tuyo es 54.5 %.</div></section><section class="card" data-b="cero"><h3>Dos formas de quedar en cero</h3>
+    <div class="mut">Con el mismo acierto (54.5 % de los viajes que no quedaron en $0), el resultado medio por viaje queda en cero con una de estas dos:</div>
+    <div class="dcards" style="margin-top:8px"><div class="dcard"><div class="lb">PERDEDORA MEDIA QUE NO PASE DE</div><div class="vl" style="color:var(--rojo)">-$199.95</div><div class="sb">hoy -$475.75</div></div>
+      <div class="dcard"><div class="lb">O GANADORA MEDIA DE AL MENOS</div><div class="vl" style="color:var(--verde)">+$397.76</div><div class="sb">hoy +$167.17</div></div></div></section><section class="card" data-b="curva"><div class="fila"><h3>Curva y caída</h3><span class="fresco">acumulado viaje a viaje, en orden de salida</span></div>
+    <svg class="patsvg" viewBox="0 0 1000 200" preserveAspectRatio="none" role="img" aria-label="Resultado acumulado viaje a viaje, de -$14,382.05 a +$732.20"><line x1="0" x2="1000" y1="16.9" y2="16.9" style="stroke:var(--tx3);stroke-width:1;stroke-dasharray:4 4" vector-effect="non-scaling-stroke"/><polyline points="0,16.9 8.9,13.9 17.9,12.2 26.8,10 35.7,9.5 44.6,9.3 53.6,8 62.5,15.3 71.4,15.2 80.4,18 89.3,22.9 98.2,25 107.1,24.7 116.1,23.5 125,21 133.9,20.1 142.9,22.5 151.8,21 160.7,20 169.6,21 178.6,18.4 187.5,33.4 196.4,41.8 205.4,39.3 214.3,43.2 223.2,41.1 232.1,39.3 241.1,37.5 250,36.8 258.9,38.3 267.9,34.5 276.8,42 285.7,42.5 294.6,39.5 303.6,37.6 312.5,35 321.4,33.8 330.4,29.7 339.3,32 348.2,31.1 357.1,32.6 366.1,33.5 375,29.7 383.9,28.7 392.9,32.1 401.8,33.1 410.7,34.9 419.6,45.1 428.6,46.7 437.5,45.5 446.4,42.4 455.4,50.7 464.3,49.8 473.2,51.1 482.1,47.8 491.1,53.2 500,50.7 508.9,46.9 517.9,46.2 526.8,45.8 535.7,47.9 544.6,55.8 553.6,55.3 562.5,61.6 571.4,63.5 580.4,94.8 589.3,97.5 598.2,99.6 607.1,132.8 616.1,129.7 625,127.6 633.9,122 642.9,127.6 651.8,130.2 660.7,139.3 669.6,133.6 678.6,133.3 687.5,136.8 696.4,144.1 705.4,143.4 714.3,144.8 723.2,144.6 732.1,154.5 741.1,148.8 750,148.4 758.9,152.6 767.9,151.1 776.8,146.8 785.7,148.4 794.6,151.6 803.6,151.4 812.5,151.2 821.4,150.6 830.4,140.3 839.3,136.1 848.2,130.1 857.1,148.1 866.1,158 875,168.6 883.9,170.1 892.9,171.9 901.8,171.7 910.7,173.1 919.6,183 928.6,182.7 937.5,192 946.4,190 955.4,191.3 964.3,191.2 973.2,191.9 982.1,191.8 991.1,190 1000,188.2" style="fill:none;stroke:var(--oro);stroke-width:1.8;stroke-linejoin:round" vector-effect="non-scaling-stroke"/><polyline points="53.6,8 62.5,15.3 71.4,15.2 80.4,18 89.3,22.9 98.2,25 107.1,24.7 116.1,23.5 125,21 133.9,20.1 142.9,22.5 151.8,21 160.7,20 169.6,21 178.6,18.4 187.5,33.4 196.4,41.8 205.4,39.3 214.3,43.2 223.2,41.1 232.1,39.3 241.1,37.5 250,36.8 258.9,38.3 267.9,34.5 276.8,42 285.7,42.5 294.6,39.5 303.6,37.6 312.5,35 321.4,33.8 330.4,29.7 339.3,32 348.2,31.1 357.1,32.6 366.1,33.5 375,29.7 383.9,28.7 392.9,32.1 401.8,33.1 410.7,34.9 419.6,45.1 428.6,46.7 437.5,45.5 446.4,42.4 455.4,50.7 464.3,49.8 473.2,51.1 482.1,47.8 491.1,53.2 500,50.7 508.9,46.9 517.9,46.2 526.8,45.8 535.7,47.9 544.6,55.8 553.6,55.3 562.5,61.6 571.4,63.5 580.4,94.8 589.3,97.5 598.2,99.6 607.1,132.8 616.1,129.7 625,127.6 633.9,122 642.9,127.6 651.8,130.2 660.7,139.3 669.6,133.6 678.6,133.3 687.5,136.8 696.4,144.1 705.4,143.4 714.3,144.8 723.2,144.6 732.1,154.5 741.1,148.8 750,148.4 758.9,152.6 767.9,151.1 776.8,146.8 785.7,148.4 794.6,151.6 803.6,151.4 812.5,151.2 821.4,150.6 830.4,140.3 839.3,136.1 848.2,130.1 857.1,148.1 866.1,158 875,168.6 883.9,170.1 892.9,171.9 901.8,171.7 910.7,173.1 919.6,183 928.6,182.7 937.5,192" style="fill:none;stroke:var(--rojo);stroke-width:2.4;stroke-linejoin:round" vector-effect="non-scaling-stroke"/></svg>
+    <div class="fresco" style="display:flex;justify-content:space-between;gap:8px"><span>mín. -$14,382.05</span><span>final -$14,066.25</span><span>máx. +$732.20</span></div>
+    <div class="mut" style="margin-top:6px">Máxima caída: <b style="color:var(--rojo)">-$15,114.25</b>, del pico del 6-oct (+$732.20) al fondo del 9-dic (-$14,382.05).</div>
+    <div class="mut" style="margin-top:6px">Rachas: la mejor, 6 ganadoras seguidas; la peor, 6 perdedoras seguidas. Con tu acierto (54.5 %), en 112 viajes lo normal es una peor racha de 5 (hasta 8 en el 95 % de los casos).</div></section><section class="card" data-b="cola"><div class="fila"><h3>La cola</h3><span class="fresco">el 2.5 % de los viajes (al menos 5)</span></div>
+    <div class="mut">Los 5 peores viajes suman <b style="color:var(--rojo)">-$8,888.40</b>. Los otros 107 suman <b style="color:var(--rojo)">-$5,177.85</b>; sin esos 5, el resultado medio por viaje sería -$48.39 (con ellos, -$125.59).</div>
+    <a href="#" class="lnk" onclick="MZ.patronesCola();return false">Ver los 5</a></section><section class="card" data-b="corte"><div class="fila"><h3>Tu corte</h3><span class="fresco">Plan 10% · −20 %</span></div>
+    <div class="mut">43 viajes cerraron en −20 % o peor (sobre lo que costaron, sin comisiones) y sumaron <b style="color:var(--rojo)">-$22,975.05</b>. Cortando exactamente en −20 %, esos mismos habrían sumado <b style="color:var(--rojo)">-$9,754.65</b> (diferencia +$13,220.40).</div>
+    <div class="mut" style="margin-top:6px">Vencieron sin venderse (todo o en parte): 8 viajes, que sumaron <b style="color:var(--rojo)">-$6,127.95</b>.</div>
+    <div class="pataviso">Es una estimación: solo se conocen la entrada y la salida. Una ganadora que antes bajó hasta tu corte también se habría cortado, y una perdedora que antes subió hasta tu toma también se habría cerrado en ganancia. Con tus datos, el resultado del corte puede cambiar hasta de signo.</div></section><section class="card" data-b="despues"><div class="fila"><h3>Después de una pérdida</h3><span class="fresco">la siguiente entrada del mismo día</span></div>
+    <div class="tw"><table class="tbl ptbl"><tr><th>Entrada</th><th>Viajes</th><th>Acierto</th><th>$ / viaje</th></tr>
+    <tr><td>Tras una pérdida</td><td>20</td><td>55.0 %</td><td style="color:var(--rojo)">-$48.18</td></tr><tr><td>Tras una ganancia</td><td>38</td><td>57.9 %</td><td style="color:var(--rojo)">-$58.88</td></tr><tr><td>Primera del día</td><td>52</td><td>51.9 %</td><td style="color:var(--rojo)">-$200.51</td></tr><tr><td>Con otra aún abierta</td><td>2</td><td>50.0 %</td><td style="color:var(--rojo)">-$219.45</td></tr>
+  </table></div>
+    <div class="mut" style="margin-top:6px">Tras una pérdida, la siguiente entrada llegó a los 50 min (mediana); 2 veces en 5 min o menos.</div>
+    <div class="tw" style="margin-top:6px"><table class="tbl"><tr><th>Por días</th><th>Días</th><th>$ por día</th></tr>
+      <tr><td>Paraste tras la 1.ª pérdida</td><td>19</td><td style="color:var(--rojo)">-$616.46</td></tr><tr><td>Seguiste tras una pérdida</td><td>16</td><td style="color:var(--rojo)">-$552.85</td></tr><tr><td>Sin pérdidas</td><td>17</td><td style="color:var(--verde)">+$381.88</td></tr></table></div></section><section class="card" data-b="tamano"><div class="fila"><h3>Tamaño</h3><span class="fresco">al ganar y al perder</span></div>
+    <div class="tw"><table class="tbl"><tr><th></th><th>Ganadoras</th><th>Perdedoras</th></tr>
+      <tr><td>Viajes</td><td>61</td><td>51</td></tr><tr><td>Contratos (media)</td><td>6.2</td><td>6.8</td></tr><tr><td>Contratos (mediana)</td><td>5</td><td>5</td></tr>
+      <tr><td>Costo medio</td><td>$920.69</td><td>$1,086.16</td></tr><tr><td>Costo mediano</td><td>$632.00</td><td>$678.00</td></tr></table></div></section><section class="card" data-b="senal"><div class="fila"><h3>Con señal / sin señal</h3><span class="fresco">señales de la Mesa del período</span></div>
+    <div class="tw"><table class="tbl ptbl"><tr><th>Entrada</th><th>Viajes</th><th>Acierto</th><th>$ / viaje</th></tr>
+    <tr><td>Siguiendo una señal <small class="fresco">n pequeño</small></td><td>15</td><td>33.3 %</td><td style="color:var(--rojo)">-$320.77</td></tr><tr><td>Sin señal</td><td>94</td><td>56.4 %</td><td style="color:var(--rojo)">-$101.39</td></tr><tr><td>Contra la señal <small class="fresco">n pequeño</small></td><td>3</td><td>100.0 %</td><td style="color:var(--verde)">+$92.13</td></tr>
+  </table></div>
+    <div class="fresco" style="margin-top:6px">Sigue una señal: mismo símbolo y misma dirección, entrando en los 60 min siguientes a que sonó; contra: solo las había en la dirección opuesta.</div></section><section class="pfull" data-b="desgloses"><div class="sec">DESGLOSES <span class="fresco" style="letter-spacing:0;font-weight:500">Con menos de 20 viajes, orientativo. (en gris)</span></div>
+    <div class="patdes"><div class="card" data-d="direccion"><h3 style="font-size:14px">Call / Put</h3>
+    <div class="tw"><table class="tbl ptbl"><tr><th></th><th>Viajes</th><th>Acierto</th><th>$ / viaje</th><th>Total</th></tr>
+    <tr><td>Call</td><td>76</td><td>60.5 %</td><td style="color:var(--rojo)">-$109.78</td><td style="color:var(--rojo)">-$8,343</td></tr><tr><td>Put</td><td>36</td><td>41.7 %</td><td style="color:var(--rojo)">-$158.97</td><td style="color:var(--rojo)">-$5,723</td></tr>
+  </table></div>
+    </div><div class="card" data-d="simbolo"><h3 style="font-size:14px">Símbolo</h3>
+    <div class="tw"><table class="tbl ptbl"><tr><th></th><th>Viajes</th><th>Acierto</th><th>$ / viaje</th><th>Total</th></tr>
+    <tr><td>AAPL</td><td>27</td><td>55.6 %</td><td style="color:var(--rojo)">-$60.12</td><td style="color:var(--rojo)">-$1,623</td></tr><tr><td>QQQ</td><td>27</td><td>51.9 %</td><td style="color:var(--rojo)">-$206.79</td><td style="color:var(--rojo)">-$5,583</td></tr><tr><td>NVDA</td><td>21</td><td>47.6 %</td><td style="color:var(--rojo)">-$87.73</td><td style="color:var(--rojo)">-$1,842</td></tr><tr><td>SPY</td><td>20</td><td>55.0 %</td><td style="color:var(--rojo)">-$116.50</td><td style="color:var(--rojo)">-$2,330</td></tr><tr class="orient"><td style="color:var(--tx3)">TSLA</td><td style="color:var(--tx3)">17</td><td style="color:var(--tx3)">64.7 %</td><td style="color:var(--tx3)">-$158.08</td><td style="color:var(--tx3)">-$2,687</td></tr>
+  </table></div>
+    </div><div class="card" data-d="dte"><h3 style="font-size:14px">Días al vencimiento al entrar</h3>
+    <div class="tw"><table class="tbl ptbl"><tr><th></th><th>Viajes</th><th>Acierto</th><th>$ / viaje</th><th>Total</th></tr>
+    <tr><td>0 (mismo día)</td><td>53</td><td>54.7 %</td><td style="color:var(--rojo)">-$87.13</td><td style="color:var(--rojo)">-$4,618</td></tr><tr><td>1</td><td>44</td><td>54.5 %</td><td style="color:var(--rojo)">-$102.75</td><td style="color:var(--rojo)">-$4,521</td></tr><tr class="orient"><td style="color:var(--tx3)">2–7</td><td style="color:var(--tx3)">15</td><td style="color:var(--tx3)">53.3 %</td><td style="color:var(--tx3)">-$328.51</td><td style="color:var(--tx3)">-$4,928</td></tr>
+  </table></div>
+    </div><div class="card" data-d="franja"><h3 style="font-size:14px">Franja de entrada (ET)</h3>
+    <div class="tw"><table class="tbl ptbl"><tr><th></th><th>Viajes</th><th>Acierto</th><th>$ / viaje</th><th>Total</th></tr>
+    <tr class="orient"><td style="color:var(--tx3)">9:30–9:35</td><td style="color:var(--tx3)">8</td><td style="color:var(--tx3)">37.5 %</td><td style="color:var(--tx3)">-$425.50</td><td style="color:var(--tx3)">-$3,404</td></tr><tr><td>9:35–9:45</td><td>24</td><td>54.2 %</td><td style="color:var(--rojo)">-$137.51</td><td style="color:var(--rojo)">-$3,300</td></tr><tr><td>9:45–10:30</td><td>26</td><td>61.5 %</td><td style="color:var(--rojo)">-$126.42</td><td style="color:var(--rojo)">-$3,287</td></tr><tr><td>10:30–11:30</td><td>25</td><td>56.0 %</td><td style="color:var(--rojo)">-$55.73</td><td style="color:var(--rojo)">-$1,393</td></tr><tr><td>11:30–13:30</td><td>27</td><td>51.9 %</td><td style="color:var(--rojo)">-$84.19</td><td style="color:var(--rojo)">-$2,273</td></tr><tr class="orient"><td style="color:var(--tx3)">13:30–15:00</td><td style="color:var(--tx3)">2</td><td style="color:var(--tx3)">50.0 %</td><td style="color:var(--tx3)">-$204.30</td><td style="color:var(--tx3)">-$409</td></tr>
+  </table></div>
+    </div><div class="card" data-d="dia"><h3 style="font-size:14px">Día de la semana de entrada</h3>
+    <div class="tw"><table class="tbl ptbl"><tr><th></th><th>Viajes</th><th>Acierto</th><th>$ / viaje</th><th>Total</th></tr>
+    <tr><td>lunes</td><td>22</td><td>68.2 %</td><td style="color:var(--rojo)">-$30.56</td><td style="color:var(--rojo)">-$672</td></tr><tr><td>martes</td><td>22</td><td>45.5 %</td><td style="color:var(--rojo)">-$163.15</td><td style="color:var(--rojo)">-$3,589</td></tr><tr><td>miércoles</td><td>22</td><td>63.6 %</td><td style="color:var(--verde)">+$65.84</td><td style="color:var(--verde)">+$1,448</td></tr><tr class="orient"><td style="color:var(--tx3)">jueves</td><td style="color:var(--tx3)">19</td><td style="color:var(--tx3)">31.6 %</td><td style="color:var(--tx3)">-$400.27</td><td style="color:var(--tx3)">-$7,605</td></tr><tr><td>viernes</td><td>27</td><td>59.3 %</td><td style="color:var(--rojo)">-$135.11</td><td style="color:var(--rojo)">-$3,648</td></tr>
+  </table></div>
+    </div><div class="card" data-d="prima"><h3 style="font-size:14px">Prima por contrato al entrar</h3>
+    <div class="tw"><table class="tbl ptbl"><tr><th></th><th>Viajes</th><th>Acierto</th><th>$ / viaje</th><th>Total</th></tr>
+    <tr><td>0.50–0.99</td><td>27</td><td>59.3 %</td><td style="color:var(--rojo)">-$48.77</td><td style="color:var(--rojo)">-$1,317</td></tr><tr><td>1.00–2.50</td><td>74</td><td>52.7 %</td><td style="color:var(--rojo)">-$85.61</td><td style="color:var(--rojo)">-$6,335</td></tr><tr class="orient"><td style="color:var(--tx3)">2.51–5.00</td><td style="color:var(--tx3)">11</td><td style="color:var(--tx3)">54.5 %</td><td style="color:var(--tx3)">-$583.16</td><td style="color:var(--tx3)">-$6,415</td></tr>
+  </table></div>
+    </div><div class="card" data-d="rango"><h3 style="font-size:14px">Rango de la academia</h3>
+    <div class="tw"><table class="tbl ptbl"><tr><th></th><th>Viajes</th><th>Acierto</th><th>$ / viaje</th><th>Total</th></tr>
+    <tr><td>dentro del rango</td><td>31</td><td>54.8 %</td><td style="color:var(--rojo)">-$61.56</td><td style="color:var(--rojo)">-$1,908</td></tr><tr><td>fuera del rango</td><td>81</td><td>54.3 %</td><td style="color:var(--rojo)">-$150.10</td><td style="color:var(--rojo)">-$12,158</td></tr>
+  </table></div>
+    </div><div class="card" data-d="parte"><h3 style="font-size:14px">Parte del rango del día de entrada</h3>
+    <div class="tw"><table class="tbl ptbl"><tr><th></th><th>Viajes</th><th>Acierto</th><th>$ / viaje</th><th>Total</th></tr>
+    <tr class="orient"><td style="color:var(--tx3)">en la parte</td><td style="color:var(--tx3)">10</td><td style="color:var(--tx3)">70.0 %</td><td style="color:var(--tx3)">+$116.63</td><td style="color:var(--tx3)">+$1,166</td></tr><tr><td>fuera de la parte</td><td>102</td><td>52.9 %</td><td style="color:var(--rojo)">-$149.34</td><td style="color:var(--rojo)">-$15,233</td></tr>
+  </table></div>
+    </div><div class="card" data-d="tamano"><h3 style="font-size:14px">Contratos</h3>
+    <div class="tw"><table class="tbl ptbl"><tr><th></th><th>Viajes</th><th>Acierto</th><th>$ / viaje</th><th>Total</th></tr>
+    <tr><td>1–5</td><td>63</td><td>50.8 %</td><td style="color:var(--rojo)">-$63.61</td><td style="color:var(--rojo)">-$4,008</td></tr><tr><td>6–20</td><td>44</td><td>61.4 %</td><td style="color:var(--rojo)">-$185.06</td><td style="color:var(--rojo)">-$8,143</td></tr><tr class="orient"><td style="color:var(--tx3)">21+</td><td style="color:var(--tx3)">5</td><td style="color:var(--tx3)">40.0 %</td><td style="color:var(--tx3)">-$383.20</td><td style="color:var(--tx3)">-$1,916</td></tr>
+  </table></div>
+    </div><div class="card" data-d="compras"><h3 style="font-size:14px">Compras</h3>
+    <div class="tw"><table class="tbl ptbl"><tr><th></th><th>Viajes</th><th>Acierto</th><th>$ / viaje</th><th>Total</th></tr>
+    <tr><td>una sola</td><td>101</td><td>54.5 %</td><td style="color:var(--rojo)">-$134.64</td><td style="color:var(--rojo)">-$13,599</td></tr><tr class="orient"><td style="color:var(--tx3)">promedió a la baja</td><td style="color:var(--tx3)">11</td><td style="color:var(--tx3)">54.5 %</td><td style="color:var(--tx3)">-$42.52</td><td style="color:var(--tx3)">-$468</td></tr>
+  </table></div>
+    </div><div class="card" data-d="duracion"><h3 style="font-size:14px">Duración</h3>
+    <div class="tw"><table class="tbl ptbl"><tr><th></th><th>Viajes</th><th>Acierto</th><th>$ / viaje</th><th>Total</th></tr>
+    <tr class="orient"><td style="color:var(--tx3)">≤ 2 min</td><td style="color:var(--tx3)">4</td><td style="color:var(--tx3)">75.0 %</td><td style="color:var(--tx3)">-$129.35</td><td style="color:var(--tx3)">-$517</td></tr><tr><td>2–10 min</td><td>29</td><td>86.2 %</td><td style="color:var(--verde)">+$128.99</td><td style="color:var(--verde)">+$3,741</td></tr><tr><td>10–60 min</td><td>64</td><td>51.6 %</td><td style="color:var(--rojo)">-$128.20</td><td style="color:var(--rojo)">-$8,204</td></tr><tr class="orient"><td style="color:var(--tx3)">&gt; 60 min</td><td style="color:var(--tx3)">7</td><td style="color:var(--tx3)">0.0 %</td><td style="color:var(--tx3)">-$422.43</td><td style="color:var(--tx3)">-$2,957</td></tr><tr class="orient"><td style="color:var(--tx3)">venció</td><td style="color:var(--tx3)">8</td><td style="color:var(--tx3)">0.0 %</td><td style="color:var(--tx3)">-$765.99</td><td style="color:var(--tx3)">-$6,128</td></tr>
+  </table></div>
+    <div class="fresco" style="margin-top:4px">La duración depende del resultado: no sirve para decidir al entrar.</div></div></div></section><section class="card pfull" data-b="simulador" id="patrSim"><div class="fila"><h3>Prueba otra salida</h3><button class="chip2" onclick="MZ.patronesTuPlan()">Tu plan (−20 % / +10 %)</button></div>
+    <div class="mut">Aplica otra regla de salida a los 112 viajes del período, con lo que se sabe de cada uno: su entrada, su salida y sus comisiones. No se guarda nada.</div>
+    <div class="etq petq" style="margin-top:9px">CORTAR LA PÉRDIDA EN</div><div class="chips" style="margin-top:4px"><button class="chip2 on" onclick="MZ.patronesSim('corte', null)">sin límite</button><button class="chip2" onclick="MZ.patronesSim('corte', 20)">−20 %</button><button class="chip2" onclick="MZ.patronesSim('corte', 30)">−30 %</button><button class="chip2" onclick="MZ.patronesSim('corte', 40)">−40 %</button><button class="chip2" onclick="MZ.patronesSim('corte', 50)">−50 %</button></div>
+    <div class="etq petq" style="margin-top:9px">RECOGER LA GANANCIA EN</div><div class="chips" style="margin-top:4px"><button class="chip2 on" onclick="MZ.patronesSim('toma', null)">sin límite</button><button class="chip2" onclick="MZ.patronesSim('toma', 10)">+10 %</button><button class="chip2" onclick="MZ.patronesSim('toma', 20)">+20 %</button><button class="chip2" onclick="MZ.patronesSim('toma', 35)">+35 %</button><button class="chip2" onclick="MZ.patronesSim('toma', 50)">+50 %</button></div>
+    <div class="etq petq" style="margin-top:9px">TAMAÑO</div><div class="chips" style="margin-top:4px"><button class="chip2 on" onclick="MZ.patronesSim('tamano', 'real')">como operaste</button><button class="chip2" onclick="MZ.patronesSim('tamano', 'fijo')">mismo costo en todas ($636.50)</button></div>
+    <div class="dcards" style="margin-top:10px">
+      <div class="dcard"><div class="lb">COMO OPERASTE</div><div class="vl" style="color:var(--rojo)">-$14,066.25</div><div class="sb">-$125.59 por viaje · acierto 54.5 %</div></div>
+      <div class="dcard"><div class="lb">CON ESTOS LÍMITES</div><div class="vl" style="color:var(--rojo)">-$14,066.25</div><div class="sb">-$125.59 por viaje · acierto 54.5 %</div></div>
+    </div>
+    <div class="fresco" style="margin-top:6px">diferencia $0.00</div>
+    <div class="pataviso">Es una estimación: solo se conocen la entrada y la salida. Una ganadora que antes bajó hasta tu corte también se habría cortado, y una perdedora que antes subió hasta tu toma también se habría cerrado en ganancia. Con tus datos, el resultado del corte puede cambiar hasta de signo.</div></section></div><div class="mut" style="text-align:center;font-size:11px;padding:8px 12px">Patrones se calcula en este equipo sobre el libro de fills: son hechos y cuentas sobre lo que ya pasó, no reglas.</div></div></div></section>
+  <section class="caso" style="width:1200px"><h2>Mac · 1200 px · Cuentas → Patrones · todo el historial</h2><p>La misma vista con el envoltorio ancho (#app.ancho): la balanza a lo ancho en cuatro columnas, los bloques de dos en dos, los desgloses en rejilla y el simulador a lo ancho.</p>
+    <div class="marco ancho" style="width:1200px"><div class="cab">Cuentas y diario</div><div class="diario patr"><div class="periodos" id="selCuentas">
+    <button class="perbtn" onclick="MZ.cuentasVista('diario')">Diario</button>
+    <button class="perbtn on" onclick="MZ.cuentasVista('patrones')">Patrones</button>
+    <button class="perbtn" onclick="MZ.cuentasVista('cuentas')">Cuentas</button></div><div class="card" id="patrOc" style="border-color:var(--oro);padding:9px 12px;margin:6px 0;font-size:12.5px">Patrones cuenta todas tus operaciones, también las que el Diario oculta.</div><div class="card">
+    <div class="fila"><h3>Período</h3><span class="fresco">todo el historial</span></div>
+    <div class="chips"><span class="etq">PERÍODO</span>
+      <button class="chip2 on" onclick="MZ.diarioPeriodo('todo')">Todo el historial</button>
+      <button class="chip2" onclick="MZ.diarioPeriodoRapido('dia','2026-12-13')" title="">Hoy</button>
+      <button class="chip2" onclick="MZ.diarioPeriodoRapido('mes','2026-12')" title="">Este mes</button>
+      <button class="chip2" onclick="MZ.diarioPeriodoRapido('sem','2026-12-07')" title="">Esta semana</button>
+      <button class="chip2" onclick="MZ.diarioPeriodo('mes','2026-12')" title="22 operaciones · toca varios meses para sumarlos">diciembre 2026<small style="color:var(--rojo)">-$3,019</small></button><button class="chip2" onclick="MZ.diarioPeriodo('mes','2026-11')" title="41 operaciones · toca varios meses para sumarlos">noviembre 2026<small style="color:var(--rojo)">-$8,700</small></button><button class="chip2" onclick="MZ.diarioPeriodo('mes','2026-10')" title="49 operaciones · toca varios meses para sumarlos">octubre 2026<small style="color:var(--rojo)">-$2,348</small></button></div>
+    <div class="chips"><span class="etq">SEMANAS</span><button class="chip2" onclick="MZ.diarioPeriodo('sem','2026-12-07')" title="del 2026-12-07 al 2026-12-11 · 13 operaciones · toca varias para sumarlas">7–11 dic<small style="color:var(--rojo)">-$1,481</small></button><button class="chip2" onclick="MZ.diarioPeriodo('sem','2026-11-30')" title="del 2026-11-30 al 2026-12-04 · 10 operaciones · toca varias para sumarlas">30 nov – 4 dic<small style="color:var(--rojo)">-$1,524</small></button><button class="chip2" onclick="MZ.diarioPeriodo('sem','2026-11-23')" title="del 2026-11-23 al 2026-11-27 · 12 operaciones · toca varias para sumarlas">23–27 nov<small style="color:var(--rojo)">-$1,211</small></button><button class="chip2" onclick="MZ.diarioPeriodo('sem','2026-11-16')" title="del 2026-11-16 al 2026-11-20 · 9 operaciones · toca varias para sumarlas">16–20 nov<small style="color:var(--rojo)">-$329</small></button><button class="chip2" onclick="MZ.diarioPeriodo('sem','2026-11-09')" title="del 2026-11-09 al 2026-11-13 · 7 operaciones · toca varias para sumarlas">9–13 nov<small style="color:var(--rojo)">-$6,325</small></button><button class="chip2" onclick="MZ.diarioPeriodo('sem','2026-11-02')" title="del 2026-11-02 al 2026-11-06 · 12 operaciones · toca varias para sumarlas">2–6 nov<small style="color:var(--rojo)">-$850</small></button><button class="chip2" onclick="MZ.diarioPeriodo('sem','2026-10-26')" title="del 2026-10-26 al 2026-10-30 · 15 operaciones · toca varias para sumarlas">26–30 oct<small style="color:var(--rojo)">-$645</small></button><button class="chip2" onclick="MZ.diarioPeriodo('sem','2026-10-19')" title="del 2026-10-19 al 2026-10-23 · 9 operaciones · toca varias para sumarlas">19–23 oct<small style="color:var(--verde)">+$286</small></button>
+      <span class="fresco" style="align-self:center">las 8 más recientes · elige un mes para ver todas sus semanas</span></div>
+    <div class="chips" style="align-items:center"><span class="etq">RANGO A MEDIDA</span>
+      <input type="date" id="dDesde" value="" style="flex:1;min-width:128px" onchange="MZ.diarioRangoTmp('desde', this.value)">
+      <span class="mut">→</span>
+      <input type="date" id="dHasta" value="" style="flex:1;min-width:128px" onchange="MZ.diarioRangoTmp('hasta', this.value)">
+      <button class="btnsec" style="flex:none;padding:9px 12px" onclick="MZ.diarioRango()">Ver</button></div>
+  </div><div class="fresco" style="padding:0 4px">112 viajes cerrados del 1 oct al 11 dic (fecha de salida) · los mismos viajes del Diario, con todas sus operaciones · resultado con comisiones</div><div class="patg"><section class="card pfull pbal" data-b="balanza"><div class="fila"><h3>La balanza</h3><span class="fresco">112 viajes · 52 días</span></div>
+    <div class="dcards" style="margin-top:8px">
+      <div class="dcard"><div class="lb">ACIERTO</div><div class="vl" style="color:var(--tx)">54.5 %</div><div class="sb">61 de 112 en verde · al 95 %: 44.4 % a 64.5 %</div></div>
+      <div class="dcard"><div class="lb">ACIERTO NECESARIO</div><div class="vl" style="color:var(--tx)">74.0 %</div><div class="sb">para no perder con estas medias: |perdedora| ÷ (ganadora + |perdedora|)</div></div>
+      <div class="dcard"><div class="lb">GANADORA MEDIA</div><div class="vl" style="color:var(--verde)">+$167.17</div><div class="sb">61 ganadoras</div></div>
+      <div class="dcard"><div class="lb">PERDEDORA MEDIA</div><div class="vl" style="color:var(--rojo)">-$475.75</div><div class="sb">51 perdedoras · ratio 0.35</div></div>
+      <div class="dcard"><div class="lb">POR VIAJE</div><div class="vl" style="color:var(--rojo)">-$125.59</div><div class="sb">resultado medio · al 95 %: -$225.89 a -$25.29 · cada 10 viajes -$1,255.92</div></div>
+      <div class="dcard"><div class="lb">VIAJE MEDIANO</div><div class="vl" style="color:var(--verde)">+$14.00</div><div class="sb">la mitad de los viajes queda por encima y la otra mitad por debajo</div></div>
+      <div class="dcard"><div class="lb">PROFIT FACTOR</div><div class="vl" style="color:var(--tx)">0.42</div><div class="sb">lo ganado ÷ lo perdido</div></div>
+      <div class="dcard"><div class="lb">TOTAL</div><div class="vl" style="color:var(--rojo)">-$14,066.25</div><div class="sb">con comisiones</div></div>
+    </div>
+    <div class="fresco" style="margin-top:6px">Un viaje va de la primera compra a quedar en cero; acierto = viajes que ganaron. Los intervalos cuentan por días (los viajes de un mismo día no son independientes).</div>
+    <div class="mut" style="margin-top:6px">Con estas medias, el acierto que necesitas para no perder es 74.0 %; el tuyo es 54.5 %.</div></section><section class="card" data-b="cero"><h3>Dos formas de quedar en cero</h3>
+    <div class="mut">Con el mismo acierto (54.5 % de los viajes que no quedaron en $0), el resultado medio por viaje queda en cero con una de estas dos:</div>
+    <div class="dcards" style="margin-top:8px"><div class="dcard"><div class="lb">PERDEDORA MEDIA QUE NO PASE DE</div><div class="vl" style="color:var(--rojo)">-$199.95</div><div class="sb">hoy -$475.75</div></div>
+      <div class="dcard"><div class="lb">O GANADORA MEDIA DE AL MENOS</div><div class="vl" style="color:var(--verde)">+$397.76</div><div class="sb">hoy +$167.17</div></div></div></section><section class="card" data-b="curva"><div class="fila"><h3>Curva y caída</h3><span class="fresco">acumulado viaje a viaje, en orden de salida</span></div>
+    <svg class="patsvg" viewBox="0 0 1000 200" preserveAspectRatio="none" role="img" aria-label="Resultado acumulado viaje a viaje, de -$14,382.05 a +$732.20"><line x1="0" x2="1000" y1="16.9" y2="16.9" style="stroke:var(--tx3);stroke-width:1;stroke-dasharray:4 4" vector-effect="non-scaling-stroke"/><polyline points="0,16.9 8.9,13.9 17.9,12.2 26.8,10 35.7,9.5 44.6,9.3 53.6,8 62.5,15.3 71.4,15.2 80.4,18 89.3,22.9 98.2,25 107.1,24.7 116.1,23.5 125,21 133.9,20.1 142.9,22.5 151.8,21 160.7,20 169.6,21 178.6,18.4 187.5,33.4 196.4,41.8 205.4,39.3 214.3,43.2 223.2,41.1 232.1,39.3 241.1,37.5 250,36.8 258.9,38.3 267.9,34.5 276.8,42 285.7,42.5 294.6,39.5 303.6,37.6 312.5,35 321.4,33.8 330.4,29.7 339.3,32 348.2,31.1 357.1,32.6 366.1,33.5 375,29.7 383.9,28.7 392.9,32.1 401.8,33.1 410.7,34.9 419.6,45.1 428.6,46.7 437.5,45.5 446.4,42.4 455.4,50.7 464.3,49.8 473.2,51.1 482.1,47.8 491.1,53.2 500,50.7 508.9,46.9 517.9,46.2 526.8,45.8 535.7,47.9 544.6,55.8 553.6,55.3 562.5,61.6 571.4,63.5 580.4,94.8 589.3,97.5 598.2,99.6 607.1,132.8 616.1,129.7 625,127.6 633.9,122 642.9,127.6 651.8,130.2 660.7,139.3 669.6,133.6 678.6,133.3 687.5,136.8 696.4,144.1 705.4,143.4 714.3,144.8 723.2,144.6 732.1,154.5 741.1,148.8 750,148.4 758.9,152.6 767.9,151.1 776.8,146.8 785.7,148.4 794.6,151.6 803.6,151.4 812.5,151.2 821.4,150.6 830.4,140.3 839.3,136.1 848.2,130.1 857.1,148.1 866.1,158 875,168.6 883.9,170.1 892.9,171.9 901.8,171.7 910.7,173.1 919.6,183 928.6,182.7 937.5,192 946.4,190 955.4,191.3 964.3,191.2 973.2,191.9 982.1,191.8 991.1,190 1000,188.2" style="fill:none;stroke:var(--oro);stroke-width:1.8;stroke-linejoin:round" vector-effect="non-scaling-stroke"/><polyline points="53.6,8 62.5,15.3 71.4,15.2 80.4,18 89.3,22.9 98.2,25 107.1,24.7 116.1,23.5 125,21 133.9,20.1 142.9,22.5 151.8,21 160.7,20 169.6,21 178.6,18.4 187.5,33.4 196.4,41.8 205.4,39.3 214.3,43.2 223.2,41.1 232.1,39.3 241.1,37.5 250,36.8 258.9,38.3 267.9,34.5 276.8,42 285.7,42.5 294.6,39.5 303.6,37.6 312.5,35 321.4,33.8 330.4,29.7 339.3,32 348.2,31.1 357.1,32.6 366.1,33.5 375,29.7 383.9,28.7 392.9,32.1 401.8,33.1 410.7,34.9 419.6,45.1 428.6,46.7 437.5,45.5 446.4,42.4 455.4,50.7 464.3,49.8 473.2,51.1 482.1,47.8 491.1,53.2 500,50.7 508.9,46.9 517.9,46.2 526.8,45.8 535.7,47.9 544.6,55.8 553.6,55.3 562.5,61.6 571.4,63.5 580.4,94.8 589.3,97.5 598.2,99.6 607.1,132.8 616.1,129.7 625,127.6 633.9,122 642.9,127.6 651.8,130.2 660.7,139.3 669.6,133.6 678.6,133.3 687.5,136.8 696.4,144.1 705.4,143.4 714.3,144.8 723.2,144.6 732.1,154.5 741.1,148.8 750,148.4 758.9,152.6 767.9,151.1 776.8,146.8 785.7,148.4 794.6,151.6 803.6,151.4 812.5,151.2 821.4,150.6 830.4,140.3 839.3,136.1 848.2,130.1 857.1,148.1 866.1,158 875,168.6 883.9,170.1 892.9,171.9 901.8,171.7 910.7,173.1 919.6,183 928.6,182.7 937.5,192" style="fill:none;stroke:var(--rojo);stroke-width:2.4;stroke-linejoin:round" vector-effect="non-scaling-stroke"/></svg>
+    <div class="fresco" style="display:flex;justify-content:space-between;gap:8px"><span>mín. -$14,382.05</span><span>final -$14,066.25</span><span>máx. +$732.20</span></div>
+    <div class="mut" style="margin-top:6px">Máxima caída: <b style="color:var(--rojo)">-$15,114.25</b>, del pico del 6-oct (+$732.20) al fondo del 9-dic (-$14,382.05).</div>
+    <div class="mut" style="margin-top:6px">Rachas: la mejor, 6 ganadoras seguidas; la peor, 6 perdedoras seguidas. Con tu acierto (54.5 %), en 112 viajes lo normal es una peor racha de 5 (hasta 8 en el 95 % de los casos).</div></section><section class="card" data-b="cola"><div class="fila"><h3>La cola</h3><span class="fresco">el 2.5 % de los viajes (al menos 5)</span></div>
+    <div class="mut">Los 5 peores viajes suman <b style="color:var(--rojo)">-$8,888.40</b>. Los otros 107 suman <b style="color:var(--rojo)">-$5,177.85</b>; sin esos 5, el resultado medio por viaje sería -$48.39 (con ellos, -$125.59).</div>
+    <a href="#" class="lnk" onclick="MZ.patronesCola();return false">Ver los 5</a></section><section class="card" data-b="corte"><div class="fila"><h3>Tu corte</h3><span class="fresco">Plan 10% · −20 %</span></div>
+    <div class="mut">43 viajes cerraron en −20 % o peor (sobre lo que costaron, sin comisiones) y sumaron <b style="color:var(--rojo)">-$22,975.05</b>. Cortando exactamente en −20 %, esos mismos habrían sumado <b style="color:var(--rojo)">-$9,754.65</b> (diferencia +$13,220.40).</div>
+    <div class="mut" style="margin-top:6px">Vencieron sin venderse (todo o en parte): 8 viajes, que sumaron <b style="color:var(--rojo)">-$6,127.95</b>.</div>
+    <div class="pataviso">Es una estimación: solo se conocen la entrada y la salida. Una ganadora que antes bajó hasta tu corte también se habría cortado, y una perdedora que antes subió hasta tu toma también se habría cerrado en ganancia. Con tus datos, el resultado del corte puede cambiar hasta de signo.</div></section><section class="card" data-b="despues"><div class="fila"><h3>Después de una pérdida</h3><span class="fresco">la siguiente entrada del mismo día</span></div>
+    <div class="tw"><table class="tbl ptbl"><tr><th>Entrada</th><th>Viajes</th><th>Acierto</th><th>$ / viaje</th></tr>
+    <tr><td>Tras una pérdida</td><td>20</td><td>55.0 %</td><td style="color:var(--rojo)">-$48.18</td></tr><tr><td>Tras una ganancia</td><td>38</td><td>57.9 %</td><td style="color:var(--rojo)">-$58.88</td></tr><tr><td>Primera del día</td><td>52</td><td>51.9 %</td><td style="color:var(--rojo)">-$200.51</td></tr><tr><td>Con otra aún abierta</td><td>2</td><td>50.0 %</td><td style="color:var(--rojo)">-$219.45</td></tr>
+  </table></div>
+    <div class="mut" style="margin-top:6px">Tras una pérdida, la siguiente entrada llegó a los 50 min (mediana); 2 veces en 5 min o menos.</div>
+    <div class="tw" style="margin-top:6px"><table class="tbl"><tr><th>Por días</th><th>Días</th><th>$ por día</th></tr>
+      <tr><td>Paraste tras la 1.ª pérdida</td><td>19</td><td style="color:var(--rojo)">-$616.46</td></tr><tr><td>Seguiste tras una pérdida</td><td>16</td><td style="color:var(--rojo)">-$552.85</td></tr><tr><td>Sin pérdidas</td><td>17</td><td style="color:var(--verde)">+$381.88</td></tr></table></div></section><section class="card" data-b="tamano"><div class="fila"><h3>Tamaño</h3><span class="fresco">al ganar y al perder</span></div>
+    <div class="tw"><table class="tbl"><tr><th></th><th>Ganadoras</th><th>Perdedoras</th></tr>
+      <tr><td>Viajes</td><td>61</td><td>51</td></tr><tr><td>Contratos (media)</td><td>6.2</td><td>6.8</td></tr><tr><td>Contratos (mediana)</td><td>5</td><td>5</td></tr>
+      <tr><td>Costo medio</td><td>$920.69</td><td>$1,086.16</td></tr><tr><td>Costo mediano</td><td>$632.00</td><td>$678.00</td></tr></table></div></section><section class="card" data-b="senal"><div class="fila"><h3>Con señal / sin señal</h3><span class="fresco">señales de la Mesa del período</span></div>
+    <div class="tw"><table class="tbl ptbl"><tr><th>Entrada</th><th>Viajes</th><th>Acierto</th><th>$ / viaje</th></tr>
+    <tr><td>Siguiendo una señal <small class="fresco">n pequeño</small></td><td>15</td><td>33.3 %</td><td style="color:var(--rojo)">-$320.77</td></tr><tr><td>Sin señal</td><td>94</td><td>56.4 %</td><td style="color:var(--rojo)">-$101.39</td></tr><tr><td>Contra la señal <small class="fresco">n pequeño</small></td><td>3</td><td>100.0 %</td><td style="color:var(--verde)">+$92.13</td></tr>
+  </table></div>
+    <div class="fresco" style="margin-top:6px">Sigue una señal: mismo símbolo y misma dirección, entrando en los 60 min siguientes a que sonó; contra: solo las había en la dirección opuesta.</div></section><section class="pfull" data-b="desgloses"><div class="sec">DESGLOSES <span class="fresco" style="letter-spacing:0;font-weight:500">Con menos de 20 viajes, orientativo. (en gris)</span></div>
+    <div class="patdes"><div class="card" data-d="direccion"><h3 style="font-size:14px">Call / Put</h3>
+    <div class="tw"><table class="tbl ptbl"><tr><th></th><th>Viajes</th><th>Acierto</th><th>$ / viaje</th><th>Total</th></tr>
+    <tr><td>Call</td><td>76</td><td>60.5 %</td><td style="color:var(--rojo)">-$109.78</td><td style="color:var(--rojo)">-$8,343</td></tr><tr><td>Put</td><td>36</td><td>41.7 %</td><td style="color:var(--rojo)">-$158.97</td><td style="color:var(--rojo)">-$5,723</td></tr>
+  </table></div>
+    </div><div class="card" data-d="simbolo"><h3 style="font-size:14px">Símbolo</h3>
+    <div class="tw"><table class="tbl ptbl"><tr><th></th><th>Viajes</th><th>Acierto</th><th>$ / viaje</th><th>Total</th></tr>
+    <tr><td>AAPL</td><td>27</td><td>55.6 %</td><td style="color:var(--rojo)">-$60.12</td><td style="color:var(--rojo)">-$1,623</td></tr><tr><td>QQQ</td><td>27</td><td>51.9 %</td><td style="color:var(--rojo)">-$206.79</td><td style="color:var(--rojo)">-$5,583</td></tr><tr><td>NVDA</td><td>21</td><td>47.6 %</td><td style="color:var(--rojo)">-$87.73</td><td style="color:var(--rojo)">-$1,842</td></tr><tr><td>SPY</td><td>20</td><td>55.0 %</td><td style="color:var(--rojo)">-$116.50</td><td style="color:var(--rojo)">-$2,330</td></tr><tr class="orient"><td style="color:var(--tx3)">TSLA</td><td style="color:var(--tx3)">17</td><td style="color:var(--tx3)">64.7 %</td><td style="color:var(--tx3)">-$158.08</td><td style="color:var(--tx3)">-$2,687</td></tr>
+  </table></div>
+    </div><div class="card" data-d="dte"><h3 style="font-size:14px">Días al vencimiento al entrar</h3>
+    <div class="tw"><table class="tbl ptbl"><tr><th></th><th>Viajes</th><th>Acierto</th><th>$ / viaje</th><th>Total</th></tr>
+    <tr><td>0 (mismo día)</td><td>53</td><td>54.7 %</td><td style="color:var(--rojo)">-$87.13</td><td style="color:var(--rojo)">-$4,618</td></tr><tr><td>1</td><td>44</td><td>54.5 %</td><td style="color:var(--rojo)">-$102.75</td><td style="color:var(--rojo)">-$4,521</td></tr><tr class="orient"><td style="color:var(--tx3)">2–7</td><td style="color:var(--tx3)">15</td><td style="color:var(--tx3)">53.3 %</td><td style="color:var(--tx3)">-$328.51</td><td style="color:var(--tx3)">-$4,928</td></tr>
+  </table></div>
+    </div><div class="card" data-d="franja"><h3 style="font-size:14px">Franja de entrada (ET)</h3>
+    <div class="tw"><table class="tbl ptbl"><tr><th></th><th>Viajes</th><th>Acierto</th><th>$ / viaje</th><th>Total</th></tr>
+    <tr class="orient"><td style="color:var(--tx3)">9:30–9:35</td><td style="color:var(--tx3)">8</td><td style="color:var(--tx3)">37.5 %</td><td style="color:var(--tx3)">-$425.50</td><td style="color:var(--tx3)">-$3,404</td></tr><tr><td>9:35–9:45</td><td>24</td><td>54.2 %</td><td style="color:var(--rojo)">-$137.51</td><td style="color:var(--rojo)">-$3,300</td></tr><tr><td>9:45–10:30</td><td>26</td><td>61.5 %</td><td style="color:var(--rojo)">-$126.42</td><td style="color:var(--rojo)">-$3,287</td></tr><tr><td>10:30–11:30</td><td>25</td><td>56.0 %</td><td style="color:var(--rojo)">-$55.73</td><td style="color:var(--rojo)">-$1,393</td></tr><tr><td>11:30–13:30</td><td>27</td><td>51.9 %</td><td style="color:var(--rojo)">-$84.19</td><td style="color:var(--rojo)">-$2,273</td></tr><tr class="orient"><td style="color:var(--tx3)">13:30–15:00</td><td style="color:var(--tx3)">2</td><td style="color:var(--tx3)">50.0 %</td><td style="color:var(--tx3)">-$204.30</td><td style="color:var(--tx3)">-$409</td></tr>
+  </table></div>
+    </div><div class="card" data-d="dia"><h3 style="font-size:14px">Día de la semana de entrada</h3>
+    <div class="tw"><table class="tbl ptbl"><tr><th></th><th>Viajes</th><th>Acierto</th><th>$ / viaje</th><th>Total</th></tr>
+    <tr><td>lunes</td><td>22</td><td>68.2 %</td><td style="color:var(--rojo)">-$30.56</td><td style="color:var(--rojo)">-$672</td></tr><tr><td>martes</td><td>22</td><td>45.5 %</td><td style="color:var(--rojo)">-$163.15</td><td style="color:var(--rojo)">-$3,589</td></tr><tr><td>miércoles</td><td>22</td><td>63.6 %</td><td style="color:var(--verde)">+$65.84</td><td style="color:var(--verde)">+$1,448</td></tr><tr class="orient"><td style="color:var(--tx3)">jueves</td><td style="color:var(--tx3)">19</td><td style="color:var(--tx3)">31.6 %</td><td style="color:var(--tx3)">-$400.27</td><td style="color:var(--tx3)">-$7,605</td></tr><tr><td>viernes</td><td>27</td><td>59.3 %</td><td style="color:var(--rojo)">-$135.11</td><td style="color:var(--rojo)">-$3,648</td></tr>
+  </table></div>
+    </div><div class="card" data-d="prima"><h3 style="font-size:14px">Prima por contrato al entrar</h3>
+    <div class="tw"><table class="tbl ptbl"><tr><th></th><th>Viajes</th><th>Acierto</th><th>$ / viaje</th><th>Total</th></tr>
+    <tr><td>0.50–0.99</td><td>27</td><td>59.3 %</td><td style="color:var(--rojo)">-$48.77</td><td style="color:var(--rojo)">-$1,317</td></tr><tr><td>1.00–2.50</td><td>74</td><td>52.7 %</td><td style="color:var(--rojo)">-$85.61</td><td style="color:var(--rojo)">-$6,335</td></tr><tr class="orient"><td style="color:var(--tx3)">2.51–5.00</td><td style="color:var(--tx3)">11</td><td style="color:var(--tx3)">54.5 %</td><td style="color:var(--tx3)">-$583.16</td><td style="color:var(--tx3)">-$6,415</td></tr>
+  </table></div>
+    </div><div class="card" data-d="rango"><h3 style="font-size:14px">Rango de la academia</h3>
+    <div class="tw"><table class="tbl ptbl"><tr><th></th><th>Viajes</th><th>Acierto</th><th>$ / viaje</th><th>Total</th></tr>
+    <tr><td>dentro del rango</td><td>31</td><td>54.8 %</td><td style="color:var(--rojo)">-$61.56</td><td style="color:var(--rojo)">-$1,908</td></tr><tr><td>fuera del rango</td><td>81</td><td>54.3 %</td><td style="color:var(--rojo)">-$150.10</td><td style="color:var(--rojo)">-$12,158</td></tr>
+  </table></div>
+    </div><div class="card" data-d="parte"><h3 style="font-size:14px">Parte del rango del día de entrada</h3>
+    <div class="tw"><table class="tbl ptbl"><tr><th></th><th>Viajes</th><th>Acierto</th><th>$ / viaje</th><th>Total</th></tr>
+    <tr class="orient"><td style="color:var(--tx3)">en la parte</td><td style="color:var(--tx3)">10</td><td style="color:var(--tx3)">70.0 %</td><td style="color:var(--tx3)">+$116.63</td><td style="color:var(--tx3)">+$1,166</td></tr><tr><td>fuera de la parte</td><td>102</td><td>52.9 %</td><td style="color:var(--rojo)">-$149.34</td><td style="color:var(--rojo)">-$15,233</td></tr>
+  </table></div>
+    </div><div class="card" data-d="tamano"><h3 style="font-size:14px">Contratos</h3>
+    <div class="tw"><table class="tbl ptbl"><tr><th></th><th>Viajes</th><th>Acierto</th><th>$ / viaje</th><th>Total</th></tr>
+    <tr><td>1–5</td><td>63</td><td>50.8 %</td><td style="color:var(--rojo)">-$63.61</td><td style="color:var(--rojo)">-$4,008</td></tr><tr><td>6–20</td><td>44</td><td>61.4 %</td><td style="color:var(--rojo)">-$185.06</td><td style="color:var(--rojo)">-$8,143</td></tr><tr class="orient"><td style="color:var(--tx3)">21+</td><td style="color:var(--tx3)">5</td><td style="color:var(--tx3)">40.0 %</td><td style="color:var(--tx3)">-$383.20</td><td style="color:var(--tx3)">-$1,916</td></tr>
+  </table></div>
+    </div><div class="card" data-d="compras"><h3 style="font-size:14px">Compras</h3>
+    <div class="tw"><table class="tbl ptbl"><tr><th></th><th>Viajes</th><th>Acierto</th><th>$ / viaje</th><th>Total</th></tr>
+    <tr><td>una sola</td><td>101</td><td>54.5 %</td><td style="color:var(--rojo)">-$134.64</td><td style="color:var(--rojo)">-$13,599</td></tr><tr class="orient"><td style="color:var(--tx3)">promedió a la baja</td><td style="color:var(--tx3)">11</td><td style="color:var(--tx3)">54.5 %</td><td style="color:var(--tx3)">-$42.52</td><td style="color:var(--tx3)">-$468</td></tr>
+  </table></div>
+    </div><div class="card" data-d="duracion"><h3 style="font-size:14px">Duración</h3>
+    <div class="tw"><table class="tbl ptbl"><tr><th></th><th>Viajes</th><th>Acierto</th><th>$ / viaje</th><th>Total</th></tr>
+    <tr class="orient"><td style="color:var(--tx3)">≤ 2 min</td><td style="color:var(--tx3)">4</td><td style="color:var(--tx3)">75.0 %</td><td style="color:var(--tx3)">-$129.35</td><td style="color:var(--tx3)">-$517</td></tr><tr><td>2–10 min</td><td>29</td><td>86.2 %</td><td style="color:var(--verde)">+$128.99</td><td style="color:var(--verde)">+$3,741</td></tr><tr><td>10–60 min</td><td>64</td><td>51.6 %</td><td style="color:var(--rojo)">-$128.20</td><td style="color:var(--rojo)">-$8,204</td></tr><tr class="orient"><td style="color:var(--tx3)">&gt; 60 min</td><td style="color:var(--tx3)">7</td><td style="color:var(--tx3)">0.0 %</td><td style="color:var(--tx3)">-$422.43</td><td style="color:var(--tx3)">-$2,957</td></tr><tr class="orient"><td style="color:var(--tx3)">venció</td><td style="color:var(--tx3)">8</td><td style="color:var(--tx3)">0.0 %</td><td style="color:var(--tx3)">-$765.99</td><td style="color:var(--tx3)">-$6,128</td></tr>
+  </table></div>
+    <div class="fresco" style="margin-top:4px">La duración depende del resultado: no sirve para decidir al entrar.</div></div></div></section><section class="card pfull" data-b="simulador" id="patrSim"><div class="fila"><h3>Prueba otra salida</h3><button class="chip2" onclick="MZ.patronesTuPlan()">Tu plan (−20 % / +10 %)</button></div>
+    <div class="mut">Aplica otra regla de salida a los 112 viajes del período, con lo que se sabe de cada uno: su entrada, su salida y sus comisiones. No se guarda nada.</div>
+    <div class="etq petq" style="margin-top:9px">CORTAR LA PÉRDIDA EN</div><div class="chips" style="margin-top:4px"><button class="chip2 on" onclick="MZ.patronesSim('corte', null)">sin límite</button><button class="chip2" onclick="MZ.patronesSim('corte', 20)">−20 %</button><button class="chip2" onclick="MZ.patronesSim('corte', 30)">−30 %</button><button class="chip2" onclick="MZ.patronesSim('corte', 40)">−40 %</button><button class="chip2" onclick="MZ.patronesSim('corte', 50)">−50 %</button></div>
+    <div class="etq petq" style="margin-top:9px">RECOGER LA GANANCIA EN</div><div class="chips" style="margin-top:4px"><button class="chip2 on" onclick="MZ.patronesSim('toma', null)">sin límite</button><button class="chip2" onclick="MZ.patronesSim('toma', 10)">+10 %</button><button class="chip2" onclick="MZ.patronesSim('toma', 20)">+20 %</button><button class="chip2" onclick="MZ.patronesSim('toma', 35)">+35 %</button><button class="chip2" onclick="MZ.patronesSim('toma', 50)">+50 %</button></div>
+    <div class="etq petq" style="margin-top:9px">TAMAÑO</div><div class="chips" style="margin-top:4px"><button class="chip2 on" onclick="MZ.patronesSim('tamano', 'real')">como operaste</button><button class="chip2" onclick="MZ.patronesSim('tamano', 'fijo')">mismo costo en todas ($636.50)</button></div>
+    <div class="dcards" style="margin-top:10px">
+      <div class="dcard"><div class="lb">COMO OPERASTE</div><div class="vl" style="color:var(--rojo)">-$14,066.25</div><div class="sb">-$125.59 por viaje · acierto 54.5 %</div></div>
+      <div class="dcard"><div class="lb">CON ESTOS LÍMITES</div><div class="vl" style="color:var(--rojo)">-$14,066.25</div><div class="sb">-$125.59 por viaje · acierto 54.5 %</div></div>
+    </div>
+    <div class="fresco" style="margin-top:6px">diferencia $0.00</div>
+    <div class="pataviso">Es una estimación: solo se conocen la entrada y la salida. Una ganadora que antes bajó hasta tu corte también se habría cortado, y una perdedora que antes subió hasta tu toma también se habría cerrado en ganancia. Con tus datos, el resultado del corte puede cambiar hasta de signo.</div></section></div><div class="mut" style="text-align:center;font-size:11px;padding:8px 12px">Patrones se calcula en este equipo sobre el libro de fills: son hechos y cuentas sobre lo que ya pasó, no reglas.</div></div></div></section>
+  <section class="caso" style="width:390px"><h2>iPhone · 390 px · Simulador con «Tu plan» y la cola abierta</h2><p>Tras tocar «Tu plan» (−20 % / +10 % del Plan 10%) y «Ver los N»: la advertencia sigue a la vista.</p>
+    <div class="marco " style="width:390px"><div class="cab">Cuentas y diario</div>section><section class="card" data-b="cola"><div class="fila"><h3>La cola</h3><span class="fresco">el 2.5 % de los viajes (al menos 5)</span></div>
+    <div class="mut">Los 5 peores viajes suman <b style="color:var(--rojo)">-$8,888.40</b>. Los otros 107 suman <b style="color:var(--rojo)">-$5,177.85</b>; sin esos 5, el resultado medio por viaje sería -$48.39 (con ellos, -$125.59).</div>
+    <a href="#" class="lnk" onclick="MZ.patronesCola();return false">Ocultar la lista</a><div class="tw"><table class="tbl"><tr><th>Salida</th><th>Contrato</th><th>Contr.</th><th>Resultado</th></tr>
+    <tr><td>15-nov</td><td style="font-family:var(--sans)">TSLA CALL 422 <span class="fresco">15 nov</span></td><td>×8</td><td style="color:var(--rojo)">-$2,733.60 <small style="color:var(--oro)">venció</small></td></tr><tr><td>13-nov</td><td style="font-family:var(--sans)">QQQ CALL 613 <span class="fresco">13 nov</span></td><td>×15</td><td style="color:var(--rojo)">-$2,571.00</td></tr><tr><td>3-dic</td><td style="font-family:var(--sans)">NVDA PUT 184 <span class="fresco">4 dic</span></td><td>×29</td><td style="color:var(--rojo)">-$1,479.00</td></tr><tr><td>15-oct</td><td style="font-family:var(--sans)">SPY CALL 673 <span class="fresco">16 oct</span></td><td>×29</td><td style="color:var(--rojo)">-$1,229.60</td></tr><tr><td>4-dic</td><td style="font-family:var(--sans)">QQQ CALL 604 <span class="fresco">7 dic</span></td><td>×8</td><td style="color:var(--rojo)">-$875.20</td></tr>
+  </table></div></section><section class="card" data-b="corte"><div class="fila"><h3>Tu corte</h3><span class="fresco">Plan 10% · −20 %</span></div>
+    <div class="mut">43 viajes cerraron en −20 % o peor (sobre lo que costaron, sin comisiones) y sumaron <b style="color:var(--rojo)">-$22,975.05</b>. Cortando exactamente en −20 %, esos mismos habrían sumado <b style="color:var(--rojo)">-$9,754.65</b> (diferencia +$13,220.40).</div>
+    <div class="mut" style="margin-top:6px">Vencieron sin venderse (todo o en parte): 8 viajes, que sumaron <b style="color:var(--rojo)">-$6,127.95</b>.</div>
+    <div class="pataviso">Es una estimación: solo se conocen la entrada y la salida. Una ganadora que antes bajó hasta tu corte también se habría cortado, y una perdedora que antes subió hasta tu toma también se habría cerrado en ganancia. Con tus datos, el resultado del corte puede cambiar hasta de signo.</div></section><section class="card" data-b="despues"><div class="fila"><h3>Después de una pérdida</h3><span class="fresco">la siguiente entrada del mismo día</span></div>
+    <div class="tw"><table class="tbl ptbl"><tr><th>Entrada</th><th>Viajes</th><th>Acierto</th><th>$ / viaje</th></tr>
+    <tr><td>Tras una pérdida</td><td>20</td><td>55.0 %</td><td style="color:var(--rojo)">-$48.18</td></tr><tr><td>Tras una ganancia</td><td>38</td><td>57.9 %</td><td style="color:var(--rojo)">-$58.88</td></tr><tr><td>Primera del día</td><td>52</td><td>51.9 %</td><td style="color:var(--rojo)">-$200.51</td></tr><tr><td>Con otra aún abierta</td><td>2</td><td>50.0 %</td><td style="color:var(--rojo)">-$219.45</td></tr>
+  </table></div>
+    <div class="mut" style="margin-top:6px">Tras una pérdida, la siguiente entrada llegó a los 50 min (mediana); 2 veces en 5 min o menos.</div>
+    <div class="tw" style="margin-top:6px"><table class="tbl"><tr><th>Por días</th><th>Días</th><th>$ por día</th></tr>
+      <tr><td>Paraste tras la 1.ª pérdida</td><td>19</td><td style="color:var(--rojo)">-$616.46</td></tr><tr><td>Seguiste tras una pérdida</td><td>16</td><td style="color:var(--rojo)">-$552.85</td></tr><tr><td>Sin pérdidas</td><td>17</td><td style="color:var(--verde)">+$381.88</td></tr></table></div></section><section class="card" data-b="tamano"><div class="fila"><h3>Tamaño</h3><span class="fresco">al ganar y al perder</span></div>
+    <div class="tw"><table class="tbl"><tr><th></th><th>Ganadoras</th><th>Perdedoras</th></tr>
+      <tr><td>Viajes</td><td>61</td><td>51</td></tr><tr><td>Contratos (media)</td><td>6.2</td><td>6.8</td></tr><tr><td>Contratos (mediana)</td><td>5</td><td>5</td></tr>
+      <tr><td>Costo medio</td><td>$920.69</td><td>$1,086.16</td></tr><tr><td>Costo mediano</td><td>$632.00</td><td>$678.00</td></tr></table></div></section><section class="card" data-b="senal"><div class="fila"><h3>Con señal / sin señal</h3><span class="fresco">señales de la Mesa del período</span></div>
+    <div class="tw"><table class="tbl ptbl"><tr><th>Entrada</th><th>Viajes</th><th>Acierto</th><th>$ / viaje</th></tr>
+    <tr><td>Siguiendo una señal <small class="fresco">n pequeño</small></td><td>15</td><td>33.3 %</td><td style="color:var(--rojo)">-$320.77</td></tr><tr><td>Sin señal</td><td>94</td><td>56.4 %</td><td style="color:var(--rojo)">-$101.39</td></tr><tr><td>Contra la señal <small class="fresco">n pequeño</small></td><td>3</td><td>100.0 %</td><td style="color:var(--verde)">+$92.13</td></tr>
+  </table></div>
+    <div class="fresco" style="margin-top:6px">Sigue una señal: mismo símbolo y misma dirección, entrando en los 60 min siguientes a que sonó; contra: solo las había en la dirección opuesta.</div></section><section class="pfull" data-b="desgloses"><div class="sec">DESGLOSES <span class="fresco" style="letter-spacing:0;font-weight:500">Con menos de 20 viajes, orientativo. (en gris)</span></div>
+    <div class="patdes"><div class="card" data-d="direccion"><h3 style="font-size:14px">Call / Put</h3>
+    <div class="tw"><table class="tbl ptbl"><tr><th></th><th>Viajes</th><th>Acierto</th><th>$ / viaje</th><th>Total</th></tr>
+    <tr><td>Call</td><td>76</td><td>60.5 %</td><td style="color:var(--rojo)">-$109.78</td><td style="color:var(--rojo)">-$8,343</td></tr><tr><td>Put</td><td>36</td><td>41.7 %</td><td style="color:var(--rojo)">-$158.97</td><td style="color:var(--rojo)">-$5,723</td></tr>
+  </table></div>
+    </div><div class="card" data-d="simbolo"><h3 style="font-size:14px">Símbolo</h3>
+    <div class="tw"><table class="tbl ptbl"><tr><th></th><th>Viajes</th><th>Acierto</th><th>$ / viaje</th><th>Total</th></tr>
+    <tr><td>AAPL</td><td>27</td><td>55.6 %</td><td style="color:var(--rojo)">-$60.12</td><td style="color:var(--rojo)">-$1,623</td></tr><tr><td>QQQ</td><td>27</td><td>51.9 %</td><td style="color:var(--rojo)">-$206.79</td><td style="color:var(--rojo)">-$5,583</td></tr><tr><td>NVDA</td><td>21</td><td>47.6 %</td><td style="color:var(--rojo)">-$87.73</td><td style="color:var(--rojo)">-$1,842</td></tr><tr><td>SPY</td><td>20</td><td>55.0 %</td><td style="color:var(--rojo)">-$116.50</td><td style="color:var(--rojo)">-$2,330</td></tr><tr class="orient"><td style="color:var(--tx3)">TSLA</td><td style="color:var(--tx3)">17</td><td style="color:var(--tx3)">64.7 %</td><td style="color:var(--tx3)">-$158.08</td><td style="color:var(--tx3)">-$2,687</td></tr>
+  </table></div>
+    </div><div class="card" data-d="dte"><h3 style="font-size:14px">Días al vencimiento al entrar</h3>
+    <div class="tw"><table class="tbl ptbl"><tr><th></th><th>Viajes</th><th>Acierto</th><th>$ / viaje</th><th>Total</th></tr>
+    <tr><td>0 (mismo día)</td><td>53</td><td>54.7 %</td><td style="color:var(--rojo)">-$87.13</td><td style="color:var(--rojo)">-$4,618</td></tr><tr><td>1</td><td>44</td><td>54.5 %</td><td style="color:var(--rojo)">-$102.75</td><td style="color:var(--rojo)">-$4,521</td></tr><tr class="orient"><td style="color:var(--tx3)">2–7</td><td style="color:var(--tx3)">15</td><td style="color:var(--tx3)">53.3 %</td><td style="color:var(--tx3)">-$328.51</td><td style="color:var(--tx3)">-$4,928</td></tr>
+  </table></div>
+    </div><div class="card" data-d="franja"><h3 style="font-size:14px">Franja de entrada (ET)</h3>
+    <div class="tw"><table class="tbl ptbl"><tr><th></th><th>Viajes</th><th>Acierto</th><th>$ / viaje</th><th>Total</th></tr>
+    <tr class="orient"><td style="color:var(--tx3)">9:30–9:35</td><td style="color:var(--tx3)">8</td><td style="color:var(--tx3)">37.5 %</td><td style="color:var(--tx3)">-$425.50</td><td style="color:var(--tx3)">-$3,404</td></tr><tr><td>9:35–9:45</td><td>24</td><td>54.2 %</td><td style="color:var(--rojo)">-$137.51</td><td style="color:var(--rojo)">-$3,300</td></tr><tr><td>9:45–10:30</td><td>26</td><td>61.5 %</td><td style="color:var(--rojo)">-$126.42</td><td style="color:var(--rojo)">-$3,287</td></tr><tr><td>10:30–11:30</td><td>25</td><td>56.0 %</td><td style="color:var(--rojo)">-$55.73</td><td style="color:var(--rojo)">-$1,393</td></tr><tr><td>11:30–13:30</td><td>27</td><td>51.9 %</td><td style="color:var(--rojo)">-$84.19</td><td style="color:var(--rojo)">-$2,273</td></tr><tr class="orient"><td style="color:var(--tx3)">13:30–15:00</td><td style="color:var(--tx3)">2</td><td style="color:var(--tx3)">50.0 %</td><td style="color:var(--tx3)">-$204.30</td><td style="color:var(--tx3)">-$409</td></tr>
+  </table></div>
+    </div><div class="card" data-d="dia"><h3 style="font-size:14px">Día de la semana de entrada</h3>
+    <div class="tw"><table class="tbl ptbl"><tr><th></th><th>Viajes</th><th>Acierto</th><th>$ / viaje</th><th>Total</th></tr>
+    <tr><td>lunes</td><td>22</td><td>68.2 %</td><td style="color:var(--rojo)">-$30.56</td><td style="color:var(--rojo)">-$672</td></tr><tr><td>martes</td><td>22</td><td>45.5 %</td><td style="color:var(--rojo)">-$163.15</td><td style="color:var(--rojo)">-$3,589</td></tr><tr><td>miércoles</td><td>22</td><td>63.6 %</td><td style="color:var(--verde)">+$65.84</td><td style="color:var(--verde)">+$1,448</td></tr><tr class="orient"><td style="color:var(--tx3)">jueves</td><td style="color:var(--tx3)">19</td><td style="color:var(--tx3)">31.6 %</td><td style="color:var(--tx3)">-$400.27</td><td style="color:var(--tx3)">-$7,605</td></tr><tr><td>viernes</td><td>27</td><td>59.3 %</td><td style="color:var(--rojo)">-$135.11</td><td style="color:var(--rojo)">-$3,648</td></tr>
+  </table></div>
+    </div><div class="card" data-d="prima"><h3 style="font-size:14px">Prima por contrato al entrar</h3>
+    <div class="tw"><table class="tbl ptbl"><tr><th></th><th>Viajes</th><th>Acierto</th><th>$ / viaje</th><th>Total</th></tr>
+    <tr><td>0.50–0.99</td><td>27</td><td>59.3 %</td><td style="color:var(--rojo)">-$48.77</td><td style="color:var(--rojo)">-$1,317</td></tr><tr><td>1.00–2.50</td><td>74</td><td>52.7 %</td><td style="color:var(--rojo)">-$85.61</td><td style="color:var(--rojo)">-$6,335</td></tr><tr class="orient"><td style="color:var(--tx3)">2.51–5.00</td><td style="color:var(--tx3)">11</td><td style="color:var(--tx3)">54.5 %</td><td style="color:var(--tx3)">-$583.16</td><td style="color:var(--tx3)">-$6,415</td></tr>
+  </table></div>
+    </div><div class="card" data-d="rango"><h3 style="font-size:14px">Rango de la academia</h3>
+    <div class="tw"><table class="tbl ptbl"><tr><th></th><th>Viajes</th><th>Acierto</th><th>$ / viaje</th><th>Total</th></tr>
+    <tr><td>dentro del rango</td><td>31</td><td>54.8 %</td><td style="color:var(--rojo)">-$61.56</td><td style="color:var(--rojo)">-$1,908</td></tr><tr><td>fuera del rango</td><td>81</td><td>54.3 %</td><td style="color:var(--rojo)">-$150.10</td><td style="color:var(--rojo)">-$12,158</td></tr>
+  </table></div>
+    </div><div class="card" data-d="parte"><h3 style="font-size:14px">Parte del rango del día de entrada</h3>
+    <div class="tw"><table class="tbl ptbl"><tr><th></th><th>Viajes</th><th>Acierto</th><th>$ / viaje</th><th>Total</th></tr>
+    <tr class="orient"><td style="color:var(--tx3)">en la parte</td><td style="color:var(--tx3)">10</td><td style="color:var(--tx3)">70.0 %</td><td style="color:var(--tx3)">+$116.63</td><td style="color:var(--tx3)">+$1,166</td></tr><tr><td>fuera de la parte</td><td>102</td><td>52.9 %</td><td style="color:var(--rojo)">-$149.34</td><td style="color:var(--rojo)">-$15,233</td></tr>
+  </table></div>
+    </div><div class="card" data-d="tamano"><h3 style="font-size:14px">Contratos</h3>
+    <div class="tw"><table class="tbl ptbl"><tr><th></th><th>Viajes</th><th>Acierto</th><th>$ / viaje</th><th>Total</th></tr>
+    <tr><td>1–5</td><td>63</td><td>50.8 %</td><td style="color:var(--rojo)">-$63.61</td><td style="color:var(--rojo)">-$4,008</td></tr><tr><td>6–20</td><td>44</td><td>61.4 %</td><td style="color:var(--rojo)">-$185.06</td><td style="color:var(--rojo)">-$8,143</td></tr><tr class="orient"><td style="color:var(--tx3)">21+</td><td style="color:var(--tx3)">5</td><td style="color:var(--tx3)">40.0 %</td><td style="color:var(--tx3)">-$383.20</td><td style="color:var(--tx3)">-$1,916</td></tr>
+  </table></div>
+    </div><div class="card" data-d="compras"><h3 style="font-size:14px">Compras</h3>
+    <div class="tw"><table class="tbl ptbl"><tr><th></th><th>Viajes</th><th>Acierto</th><th>$ / viaje</th><th>Total</th></tr>
+    <tr><td>una sola</td><td>101</td><td>54.5 %</td><td style="color:var(--rojo)">-$134.64</td><td style="color:var(--rojo)">-$13,599</td></tr><tr class="orient"><td style="color:var(--tx3)">promedió a la baja</td><td style="color:var(--tx3)">11</td><td style="color:var(--tx3)">54.5 %</td><td style="color:var(--tx3)">-$42.52</td><td style="color:var(--tx3)">-$468</td></tr>
+  </table></div>
+    </div><div class="card" data-d="duracion"><h3 style="font-size:14px">Duración</h3>
+    <div class="tw"><table class="tbl ptbl"><tr><th></th><th>Viajes</th><th>Acierto</th><th>$ / viaje</th><th>Total</th></tr>
+    <tr class="orient"><td style="color:var(--tx3)">≤ 2 min</td><td style="color:var(--tx3)">4</td><td style="color:var(--tx3)">75.0 %</td><td style="color:var(--tx3)">-$129.35</td><td style="color:var(--tx3)">-$517</td></tr><tr><td>2–10 min</td><td>29</td><td>86.2 %</td><td style="color:var(--verde)">+$128.99</td><td style="color:var(--verde)">+$3,741</td></tr><tr><td>10–60 min</td><td>64</td><td>51.6 %</td><td style="color:var(--rojo)">-$128.20</td><td style="color:var(--rojo)">-$8,204</td></tr><tr class="orient"><td style="color:var(--tx3)">&gt; 60 min</td><td style="color:var(--tx3)">7</td><td style="color:var(--tx3)">0.0 %</td><td style="color:var(--tx3)">-$422.43</td><td style="color:var(--tx3)">-$2,957</td></tr><tr class="orient"><td style="color:var(--tx3)">venció</td><td style="color:var(--tx3)">8</td><td style="color:var(--tx3)">0.0 %</td><td style="color:var(--tx3)">-$765.99</td><td style="color:var(--tx3)">-$6,128</td></tr>
+  </table></div>
+    <div class="fresco" style="margin-top:4px">La duración depende del resultado: no sirve para decidir al entrar.</div></div></div></section><section class="card pfull" data-b="simulador" id="patrSim"><div class="fila"><h3>Prueba otra salida</h3><button class="chip2 on" onclick="MZ.patronesTuPlan()">Tu plan (−20 % / +10 %)</button></div>
+    <div class="mut">Aplica otra regla de salida a los 112 viajes del período, con lo que se sabe de cada uno: su entrada, su salida y sus comisiones. No se guarda nada.</div>
+    <div class="etq petq" style="margin-top:9px">CORTAR LA PÉRDIDA EN</div><div class="chips" style="margin-top:4px"><button class="chip2" onclick="MZ.patronesSim('corte', null)">sin límite</button><button class="chip2 on" onclick="MZ.patronesSim('corte', 20)">−20 %</button><button class="chip2" onclick="MZ.patronesSim('corte', 30)">−30 %</button><button class="chip2" onclick="MZ.patronesSim('corte', 40)">−40 %</button><button class="chip2" onclick="MZ.patronesSim('corte', 50)">−50 %</button></div>
+    <div class="etq petq" style="margin-top:9px">RECOGER LA GANANCIA EN</div><div class="chips" style="margin-top:4px"><button class="chip2" onclick="MZ.patronesSim('toma', null)">sin límite</button><button class="chip2 on" onclick="MZ.patronesSim('toma', 10)">+10 %</button><button class="chip2" onclick="MZ.patronesSim('toma', 20)">+20 %</button><button class="chip2" onclick="MZ.patronesSim('toma', 35)">+35 %</button><button class="chip2" onclick="MZ.patronesSim('toma', 50)">+50 %</button></div>
+    <div class="etq petq" style="margin-top:9px">TAMAÑO</div><div class="chips" style="margin-top:4px"><button class="chip2 on" onclick="MZ.patronesSim('tamano', 'real')">como operaste</button><button class="chip2" onclick="MZ.patronesSim('tamano', 'fijo')">mismo costo en todas ($636.50)</button></div>
+    <div class="dcards" style="margin-top:10px">
+      <div class="dcard"><div class="lb">COMO OPERASTE</div><div class="vl" style="color:var(--rojo)">-$14,066.25</div><div class="sb">-$125.59 por viaje · acierto 54.5 %</div></div>
+      <div class="dcard"><div class="lb">CON ESTOS LÍMITES</div><div class="vl" style="color:var(--rojo)">-$5,957.95</div><div class="sb">-$53.20 por viaje · acierto 54.5 %</div></div>
+    </div>
+    <div class="fresco" style="margin-top:6px">43 viajes cortados en −20 % · 52 viajes cerrados en +10 % · diferencia +$8,108.30</div>
+    <div class="pataviso">Es una estimación: solo se conocen la entrada y la salida. Una ganadora que antes bajó hasta tu corte también se habría cortado, y una perdedora que antes subió hasta tu toma también se habría cerrado en ganancia. Con tus datos, el resultado del corte puede cambiar hasta de signo.</div></section></div><div class="mut" style="text-align:center;font-size:11px;padding:8px 12px">Patrones se calcula en este equipo sobre el libro de fills: son hechos y cuentas sobre lo que ya pasó, no reglas.</div></div></div></section>
+  <section class="caso" style="width:390px"><h2>iPhone · 390 px · Simulador con el mismo costo en todas</h2><p>«mismo costo en todas»: cada viaje escalado a la mediana del costo de entrada.</p>
+    <div class="marco " style="width:390px"><div class="cab">Cuentas y diario</div>n class="card pfull" data-b="simulador" id="patrSim"><div class="fila"><h3>Prueba otra salida</h3><button class="chip2 on" onclick="MZ.patronesTuPlan()">Tu plan (−20 % / +10 %)</button></div>
+    <div class="mut">Aplica otra regla de salida a los 112 viajes del período, con lo que se sabe de cada uno: su entrada, su salida y sus comisiones. No se guarda nada.</div>
+    <div class="etq petq" style="margin-top:9px">CORTAR LA PÉRDIDA EN</div><div class="chips" style="margin-top:4px"><button class="chip2" onclick="MZ.patronesSim('corte', null)">sin límite</button><button class="chip2 on" onclick="MZ.patronesSim('corte', 20)">−20 %</button><button class="chip2" onclick="MZ.patronesSim('corte', 30)">−30 %</button><button class="chip2" onclick="MZ.patronesSim('corte', 40)">−40 %</button><button class="chip2" onclick="MZ.patronesSim('corte', 50)">−50 %</button></div>
+    <div class="etq petq" style="margin-top:9px">RECOGER LA GANANCIA EN</div><div class="chips" style="margin-top:4px"><button class="chip2" onclick="MZ.patronesSim('toma', null)">sin límite</button><button class="chip2 on" onclick="MZ.patronesSim('toma', 10)">+10 %</button><button class="chip2" onclick="MZ.patronesSim('toma', 20)">+20 %</button><button class="chip2" onclick="MZ.patronesSim('toma', 35)">+35 %</button><button class="chip2" onclick="MZ.patronesSim('toma', 50)">+50 %</button></div>
+    <div class="etq petq" style="margin-top:9px">TAMAÑO</div><div class="chips" style="margin-top:4px"><button class="chip2" onclick="MZ.patronesSim('tamano', 'real')">como operaste</button><button class="chip2 on" onclick="MZ.patronesSim('tamano', 'fijo')">mismo costo en todas ($636.50)</button></div>
+    <div class="dcards" style="margin-top:10px">
+      <div class="dcard"><div class="lb">COMO OPERASTE</div><div class="vl" style="color:var(--rojo)">-$14,066.25</div><div class="sb">-$125.59 por viaje · acierto 54.5 %</div></div>
+      <div class="dcard"><div class="lb">CON ESTOS LÍMITES</div><div class="vl" style="color:var(--rojo)">-$2,999.11</div><div class="sb">-$26.78 por viaje · acierto 54.5 %</div></div>
+    </div>
+    <div class="fresco" style="margin-top:6px">43 viajes cortados en −20 % · 52 viajes cerrados en +10 % · cada viaje escalado al mismo costo ($636.50) · diferencia +$11,067.14</div>
+    <div class="pataviso">Es una estimación: solo se conocen la entrada y la salida. Una ganadora que antes bajó hasta tu corte también se habría cortado, y una perdedora que antes subió hasta tu toma también se habría cerrado en ganancia. Con tus datos, el resultado del corte puede cambiar hasta de signo.</div></section></div><div class="mut" style="text-align:center;font-size:11px;padding:8px 12px">Patrones se calcula en este equipo sobre el libro de fills: son hechos y cuentas sobre lo que ya pasó, no reglas.</div></div></div></section>
+  <section class="caso" style="width:390px"><h2>iPhone · 390 px · Una semana elegida (pocos viajes)</h2><p>Con menos de 30 viajes, el aviso arriba; sin intervalos con menos de 5 días.</p>
+    <div class="marco " style="width:390px"><div class="cab">Cuentas y diario</div><div class="diario patr"><div class="periodos" id="selCuentas">
+    <button class="perbtn" onclick="MZ.cuentasVista('diario')">Diario</button>
+    <button class="perbtn on" onclick="MZ.cuentasVista('patrones')">Patrones</button>
+    <button class="perbtn" onclick="MZ.cuentasVista('cuentas')">Cuentas</button></div><div class="card" id="patrOc" style="border-color:var(--oro);padding:9px 12px;margin:6px 0;font-size:12.5px">Patrones cuenta todas tus operaciones, también las que el Diario oculta.</div><div class="card">
+    <div class="fila"><h3>Período</h3><span class="fresco">semana del 7–11 dic</span></div>
+    <div class="chips"><span class="etq">PERÍODO</span>
+      <button class="chip2" onclick="MZ.diarioPeriodo('todo')">Todo el historial</button>
+      <button class="chip2" onclick="MZ.diarioPeriodoRapido('dia','2026-12-13')" title="">Hoy</button>
+      <button class="chip2" onclick="MZ.diarioPeriodoRapido('mes','2026-12')" title="">Este mes</button>
+      <button class="chip2 on" onclick="MZ.diarioPeriodoRapido('sem','2026-12-07')" title="">Esta semana</button>
+      <button class="chip2" onclick="MZ.diarioPeriodo('mes','2026-12')" title="22 operaciones · toca varios meses para sumarlos">diciembre 2026<small style="color:var(--rojo)">-$3,019</small></button><button class="chip2" onclick="MZ.diarioPeriodo('mes','2026-11')" title="41 operaciones · toca varios meses para sumarlos">noviembre 2026<small style="color:var(--rojo)">-$8,700</small></button><button class="chip2" onclick="MZ.diarioPeriodo('mes','2026-10')" title="49 operaciones · toca varios meses para sumarlos">octubre 2026<small style="color:var(--rojo)">-$2,348</small></button></div>
+    <div class="chips"><span class="etq">SEMANAS</span><button class="chip2 on" onclick="MZ.diarioPeriodo('sem','2026-12-07')" title="del 2026-12-07 al 2026-12-11 · 13 operaciones · toca varias para sumarlas">7–11 dic<small style="color:inherit">-$1,481</small></button><button class="chip2" onclick="MZ.diarioPeriodo('sem','2026-11-30')" title="del 2026-11-30 al 2026-12-04 · 10 operaciones · toca varias para sumarlas">30 nov – 4 dic<small style="color:var(--rojo)">-$1,524</small></button>
+      </div>
+    <div class="chips" style="align-items:center"><span class="etq">RANGO A MEDIDA</span>
+      <input type="date" id="dDesde" value="" style="flex:1;min-width:128px" onchange="MZ.diarioRangoTmp('desde', this.value)">
+      <span class="mut">→</span>
+      <input type="date" id="dHasta" value="" style="flex:1;min-width:128px" onchange="MZ.diarioRangoTmp('hasta', this.value)">
+      <button class="btnsec" style="flex:none;padding:9px 12px" onclick="MZ.diarioRango()">Ver</button></div>
+  </div><div class="fresco" style="padding:0 4px">13 viajes cerrados del 7 dic al 11 dic (fecha de salida) · los mismos viajes del Diario, con todas sus operaciones · resultado con comisiones</div><div class="card" data-b="pocos" style="border-color:var(--oro);padding:9px 12px;font-size:12.5px">Con menos de 30 operaciones los números son orientativos.</div><div class="patg"><section class="card pfull pbal" data-b="balanza"><div class="fila"><h3>La balanza</h3><span class="fresco">13 viajes · 5 días</span></div>
+    <div class="dcards" style="margin-top:8px">
+      <div class="dcard"><div class="lb">ACIERTO</div><div class="vl" style="color:var(--tx)">53.8 %</div><div class="sb">7 de 13 en verde · al 95 %: 26.2 % a 81.5 %</div></div>
+      <div class="dcard"><div class="lb">ACIERTO NECESARIO</div><div class="vl" style="color:var(--tx)">81.8 %</div><div class="sb">para no perder con estas medias: |perdedora| ÷ (ganadora + |perdedora|)</div></div>
+      <div class="dcard"><div class="lb">GANADORA MEDIA</div><div class="vl" style="color:var(--verde)">+$74.11</div><div class="sb">7 ganadoras</div></div>
+      <div class="dcard"><div class="lb">PERDEDORA MEDIA</div><div class="vl" style="color:var(--rojo)">-$333.23</div><div class="sb">6 perdedoras · ratio 0.22</div></div>
+      <div class="dcard"><div class="lb">POR VIAJE</div><div class="vl" style="color:var(--rojo)">-$113.89</div><div class="sb">resultado medio · al 95 %: -$274.57 a +$46.78 · cada 10 viajes -$1,138.92</div></div>
+      <div class="dcard"><div class="lb">VIAJE MEDIANO</div><div class="vl" style="color:var(--verde)">+$9.00</div><div class="sb">la mitad de los viajes queda por encima y la otra mitad por debajo</div></div>
+      <div class="dcard"><div class="lb">PROFIT FACTOR</div><div class="vl" style="color:var(--tx)">0.26</div><div class="sb">lo ganado ÷ lo perdido</div></div>
+      <div class="dcard"><div class="lb">TOTAL</div><div class="vl" style="color:var(--rojo)">-$1,480.60</div><div class="sb">con comisiones</div></div>
+    </div>
+    <div class="fresco" style="margin-top:6px">Un viaje va de la primera compra a quedar en cero; acierto = viajes que ganaron. Los intervalos cuentan por días (los viajes de un mismo día no son independientes).</div>
+    <div class="mut" style="margin-top:6px">Con estas medias, el acierto que necesitas para no perder es 81.8 %; el tuyo es 53.8 %.</div><div class="mut" style="margin-top:6px">El resultado medio por viaje (-$114) todavía no se distingue de cero: contando por días, al 95 % va de -$275 a +$47.</div></section><section class="card" data-b="cero"><h3>Dos formas de quedar en cero</h3>
+    <div class="mut">Con el mismo acierto (53.8 % de los viajes que no quedaron en $0), el resultado medio por viaje queda en cero con una de estas dos:</div>
+    <div class="dcards" style="margin-top:8px"><div class="dcard"><div class="lb">PERDEDORA MEDIA QUE NO PASE DE</div><div class="vl" style="color:var(--rojo)">-$86.47</div><div class="sb">hoy -$333.23</div></div>
+      <div class="dcard"><div class="lb">O GANADORA MEDIA DE AL MENOS</div><div class="vl" style="color:var(--verde)">+$285.63</div><div class="sb">hoy +$74.11</div></div></div></section><section class="card" data-b="curva"><div class="fila"><h3>Curva y caída</h3><span class="fresco">acumulado viaje a viaje, en orden de salida</span></div>
+    <svg class="patsvg" viewBox="0 0 1000 200" preserveAspectRatio="none" role="img" aria-label="Resultado acumulado viaje a viaje, de -$1,796.40 a $0.00"><line x1="0" x2="1000" y1="8" y2="8" style="stroke:var(--tx3);stroke-width:1;stroke-dasharray:4 4" vector-effect="non-scaling-stroke"/><polyline points="0,8 76.9,23.1 153.8,21.5 230.8,32.7 307.7,115.9 384.6,114.1 461.5,192 538.5,174.8 615.4,186 692.3,184.9 769.2,191.2 846.2,190.3 923.1,175.5 1000,159.7" style="fill:none;stroke:var(--oro);stroke-width:1.8;stroke-linejoin:round" vector-effect="non-scaling-stroke"/><polyline points="0,8 76.9,23.1 153.8,21.5 230.8,32.7 307.7,115.9 384.6,114.1 461.5,192" style="fill:none;stroke:var(--rojo);stroke-width:2.4;stroke-linejoin:round" vector-effect="non-scaling-stroke"/></svg>
+    <div class="fresco" style="display:flex;justify-content:space-between;gap:8px"><span>mín. -$1,796.40</span><span>final -$1,480.60</span><span>máx. $0.00</span></div>
+    <div class="mut" style="margin-top:6px">Máxima caída: <b style="color:var(--rojo)">-$1,796.40</b>, desde el inicio ($0) al fondo del 9-dic (-$1,796.40).</div>
+    <div class="mut" style="margin-top:6px">Rachas: la mejor, 3 ganadoras seguidas; la peor, 2 perdedoras seguidas. Con tu acierto (53.8 %), en 13 viajes lo normal es una peor racha de 3 (hasta 5 en el 95 % de los casos).</div></section><section class="card" </div></section>
+</div></body></html>
