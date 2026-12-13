@@ -392,7 +392,7 @@ window.addEventListener('pageshow', (e) => { if (e && e.persisted) buscarVersion
 // (cada redibujo relee el libro y, en sesión, llegaba hasta dos veces por minuto al teléfono; v53).
 function rutaSalvoDiario() {
   const tab = (location.hash.replace('#/', '') || 'informe');
-  if (tab === 'cuentas' && typeof _cuentasVista !== 'undefined' && _cuentasVista === 'diario') return;
+  if (tab === 'cuentas' && typeof _cuentasVista !== 'undefined' && (_cuentasVista === 'diario' || _cuentasVista === 'patrones')) return;   // v75: Patrones tampoco usa posiciones
   return ruta();
 }
 // v63 rev: una posición NUEVA es una operación nueva: «Tu plan hoy» del Informe no espera al minuto de su caché (opsInforme).
@@ -2428,7 +2428,7 @@ function ocultarPerdidasCambiar(v, el) {
   marcarToque(el);
   const n = ++_ocPerd.n;
   _ocPerd.pend = v;
-  const repintar = () => { if ((location.hash.replace('#/', '') || 'informe') !== 'cuentas') return; if (_cuentasVista === 'diario') vistaDiario(true); else vistaCuentas(); };
+  const repintar = () => { if ((location.hash.replace('#/', '') || 'informe') !== 'cuentas') return; if (_cuentasVista === 'diario') vistaDiario(true); else if (_cuentasVista === 'patrones') vistaPatrones(true); else vistaCuentas(); };   // v75: + Patrones (su línea fija)
   repintar();
   _ocPerd.cola = _ocPerd.cola.then(() => guardarPlanUsuario({ ocultar_perdidas: v })).then(() => {
     if (n === _ocPerd.n) _ocPerd.pend = null;
@@ -13934,12 +13934,12 @@ function tradeBrokerCambio(payload) {
   libroRepintarPronto();
   return true;
 }
-// v65: ¿qué vista que USA el libro está a la vista? 'diario' | 'cuentas' | null (cualquier otra pestaña: nada que repintar;
+// v65: ¿qué vista que USA el libro está a la vista? 'diario' | 'cuentas' | 'patrones' (v75) | null (cualquier otra pestaña: nada que repintar;
 // el Informe, Disciplina y el Copiloto lo leen de la caché en su próximo pintado).
 function vistaLibroAbierta() {
   if (!sesionActiva) return null;
   if ((location.hash.replace('#/', '') || 'informe') !== 'cuentas') return null;
-  return _cuentasVista === 'cuentas' ? 'cuentas' : 'diario';
+  return _cuentasVista === 'cuentas' || _cuentasVista === 'patrones' ? _cuentasVista : 'diario';   // v75: Patrones también se calcula del libro
 }
 // v65: repinta SOLO la vista abierta que usa el libro, con los guardas de siempre: con un cuadro abierto (orden, PIN, fill
 // a mano) no se repinta debajo, y con un campo de #vista en uso (la nota del Diario; diarioEnUso mira cualquier campo de
@@ -13949,7 +13949,7 @@ function repintarVistaLibro() {
   if (!v) return false;
   if (document.querySelector('.modal')) return false;
   if (diarioEnUso()) return false;
-  Promise.resolve().then(() => (v === 'diario' ? vistaDiario() : vistaCuentas())).catch(() => {});
+  Promise.resolve().then(() => (v === 'diario' ? vistaDiario() : v === 'patrones' ? vistaPatrones() : vistaCuentas())).catch(() => {});
   return true;
 }
 function libroRepintarPronto() {
@@ -14654,17 +14654,20 @@ function patronesCalcular(viajes, senales, plan, tabla) {
   const cero = (gan.length && per.length) ? { perd_max: r2(-(W * gan.length / per.length)), gan_min: r2(-L * per.length / gan.length),
     p: r1(gan.length / (gan.length + per.length) * 100) } : null;
   // 3 · la curva (en centavos), la máxima caída con la fecha del pico y del fondo, y las rachas
-  let acum = 0, pico = 0, picoF = null, dd = 0, ddPico = null, ddFondo = null, ddPicoV = 0, ddFondoV = 0, rg = 0, rp = 0, mejor = 0, peor = 0;
-  const puntos = vs.map(v => {
+  // v75 (parte 2): pico_i / fondo_i = el índice en `puntos` del pico y del fondo de la máxima caída (−1 = el inicio, en $0),
+  // para que la pantalla pinte ese tramo de la curva en rojo
+  let acum = 0, pico = 0, picoF = null, picoI = -1, dd = 0, ddPico = null, ddFondo = null, ddPicoV = 0, ddFondoV = 0, ddPicoI = null, ddFondoI = null, rg = 0, rp = 0, mejor = 0, peor = 0;
+  const puntos = vs.map((v, i) => {
     acum += Math.round(Number(v.pnl) * 100);
-    if (acum > pico) { pico = acum; picoF = v.fecha_ny || null; }
-    if (pico - acum > dd) { dd = pico - acum; ddPico = picoF; ddFondo = v.fecha_ny || null; ddPicoV = pico; ddFondoV = acum; }
+    if (acum > pico) { pico = acum; picoF = v.fecha_ny || null; picoI = i; }
+    if (pico - acum > dd) { dd = pico - acum; ddPico = picoF; ddFondo = v.fecha_ny || null; ddPicoV = pico; ddFondoV = acum; ddPicoI = picoI; ddFondoI = i; }
     const x = Number(v.pnl);
     rg = x > 0 ? rg + 1 : 0; rp = x < 0 ? rp + 1 : 0; mejor = Math.max(mejor, rg); peor = Math.max(peor, rp);
     return { fecha: v.fecha_ny || null, acum: acum / 100 };
   });
   const curva = { puntos, max_caida: dd / 100, pico_fecha: dd ? ddPico : null, pico_valor: dd ? ddPicoV / 100 : null, fondo_fecha: dd ? ddFondo : null,
-    fondo_valor: dd ? ddFondoV / 100 : null, mejor_racha: mejor, peor_racha: peor, esperada: rachaMaximaEsperada(n, 1 - gan.length / n) };
+    fondo_valor: dd ? ddFondoV / 100 : null, pico_i: dd ? ddPicoI : null, fondo_i: dd ? ddFondoI : null,
+    mejor_racha: mejor, peor_racha: peor, esperada: rachaMaximaEsperada(n, 1 - gan.length / n) };
   // 4 · la cola: los N peores viajes
   const N = Math.min(n, Math.max(5, Math.round(n * PATRONES_COLA_PCT / 100)));
   const peores = vs.map((v, i) => ({ v, i })).sort((a, b) => Number(a.v.pnl) - Number(b.v.pnl) || a.i - b.i).slice(0, N).map(x => x.v);
@@ -14706,6 +14709,224 @@ function patronesCalcular(viajes, senales, plan, tabla) {
 // viaje). Se le pasa F.viajes ENTERO: Patrones nunca usa lo que deja diarioSinPerdidas.
 function patronesViajesPeriodo(viajes, sel) {
   return (Array.isArray(viajes) ? viajes : []).filter(v => v && enPeriodoDiario(sel, v.fecha_ny));
+}
+// v75 (B2): desde qué fecha NY se piden las señales del período: la del primer viaje que ENTRÓ (un día antes, por si una
+// señal de la víspera aún cubre una entrada de pasada la medianoche). null sin viajes con fecha. PURA.
+function desdeSenalesPatrones(viajes) {
+  const fs = (Array.isArray(viajes) ? viajes : []).map(v => { const p = partesNYViaje(v && v.entrada_at); return p ? p.fecha : String((v && v.fecha_ny) || '').slice(0, 10); })
+    .filter(f => /^\d{4}-\d{2}-\d{2}$/.test(f)).sort();
+  if (!fs.length) return null;
+  return new Date(Date.parse(fs[0] + 'T12:00:00Z') - 86400000).toISOString().slice(0, 10);
+}
+
+// ════════════════ v75 (spec77 B4) · PATRONES: la pantalla, en funciones PURAS (HTML de lo que devuelve patronesCalcular) ════════════════
+// v75: el orden de los bloques es el de la spec (Balanza · Dos formas de quedar en cero · Curva y caída · La cola · Tu corte ·
+// Después de una pérdida · Tamaño · Con señal / sin señal · Desgloses · Simulador). Cada bloque lleva data-b (su nombre) y,
+// en la computadora, los que van a lo ancho llevan .pfull (el resto, de dos en dos: .patg en index.html). Solo variables de
+// color de la app. Los textos DESCRIBEN lo que pasó y lo que dan las cuentas; ninguno dice qué comprar ni vender.
+// v75: «+$1,234.56» / «-$1,234.56» (con signo y miles); «—» sin dato. PURA.
+function dineroPat(n) {
+  if (n == null || !Number.isFinite(Number(n))) return '—';
+  const x = Number(n);
+  return (x > 0 ? '+' : x < 0 ? '-' : '') + '$' + Math.abs(x).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+// v75: «60.1 %»; «—» sin dato. PURA.
+function pctPat(n) { return (n == null || !Number.isFinite(Number(n))) ? '—' : Number(n).toFixed(1) + ' %'; }
+// v75: «1 viaje» / «7 viajes». PURA.
+function plPat(n, uno, varios) { return `${n} ${Number(n) === 1 ? uno : varios}`; }
+// v75: una casilla como las del Diario (.dcard). PURA.
+function casillaPat(lbl, val, sub, col) {
+  return `<div class="dcard"><div class="lb">${esc(lbl)}</div><div class="vl" style="color:${col || 'var(--tx)'}">${val}</div><div class="sb">${sub || ''}</div></div>`;
+}
+// v75: la advertencia del simulador, SIEMPRE a la vista (también en «Tu corte», que hace la misma cuenta). PURA.
+function avisoSimPatrones() {
+  return `<div class="pataviso">${esc(PATRONES_AVISO_SIM)}</div>`;
+}
+// v75 (B1/B2): arriba, el selector Diario · Patrones · Cuentas y, con «Ocultar pérdidas» encendido, la línea fija: Patrones
+// cuenta TODO (decisión de Andrés del 13-dic, «sí, calcula con todo»). Apagado, nada: aquí no hay nada que ocultar. PURA.
+function cabeceraPatrones(ocOn) {
+  return selectorCuentas('patrones') + (ocOn ? `<div class="card" id="patrOc" style="border-color:var(--oro);padding:9px 12px;margin:6px 0;font-size:12.5px">${esc(PATRONES_NOTA_OCULTAS)}</div>` : '');
+}
+// v75: «+$1,235» (sin centavos: los totales de las tablas, para que quepan a 390 px). PURA.
+function dineroPat0(n) {
+  if (n == null || !Number.isFinite(Number(n))) return '—';
+  const x = Math.round(Number(n));
+  return (x > 0 ? '+' : x < 0 ? '-' : '') + '$' + Math.abs(x).toLocaleString('en-US');
+}
+// v75: una tabla de grupos con el estilo del Diario: n · acierto · $ por viaje (· total, sin centavos). filas = [{ txt,
+// g (grupoPatrones), gris (fila orientativa: todo en --tx3), extra }]. La primera columna puede partirse en dos líneas
+// (.ptbl): así caben a 390 px sin desplazar de lado. PURA.
+function tablaGruposPatrones(cab, filas, conTotal) {
+  const gr = (gris) => (gris ? ' style="color:var(--tx3)"' : '');
+  const din = (x, gris, f) => `<td style="color:${gris ? 'var(--tx3)' : colD(x)}">${(f || dineroPat)(x)}</td>`;
+  return `<div class="tw"><table class="tbl ptbl"><tr><th>${esc(cab || '')}</th><th>Viajes</th><th>Acierto</th><th>$ / viaje</th>${conTotal ? '<th>Total</th>' : ''}</tr>
+    ${(filas || []).map(f => { const g = f.g || {}, gris = !!f.gris; return `<tr${gris ? ' class="orient"' : ''}><td${gr(gris)}>${esc(f.txt)}${f.extra ? ` <small class="fresco">${esc(f.extra)}</small>` : ''}</td>`
+      + `<td${gr(gris)}>${Number(g.n) || 0}</td><td${gr(gris)}>${pctPat(g.acierto)}</td>${din(g.por_viaje, gris)}${conTotal ? din(g.total, gris, dineroPat0) : ''}</tr>`; }).join('')}
+  </table></div>`;
+}
+// 1 · la balanza, con sus intervalos contando por días y la lectura neutra. PURA.
+function bloqueBalanzaPatrones(R) {
+  const b = R.balanza;
+  const ic = (x, f) => !x ? '' : x.pocos ? ' · pocos días para un intervalo' : ` · al 95 %: ${f(x.inf)} a ${f(x.sup)}`;
+  const icA = ic(b.ic_acierto, v => pctPat(v)), icM = ic(b.ic_media, v => dineroPat(v));
+  return `<section class="card pfull pbal" data-b="balanza"><div class="fila"><h3>La balanza</h3><span class="fresco">${plPat(b.n, 'viaje', 'viajes')} · ${plPat(b.dias, 'día', 'días')}</span></div>
+    <div class="dcards" style="margin-top:8px">
+      ${casillaPat('ACIERTO', pctPat(b.acierto), `${b.ganadoras} de ${b.n} en verde${icA}`)}
+      ${casillaPat('ACIERTO NECESARIO', pctPat(b.necesario), 'para no perder con estas medias: |perdedora| ÷ (ganadora + |perdedora|)')}
+      ${casillaPat('GANADORA MEDIA', dineroPat(b.gan_media), plPat(b.ganadoras, 'ganadora', 'ganadoras'), 'var(--verde)')}
+      ${casillaPat('PERDEDORA MEDIA', dineroPat(b.perd_media), `${plPat(b.perdedoras, 'perdedora', 'perdedoras')}${b.ratio != null ? ` · ratio ${b.ratio.toFixed(2)}` : ''}${b.cero ? ` · ${b.cero} en $0` : ''}`, 'var(--rojo)')}
+      ${casillaPat('POR VIAJE', dineroPat(b.media), `resultado medio${icM} · cada 10 viajes ${dineroPat(b.diez)}`, colD(b.media))}
+      ${casillaPat('VIAJE MEDIANO', dineroPat(b.mediana), 'la mitad de los viajes queda por encima y la otra mitad por debajo', colD(b.mediana))}
+      ${casillaPat('PROFIT FACTOR', b.pf == null ? '—' : b.pf.toFixed(2), 'lo ganado ÷ lo perdido')}
+      ${casillaPat('TOTAL', dineroPat(b.total), 'con comisiones', colD(b.total))}
+    </div>
+    <div class="fresco" style="margin-top:6px">Un viaje va de la primera compra a quedar en cero; acierto = viajes que ganaron. Los intervalos cuentan por días (los viajes de un mismo día no son independientes).</div>
+    ${(b.lectura || []).map(t => `<div class="mut" style="margin-top:6px">${esc(t)}</div>`).join('')}</section>`;
+}
+// 2 · dos formas de quedar en cero con el mismo acierto (sin perdedoras o sin ganadoras, no sale). PURA.
+function bloqueCeroPatrones(R) {
+  const c = R.cero, b = R.balanza;
+  if (!c) return '';
+  return `<section class="card" data-b="cero"><h3>Dos formas de quedar en cero</h3>
+    <div class="mut">Con el mismo acierto (${pctPat(c.p)} de los viajes que no quedaron en $0), el resultado medio por viaje queda en cero con una de estas dos:</div>
+    <div class="dcards" style="margin-top:8px">${casillaPat('PERDEDORA MEDIA QUE NO PASE DE', dineroPat(c.perd_max), `hoy ${dineroPat(b.perd_media)}`, 'var(--rojo)')}
+      ${casillaPat('O GANADORA MEDIA DE AL MENOS', dineroPat(c.gan_min), `hoy ${dineroPat(b.gan_media)}`, 'var(--verde)')}</div></section>`;
+}
+// v75: la curva del P&L acumulado (SVG simple, sin librerías): la línea en --oro, el cero punteado y el tramo de la máxima
+// caída (del pico al fondo) en --rojo. preserveAspectRatio none + non-scaling-stroke: ocupa el ancho de su tarjeta. PURA.
+function svgCurvaPatrones(c) {
+  const pts = (c && Array.isArray(c.puntos)) ? c.puntos : [];
+  if (!pts.length) return '';
+  const vals = [0].concat(pts.map(p => Number(p.acum) || 0));   // el inicio, en $0
+  const W = 1000, H = 200, pad = 8;
+  let mn = Math.min(...vals), mx = Math.max(...vals);
+  if (mx === mn) { mx += 1; mn -= 1; }
+  const f = (x) => Math.round(x * 10) / 10;
+  const X = (i) => f(i / (vals.length - 1) * W), Y = (v) => f(pad + (mx - v) / (mx - mn) * (H - 2 * pad));
+  const linea = (a, b) => vals.slice(a, b + 1).map((v, k) => `${X(a + k)},${Y(v)}`).join(' ');
+  const caida = (c.max_caida > 0 && c.pico_i != null && c.fondo_i != null)
+    ? `<polyline points="${linea(c.pico_i + 1, c.fondo_i + 1)}" style="fill:none;stroke:var(--rojo);stroke-width:2.4;stroke-linejoin:round" vector-effect="non-scaling-stroke"/>` : '';
+  return `<svg class="patsvg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Resultado acumulado viaje a viaje, de ${esc(dineroPat(Math.min(...vals)))} a ${esc(dineroPat(Math.max(...vals)))}">`
+    + `<line x1="0" x2="${W}" y1="${Y(0)}" y2="${Y(0)}" style="stroke:var(--tx3);stroke-width:1;stroke-dasharray:4 4" vector-effect="non-scaling-stroke"/>`
+    + `<polyline points="${linea(0, vals.length - 1)}" style="fill:none;stroke:var(--oro);stroke-width:1.8;stroke-linejoin:round" vector-effect="non-scaling-stroke"/>${caida}</svg>`;
+}
+// 3 · curva y caída, y las rachas (con la peor «normal» para ese acierto). PURA.
+function bloqueCurvaPatrones(R) {
+  const c = R.curva, b = R.balanza, vals = [0].concat(c.puntos.map(p => p.acum));
+  const caida = c.max_caida > 0
+    ? `Máxima caída: <b style="color:var(--rojo)">${dineroPat(-c.max_caida)}</b>, ${c.pico_fecha ? `del pico del ${esc(fechaDiaMes(c.pico_fecha))} (${dineroPat(c.pico_valor)})` : 'desde el inicio ($0)'} al fondo del ${esc(fechaDiaMes(c.fondo_fecha))} (${dineroPat(c.fondo_valor)}).`
+    : 'Sin caídas: la curva no bajó nunca de su máximo.';
+  const esp = c.esperada ? ` Con tu acierto (${pctPat(b.acierto)}), en ${plPat(R.n, 'viaje', 'viajes')} lo normal es una peor racha de ${c.esperada.mediana} (hasta ${c.esperada.p95} en el 95 % de los casos).` : '';
+  return `<section class="card" data-b="curva"><div class="fila"><h3>Curva y caída</h3><span class="fresco">acumulado viaje a viaje, en orden de salida</span></div>
+    ${svgCurvaPatrones(c)}
+    <div class="fresco" style="display:flex;justify-content:space-between;gap:8px"><span>mín. ${dineroPat(Math.min(...vals))}</span><span>final ${dineroPat(vals[vals.length - 1])}</span><span>máx. ${dineroPat(Math.max(...vals))}</span></div>
+    <div class="mut" style="margin-top:6px">${caida}</div>
+    <div class="mut" style="margin-top:6px">Rachas: la mejor, ${plPat(c.mejor_racha, 'ganadora seguida', 'ganadoras seguidas')}; la peor, ${plPat(c.peor_racha, 'perdedora seguida', 'perdedoras seguidas')}.${esp}</div></section>`;
+}
+// 4 · la cola: los N peores viajes, cuánto suman, el resto y la media sin ellos; la lista se abre con un toque. PURA.
+function bloqueColaPatrones(R, abierta) {
+  const c = R.cola, resto = R.n - c.N;
+  const lista = !abierta ? '' : `<div class="tw"><table class="tbl"><tr><th>Salida</th><th>Contrato</th><th>Contr.</th><th>Resultado</th></tr>
+    ${c.lista.map(v => `<tr><td>${esc(fechaDiaMes(v.fecha))}</td><td style="font-family:var(--sans)">${esc(v.symbol)} ${esc(v.direccion)} ${esc(v.strike)} <span class="fresco">${esc(fechaCorta(v.expiracion))}</span></td>`
+      + `<td>×${esc(v.contratos)}</td><td style="color:${colD(v.pnl)}">${dineroPat(v.pnl)}${v.vencido ? ' <small style="color:var(--oro)">venció</small>' : ''}</td></tr>`).join('')}
+  </table></div>`;
+  return `<section class="card" data-b="cola"><div class="fila"><h3>La cola</h3><span class="fresco">el ${String(PATRONES_COLA_PCT)} % de los viajes (al menos 5)</span></div>
+    <div class="mut">Los ${plPat(c.N, 'peor viaje', 'peores viajes')} ${c.N === 1 ? 'suma' : 'suman'} <b style="color:${colD(c.suma)}">${dineroPat(c.suma)}</b>.${resto > 0 ? ` Los otros ${resto} suman <b style="color:${colD(c.resto)}">${dineroPat(c.resto)}</b>` : ''}${c.media_sin != null ? `; sin esos ${c.N}, el resultado medio por viaje sería ${dineroPat(c.media_sin)} (con ellos, ${dineroPat(R.balanza.media)}).` : resto > 0 ? '.' : ''}</div>
+    <a href="#" class="lnk" onclick="MZ.patronesCola();return false">${abierta ? 'Ocultar la lista' : `Ver ${c.N === 1 ? 'el viaje' : 'los ' + c.N}`}</a>${lista}</section>`;
+}
+// 5 · «Tu corte»: con el corte del plan (sin corte, como el Plan 35%, no sale), cuántos cerraron peor, cuánto sumaron y cuánto
+// habrían sumado cortando en ese punto; y los vencidos sin venderse. Con la advertencia del simulador. PURA.
+function bloqueCortePatrones(R, plan) {
+  const c = R.corte;
+  if (!c) return '';
+  return `<section class="card" data-b="corte"><div class="fila"><h3>Tu corte</h3><span class="fresco">${esc((plan && plan.nombre) || 'tu plan')} · −${esc(c.stop_pct)} %</span></div>
+    <div class="mut">${plPat(c.n, 'viaje cerró', 'viajes cerraron')} en −${esc(c.stop_pct)} % o peor (sobre lo que ${c.n === 1 ? 'costó' : 'costaron'}, sin comisiones) y ${c.n === 1 ? 'sumó' : 'sumaron'} <b style="color:${colD(c.suma)}">${dineroPat(c.suma)}</b>.${c.n ? ` Cortando exactamente en −${esc(c.stop_pct)} %, ${c.n === 1 ? 'ese mismo habría sumado' : 'esos mismos habrían sumado'} <b style="color:${colD(c.con_corte)}">${dineroPat(c.con_corte)}</b> (diferencia ${dineroPat(c.diferencia)}).` : ''}</div>
+    <div class="mut" style="margin-top:6px">Vencieron sin venderse (todo o en parte): ${plPat(c.vencidos.n, 'viaje', 'viajes')}${c.vencidos.n ? `, que ${c.vencidos.n === 1 ? 'sumó' : 'sumaron'} <b style="color:${colD(c.vencidos.suma)}">${dineroPat(c.vencidos.suma)}</b>` : ''}.</div>
+    ${avisoSimPatrones()}</section>`;
+}
+// 6 · después de una pérdida (mismo día NY), frente a después de una ganancia y a la primera del día; y por días. PURA.
+function bloqueDespuesPatrones(R) {
+  const d = R.despues, tp = d.tras_perdida;
+  const filas = [{ txt: 'Tras una pérdida', g: tp }, { txt: 'Tras una ganancia', g: d.tras_ganancia }, { txt: 'Primera del día', g: d.primera }]
+    .concat(d.otra_abierta && d.otra_abierta.n ? [{ txt: 'Con otra aún abierta', g: d.otra_abierta }] : []);
+  const dia = (txt, x) => `<tr><td>${esc(txt)}</td><td>${x.dias}</td><td style="color:${colD(x.por_dia)}">${dineroPat(x.por_dia)}</td></tr>`;
+  return `<section class="card" data-b="despues"><div class="fila"><h3>Después de una pérdida</h3><span class="fresco">la siguiente entrada del mismo día</span></div>
+    ${tablaGruposPatrones('Entrada', filas, false)}
+    ${tp.n ? `<div class="mut" style="margin-top:6px">Tras una pérdida, la siguiente entrada llegó a los ${esc(tp.espera_mediana)} min (mediana); ${plPat(tp.en_5min, 'vez', 'veces')} en 5 min o menos.</div>` : ''}
+    <div class="tw" style="margin-top:6px"><table class="tbl"><tr><th>Por días</th><th>Días</th><th>$ por día</th></tr>
+      ${dia('Paraste tras la 1.ª pérdida', d.dias.paro)}${dia('Seguiste tras una pérdida', d.dias.siguio)}${dia('Sin pérdidas', d.dias.sin_perdidas)}</table></div></section>`;
+}
+// 7 · tamaño cuando ganas y cuando pierdes. PURA.
+function bloqueTamanoPatrones(R) {
+  const g = R.tamano.ganadoras, p = R.tamano.perdedoras;
+  const v = (x, k, f) => (x && x[k] != null ? f(x[k]) : '—');
+  const num = (n) => String(Math.round(Number(n) * 10) / 10);
+  const fila = (txt, k, f) => `<tr><td>${esc(txt)}</td><td>${v(g, k, f)}</td><td>${v(p, k, f)}</td></tr>`;
+  return `<section class="card" data-b="tamano"><div class="fila"><h3>Tamaño</h3><span class="fresco">al ganar y al perder</span></div>
+    <div class="tw"><table class="tbl"><tr><th></th><th>Ganadoras</th><th>Perdedoras</th></tr>
+      ${fila('Viajes', 'n', String)}${fila('Contratos (media)', 'contratos_media', num)}${fila('Contratos (mediana)', 'contratos_mediana', num)}
+      ${fila('Costo medio', 'costo_media', dineroD)}${fila('Costo mediano', 'costo_mediana', dineroD)}</table></div></section>`;
+}
+// 8 · con señal / sin señal / contra la señal (n < 30: «n pequeño»). Si las señales no se pudieron leer, se dice y no se calcula. PURA.
+function bloqueSenalPatrones(R, errSen) {
+  const cab = `<div class="fila"><h3>Con señal / sin señal</h3><span class="fresco">señales de la Mesa del período</span></div>`;
+  if (errSen) return `<section class="card" data-b="senal">${cab}<div class="mut" style="color:var(--oro)">⚠ No se pudieron leer las señales (${esc(errSen)}): este bloque sale en el próximo repintado.</div></section>`;
+  const s = R.senal, peq = (g) => (g.pequeno ? 'n pequeño' : '');
+  return `<section class="card" data-b="senal">${cab}
+    ${tablaGruposPatrones('Entrada', [{ txt: 'Siguiendo una señal', g: s.con, extra: peq(s.con) }, { txt: 'Sin señal', g: s.sin, extra: peq(s.sin) }, { txt: 'Contra la señal', g: s.contra, extra: peq(s.contra) }], false)}
+    <div class="fresco" style="margin-top:6px">Sigue una señal: mismo símbolo y misma dirección, entrando en los ${PATRONES_SENAL_MIN} min siguientes a que sonó; contra: solo las había en la dirección opuesta.${s.sin_clasificar ? ` ${plPat(s.sin_clasificar, 'viaje sin hora o sin Call/Put no se clasifica', 'viajes sin hora o sin Call/Put no se clasifican')}.` : ''}</div></section>`;
+}
+// 9 · los desgloses (filas con menos de 20 viajes en gris: orientativas). PURA.
+const PATRONES_ETQ = { dentro: 'dentro del rango', fuera: 'fuera del rango', 'sí': 'en la parte', no: 'fuera de la parte', '0': '0 (mismo día)', '8+': '8 o más' };
+function bloqueDesglosesPatrones(R) {
+  const una = (d) => `<div class="card" data-d="${esc(d.id)}"><h3 style="font-size:14px">${esc(d.titulo)}</h3>
+    ${d.filas.length ? tablaGruposPatrones('', d.filas.map(f => ({ txt: PATRONES_ETQ[f.clave] || f.clave, g: f, gris: f.orientativo })), true) : '<div class="fresco">sin datos en el período</div>'}
+    ${d.nota ? `<div class="fresco" style="margin-top:4px">${esc(d.nota)}</div>` : ''}</div>`;
+  return `<section class="pfull" data-b="desgloses"><div class="sec">DESGLOSES <span class="fresco" style="letter-spacing:0;font-weight:500">${esc(R.nota_filas)} (en gris)</span></div>
+    <div class="patdes">${R.desgloses.map(una).join('')}</div></section>`;
+}
+// 10 · el simulador «Prueba otra salida» (estado de la pantalla, sin guardar). est = { corte, toma, tamano }; res =
+// patronesSimular(viajes, est). La advertencia va SIEMPRE, también sin límites. PURA.
+function bloqueSimPatrones(R, est, res) {
+  est = est || {}; const s = R.simulador, L = s.plan || {};
+  const arg = (v) => (v == null ? 'null' : typeof v === 'number' ? String(v) : `'${esc(v)}'`);
+  const chip = (campo, val, txt, on) => `<button class="chip2${on ? ' on' : ''}" onclick="MZ.patronesSim('${campo}', ${arg(val)})">${esc(txt)}</button>`;
+  const fila = (etq, chips) => `<div class="etq petq" style="margin-top:9px">${etq}</div><div class="chips" style="margin-top:4px">${chips}</div>`;
+  const corte = est.corte == null ? null : Number(est.corte), toma = est.toma == null ? null : Number(est.toma), fijo = est.tamano === 'fijo';
+  const tieneP = L.corte != null || L.toma != null, esPlan = tieneP && corte === L.corte && toma === L.toma;
+  const tuPlan = tieneP ? `<button class="chip2${esPlan ? ' on' : ''}" onclick="MZ.patronesTuPlan()">Tu plan (${L.corte != null ? '−' + L.corte + ' %' : 'sin corte'} / ${L.toma != null ? '+' + L.toma + ' %' : 'sin toma'})</button>` : '';
+  const r = res || { real: {}, simulado: {}, cortados: 0, tomados: 0 };
+  const dif = (r.simulado.total != null && r.real.total != null) ? Math.round((r.simulado.total - r.real.total) * 100) / 100 : null;
+  const reglas = [corte != null ? `${plPat(r.cortados, 'viaje cortado', 'viajes cortados')} en −${corte} %` : '', toma != null ? `${plPat(r.tomados, 'viaje cerrado', 'viajes cerrados')} en +${toma} %` : '',
+    fijo && r.costo_fijo != null ? `cada viaje escalado al mismo costo (${dineroD(r.costo_fijo)})` : ''].filter(Boolean);
+  return `<section class="card pfull" data-b="simulador" id="patrSim"><div class="fila"><h3>Prueba otra salida</h3>${tuPlan}</div>
+    <div class="mut">Aplica otra regla de salida a los ${plPat(R.n, 'viaje', 'viajes')} del período, con lo que se sabe de cada uno: su entrada, su salida y sus comisiones. No se guarda nada.</div>
+    ${fila('CORTAR LA PÉRDIDA EN', s.cortes.map(c => chip('corte', c, c == null ? 'sin límite' : `−${c} %`, corte === c)).join(''))}
+    ${fila('RECOGER LA GANANCIA EN', s.tomas.map(t => chip('toma', t, t == null ? 'sin límite' : `+${t} %`, toma === t)).join(''))}
+    ${fila('TAMAÑO', chip('tamano', 'real', 'como operaste', !fijo) + chip('tamano', 'fijo', `mismo costo en todas (${dineroD(s.costo_mediana)})`, fijo))}
+    <div class="dcards" style="margin-top:10px">
+      ${casillaPat('COMO OPERASTE', dineroPat(r.real.total), `${dineroPat(r.real.por_viaje)} por viaje · acierto ${pctPat(r.real.acierto)}`, colD(r.real.total))}
+      ${casillaPat('CON ESTOS LÍMITES', dineroPat(r.simulado.total), `${dineroPat(r.simulado.por_viaje)} por viaje · acierto ${pctPat(r.simulado.acierto)}`, colD(r.simulado.total))}
+    </div>
+    <div class="fresco" style="margin-top:6px">${reglas.length ? esc(reglas.join(' · ')) + ' · ' : ''}diferencia ${dineroPat(dif)}</div>
+    ${avisoSimPatrones()}</section>`;
+}
+// v75 (B4): la vista entera de Patrones, de lo ya calculado. U = { R (patronesCalcular), sel, meses, semanas, hoy, ocOn, errFills,
+// errSen, plan }; est = { sim, simRes, cola, rangoTmp }. Sin viajes: «Sin operaciones cerradas en este período.»; con menos de
+// 30, el aviso arriba. PURA.
+function htmlVistaPatrones(U, est) {
+  U = U || {}; est = est || {};
+  const R = U.R || { n: 0, vacio: true, texto: PATRONES_SIN_VIAJES };
+  let h = cabeceraPatrones(!!U.ocOn);
+  h += seccionPeriodoDiario(U.sel, U.meses || [], U.semanas || [], U.hoy, est.rangoTmp);
+  if (U.errFills) h += `<div class="card" style="border-color:var(--oro);padding:9px 12px;font-size:12.5px">⚠ ${esc(U.errFills)}</div>`;
+  if (R.vacio) return h + `<div class="card vacio" data-b="vacio">${esc(R.texto || PATRONES_SIN_VIAJES)}</div>`;
+  h += `<div class="fresco" style="padding:0 4px">${plPat(R.n, 'viaje cerrado', 'viajes cerrados')} del ${esc(fechaCorta(R.desde))} al ${esc(fechaCorta(R.hasta))} (fecha de salida) · los mismos viajes del Diario, con todas sus operaciones · resultado con comisiones</div>`;
+  if (R.pocos) h += `<div class="card" data-b="pocos" style="border-color:var(--oro);padding:9px 12px;font-size:12.5px">${esc(R.aviso_pocos || PATRONES_NOTA_POCOS)}</div>`;
+  h += `<div class="patg">${[bloqueBalanzaPatrones(R), bloqueCeroPatrones(R), bloqueCurvaPatrones(R), bloqueColaPatrones(R, !!est.cola), bloqueCortePatrones(R, U.plan),
+    bloqueDespuesPatrones(R), bloqueTamanoPatrones(R), bloqueSenalPatrones(R, U.errSen), bloqueDesglosesPatrones(R), bloqueSimPatrones(R, est.sim, est.simRes)].join('')}</div>`;
+  h += `<div class="mut" style="text-align:center;font-size:11px;padding:8px 12px">Patrones se calcula en este equipo sobre el libro de fills: son hechos y cuentas sobre lo que ya pasó, no reglas.</div>`;
+  return h;
 }
 // ---- selector de período: {modo:'todo'} | {modo:'meses', vals:['2026-09']} |
 // {modo:'semanas', vals:['2026-09-21' (lunes)]} | {modo:'rango', desde, hasta}. Persistido en
@@ -14846,9 +15067,11 @@ const pctD2 = (v) => (v == null || !Number.isFinite(Number(v))) ? '—' : (Numbe
 const colD = (n) => (n == null ? 'var(--tx2)' : Number(n) > 0 ? 'var(--verde)' : Number(n) < 0 ? 'var(--rojo)' : 'var(--tx2)');
 // «1 operación cerrada» / «N operaciones cerradas»: el plural a mano, que «1 operaciones» se ve.
 const nOps = (n, sufijo) => `${n} operaci${Number(n) === 1 ? 'ón' : 'ones'}${sufijo ? ' ' + (Number(n) === 1 ? sufijo.replace(/s$/, '') : sufijo) : ''}`;
+// v75 (spec77 B1): Diario · Patrones · Cuentas.
 function selectorCuentas(v) {
   return `<div class="periodos" id="selCuentas">
     <button class="perbtn${v === 'diario' ? ' on' : ''}" onclick="MZ.cuentasVista('diario')">Diario</button>
+    <button class="perbtn${v === 'patrones' ? ' on' : ''}" onclick="MZ.cuentasVista('patrones')">Patrones</button>
     <button class="perbtn${v === 'cuentas' ? ' on' : ''}" onclick="MZ.cuentasVista('cuentas')">Cuentas</button></div>`;
 }
 // Selector de período, como en la mesa vieja: fila PERÍODO (Todo el historial · Hoy · Este mes · Esta
@@ -15503,7 +15726,10 @@ function seccionNotasDiario(lista, pre, syms, posiciones, editando, err, edTexto
 
 // ---------- 5) LA VISTA DEL DIARIO ----------
 const CUENTAS_VISTA_K = 'mz_cuentas_vista';
-let _cuentasVista = (() => { try { return localStorage.getItem(CUENTAS_VISTA_K) === 'cuentas' ? 'cuentas' : 'diario'; } catch (_) { return 'diario'; } })();
+// v75 (spec77 B1): la pestaña Cuentas tiene TRES vistas: 'diario' (por defecto) | 'patrones' | 'cuentas'. Lo que no sea una de
+// ellas es el Diario. PURA.
+function cuentasVistaNormalizar(v) { return v === 'cuentas' || v === 'patrones' ? v : 'diario'; }
+let _cuentasVista = (() => { try { return cuentasVistaNormalizar(localStorage.getItem(CUENTAS_VISTA_K)); } catch (_) { return 'diario'; } })();
 const _diario = { gen: 0, brokerFiltro: 'todos', masEjec: false, notaPre: null, syms: [], posic: [], fills: [], borrador: null, rangoTmp: null, enfocarNota: false };
 function periodoDiarioSel() {
   try { return periodoDiarioNormalizar(JSON.parse(localStorage.getItem(DIARIO_SEL_K) || 'null')); } catch (_) { return { modo: 'todo' }; }
@@ -15524,9 +15750,10 @@ function cuentasAncho(on) {
   app.classList.toggle('cta', !!on);
   if (on) app.classList.add('ancho');
 }
-// Cuentas = dos vistas con un selector arriba: Diario (por defecto) y Cuentas (la de siempre).
+// Cuentas = vistas con un selector arriba: Diario (por defecto), Patrones (v75) y Cuentas (la de siempre).
+// v75: Patrones va con el MISMO envoltorio ancho que el Diario (#app.ancho, sin .cta).
 async function vistaCuentas() {
-  diarioAncho(_cuentasVista === 'diario');
+  diarioAncho(_cuentasVista !== 'cuentas');
   cuentasAncho(_cuentasVista === 'cuentas');   // v62: la vista Cuentas también ocupa la pantalla en la computadora
   // v62 rev: «ver más» vale para ESTA visita: al ENTRAR en la vista se vuelve a las primeras 200; el repintado automático
   // (cada 60 s, Realtime) conserva las que Andrés abrió. Antes el tope no volvía nunca: tras abrir 600, cada repintado,
@@ -15534,8 +15761,11 @@ async function vistaCuentas() {
   if (_cuentasVista !== 'cuentas') _cta.dentro = false;
   else if (!_cta.dentro) { _cta.dentro = true; _cta.tope = CTA_PASO; }
   if (_cuentasVista === 'cuentas') return vistaCuentasSaldos();
+  if (_cuentasVista === 'patrones') return vistaPatrones();   // v75
   return vistaDiario();
 }
+// v75: el selector de período es el MISMO en el Diario y en Patrones: un toque (período, rango) repinta la que está a la vista.
+function repintarVistaPeriodo() { return _cuentasVista === 'patrones' ? vistaPatrones(true) : vistaDiario(true); }
 // Sincroniza E*TRADE y Schwab en segundo plano (el tope por equipo de pasadaSyncAhora: la completa cada 10 min y, en
 // sesión, la ligera cada 2) y redibuja el Diario si entraron ejecuciones nuevas al libro. Nada se bloquea esperando al bróker.
 // v65 rev: ruta() la trae aquí cada 60 s aunque la app esté OCULTA; los frenos (app oculta, 15 min tras un «expirado»)
@@ -15705,6 +15935,87 @@ async function vistaDiario(forzar) {
   h += `<div class="mut" style="text-align:center;font-size:11px;padding:8px 12px">El Diario se calcula en este equipo sobre el libro de fills (compras y ventas guardadas para siempre). E*TRADE y Schwab lo alimentan desde aquí al sincronizar; tastytrade y moomoo los alimenta el worker (24/5). <a href="#" class="lnk" onclick="MZ.diarioSincronizar();return false">Sincronizar ahora</a></div>`;
   pintarConservandoFoco($('#vista'), `<div class="diario">${h}</div>`);   // .diario: contenedor de las @container del CSS (v55)
   if (_diario.enfocarNota) { _diario.enfocarNota = false; const t = $('#nTexto'); if (t) { try { t.scrollIntoView({ block: 'center' }); t.focus(); } catch (_) {} } }
+}
+
+// ---------- 5b) v75 (spec77 B1/B2/B4) · LA VISTA «PATRONES» ----------
+// Lee lo mismo que el Diario para sus viajes (el libro de fills, con su caché de 60 s; plan_usuario) y, aparte, las señales del
+// período. Emparejar con emparejarFillsFIFO y usar F.viajes ENTERO (nunca lo que deja diarioSinPerdidas: «sí, calcula con
+// todo»), filtrado por el MISMO período del Diario. Calcula con patronesCalcular y pinta con htmlVistaPatrones (puras). El
+// simulador, la lista de la cola y sus toques son estado de ESTA pantalla (_patr): se repintan sin volver a la red y no se
+// guardan. Solo LEE: nada de aquí escribe en la base ni arma órdenes. posiciones y broker_trades no entran en ningún cálculo
+// de Patrones: no se leen.
+const PATRONES_SEN_TTL_MS = 120000;   // v75: las señales del período se releen como mucho cada 2 min (el repintado de 60 s no martillea la base)
+const _patr = { gen: 0, sim: { corte: null, toma: null, tamano: 'real' }, cola: false, sen: null, u: null };
+function enVistaPatrones() { return (location.hash.replace('#/', '') || 'informe') === 'cuentas' && _cuentasVista === 'patrones'; }
+// v75 (B2): las señales (tabla de MERCADO, común a todos) desde `desde` (fecha NY), solo las columnas que hacen falta. Paginado
+// por CLAVE (id > el último leído, de 1000 en 1000, tope 30 páginas), como leerBrokerTradesTodos. Caché de 2 min por `desde`.
+// → { filas, error }
+async function leerSenalesPatrones(desde) {
+  if (!desde) return { filas: [], error: null };
+  const c = _patr.sen;
+  if (c && c.desde === desde && Date.now() - c.ts < PATRONES_SEN_TTL_MS) return { filas: c.filas, error: null };
+  const filas = []; const PAG = 1000; let ultimo = null;
+  for (let v = 0; v < 30; v++) {
+    let r;
+    try {
+      let q = sb.from('senales').select('id,symbol,estrategia_id,direccion,fecha_ny,creado_at').gte('fecha_ny', desde);
+      if (ultimo != null) q = q.gt('id', ultimo);
+      r = await q.order('id', { ascending: true }).range(0, PAG - 1);
+    } catch (e) { r = { error: e }; }
+    if (!r || r.error) return { filas: [], error: textoErrorTabla((r && r.error) || { message: 'sin respuesta' }, 'senales') };
+    const d = r.data || []; filas.push(...d);
+    if (d.length < PAG) break;
+    const u = d[d.length - 1] && d[d.length - 1].id;
+    if (u == null || (ultimo != null && !(Number(u) > Number(ultimo)))) break;   // sin id o sin avanzar: no dar vueltas
+    ultimo = u;
+  }
+  _patr.sen = { desde, ts: Date.now(), filas };
+  return { filas, error: null };
+}
+// `forzar` = un toque de Andrés (selector, período): se repinta aunque haya un campo con el foco. Sin él (timer de 60 s, Realtime
+// del libro, vuelta del fondo) un campo en uso de la vista frena el repintado, como en el Diario.
+async function vistaPatrones(forzar) {
+  if (!forzar && diarioEnUso()) return;
+  diarioCapturarCampos();                                                 // las fechas del rango a medio poner, al estado
+  const hoy = hoyNY();
+  const gen = ++_patr.gen;
+  const [fillsR] = await Promise.all([leerFillsTodos(), typeof cargarPlanUsuario === 'function' ? cargarPlanUsuario().catch(() => null) : null]);
+  if (gen !== _patr.gen || !enVistaPatrones()) return;                   // otra pasada en camino, o ya no está a la vista
+  const fills = fillsR.filas || [];
+  const F = emparejarFillsFIFO(fills, hoy);
+  const sel = periodoDiarioSel();
+  const viajes = patronesViajesPeriodo(F.viajes, sel);                    // F.viajes ENTERO: también lo que el Diario oculta
+  const sen = await leerSenalesPatrones(desdeSenalesPatrones(viajes));
+  if (gen !== _patr.gen || !enVistaPatrones()) return;
+  if (!forzar && diarioEnUso()) return;                                   // empezó a escribir mientras cargaba
+  diarioCapturarCampos();
+  const plan = planActivo();                                              // PLANES[plan_usuario.plan] (sin fila, Plan 35%)
+  _patr.u = { R: patronesCalcular(viajes, sen.error ? [] : sen.filas, plan, RANGOS_TABLA), viajes, plan, sel, hoy,
+    meses: resumenPorPeriodo(F.cerradas, 'mes', null, null, F.viajes, fills), semanas: resumenPorPeriodo(F.cerradas, 'semana', null, null, F.viajes, fills),
+    ocOn: ocultarPerdidasActivo(), errFills: fillsR.error || null, errSen: sen.error || null };
+  cuentasAncho(false);   // si se llegó desde la vista Cuentas, su .cta se va ahora (con lo nuevo listo para pintar: sin salto)
+  pintarPatrones();
+}
+// Pinta lo último calculado (_patr.u) con el estado de la pantalla. El simulador y la lista de la cola vienen aquí sin red.
+function pintarPatrones() {
+  const U = _patr.u;
+  if (!U || !enVistaPatrones()) return false;
+  const simRes = U.R && !U.R.vacio ? patronesSimular(U.viajes, _patr.sim) : null;
+  pintarConservandoFoco($('#vista'), `<div class="diario patr">${htmlVistaPatrones(U, { sim: _patr.sim, simRes, cola: _patr.cola, rangoTmp: _diario.rangoTmp })}</div>`);
+  return true;
+}
+// Los toques del simulador: solo valores de la lista (PATRONES_CORTES / PATRONES_TOMAS; tamaño 'real' | 'fijo').
+function patronesSimCambiar(campo, v) {
+  if (campo === 'corte' && PATRONES_CORTES.includes(v == null ? null : Number(v))) _patr.sim.corte = v == null ? null : Number(v);
+  else if (campo === 'toma' && PATRONES_TOMAS.includes(v == null ? null : Number(v))) _patr.sim.toma = v == null ? null : Number(v);
+  else if (campo === 'tamano') _patr.sim.tamano = v === 'fijo' ? 'fijo' : 'real';
+  return pintarPatrones();
+}
+// «Tu plan»: el corte y la toma del plan del usuario (Plan 10%: −20 % / +10 %; Plan 35%: sin corte / +35 %).
+function patronesTuPlan() {
+  const L = limitesPlanPatrones((_patr.u && _patr.u.plan) || planActivo());
+  _patr.sim.corte = L.corte; _patr.sim.toma = L.toma;
+  return pintarPatrones();
 }
 
 // ---------- 6) CARTERA DE TASTYTRADE (foto del worker) y FOTO DEL DISPOSITIVO ----------
@@ -16098,23 +16409,28 @@ window.MZ = Object.assign(window.MZ || {}, {
   // v62 rev: al pasar al Diario ya NO se quita .cta aquí: vistaDiario no pinta hasta leer por red y, mientras, la vista
   // Cuentas seguía en pantalla sin sus reglas (rejilla → columna: el historial bajaba ~600 px). Las reglas de #app.cta
   // solo tocan .ctav/.ctabrk/.ctados, que en el Diario no existen; la quita el siguiente vistaCuentas y ruta() al salir.
-  cuentasVista: (v) => { _cuentasVista = v === 'cuentas' ? 'cuentas' : 'diario'; try { localStorage.setItem(CUENTAS_VISTA_K, _cuentasVista); } catch (_) {} _cta.dentro = false; diarioAncho(_cuentasVista === 'diario'); if (_cuentasVista === 'diario') vistaDiario(true); else vistaCuentas(); },
+  // v75 (spec77 B1): tres vistas; Patrones va con el ancho del Diario y, como el Diario, no quita .cta hasta pintar (vistaPatrones)
+  cuentasVista: (v) => { _cuentasVista = cuentasVistaNormalizar(v); try { localStorage.setItem(CUENTAS_VISTA_K, _cuentasVista); } catch (_) {} _cta.dentro = false; diarioAncho(_cuentasVista !== 'cuentas'); if (_cuentasVista === 'diario') vistaDiario(true); else if (_cuentasVista === 'patrones') vistaPatrones(true); else vistaCuentas(); },
   diarioPeriodo: (tipo, val, solo) => {
     const sel = tipo === 'todo' ? { modo: 'todo' } : periodoDiarioToggle(periodoDiarioSel(), tipo, val, !!solo);
-    periodoDiarioGuardar(sel); _diario.masEjec = false; _diario.rangoTmp = null; vistaDiario(true);
+    periodoDiarioGuardar(sel); _diario.masEjec = false; _diario.rangoTmp = null; repintarVistaPeriodo();   // v75: el Diario o Patrones
   },
   // v70: los chips rápidos «Hoy», «Este mes» y «Esta semana» (periodoDiarioRapido: exactamente ese período; otra vez, todo)
   diarioPeriodoRapido: (tipo, val) => {
-    periodoDiarioGuardar(periodoDiarioRapido(periodoDiarioSel(), tipo, val)); _diario.masEjec = false; _diario.rangoTmp = null; vistaDiario(true);
+    periodoDiarioGuardar(periodoDiarioRapido(periodoDiarioSel(), tipo, val)); _diario.masEjec = false; _diario.rangoTmp = null; repintarVistaPeriodo();
   },
   diarioRango: () => {
     const a = ($('#dDesde') || {}).value, b = ($('#dHasta') || {}).value;
     if (!a || !b) { toast('Pon las dos fechas'); return; }
-    periodoDiarioGuardar({ modo: 'rango', desde: a, hasta: b }); _diario.masEjec = false; _diario.rangoTmp = null; vistaDiario(true);
+    periodoDiarioGuardar({ modo: 'rango', desde: a, hasta: b }); _diario.masEjec = false; _diario.rangoTmp = null; repintarVistaPeriodo();
   },
   diarioRangoTmp: (campo, v) => { _diario.rangoTmp = { ...(_diario.rangoTmp || {}), [campo === 'hasta' ? 'hasta' : 'desde']: String(v || '') }; },
   diarioBroker: (b) => { _diario.brokerFiltro = b || 'todos'; _diario.masEjec = false; vistaDiario(true); },
   ocultarPerdidas: (v, el) => { ocultarPerdidasCambiar(v, el); },   // v73: el Diario y Cuentas (la línea de debajo del selector)
+  // v75 (spec77 B4): Patrones, el simulador y la lista de la cola (estado de la pantalla: sin red, sin guardar)
+  patronesSim: (campo, v) => { patronesSimCambiar(campo, v); },
+  patronesTuPlan: () => { patronesTuPlan(); },
+  patronesCola: () => { _patr.cola = !_patr.cola; pintarPatrones(); },
   diarioMasEjec: () => { _diario.masEjec = true; vistaDiario(true); },
   diarioSincronizar: async () => {
     const tiene = [etCreds() ? 'E*TRADE' : '', swCreds() ? 'Schwab' : ''].filter(Boolean);

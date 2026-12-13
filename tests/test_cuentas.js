@@ -325,9 +325,11 @@ const GOLDEN_V61 = {"fuentes":{"etrade":3,"manual":6,"schwab":1,"tasty":1},"fusi
     let ok2 = true; try { cuentas({ $: () => null }).cuentasAncho(true); } catch (_) { ok2 = false; }
     assert(ok2, 'cuentasAncho sin #app no revienta');
     const vc = extraer('vistaCuentas');
-    assert(/diarioAncho\(_cuentasVista === 'diario'\);\s*cuentasAncho\(_cuentasVista === 'cuentas'\);/.test(vc), 'vistaCuentas enciende el ancho también en la vista Cuentas');
+    // v75: el ancho del Diario vale también para Patrones: diarioAncho(_cuentasVista !== 'cuentas')
+    assert(/diarioAncho\(_cuentasVista !== 'cuentas'\);\s*cuentasAncho\(_cuentasVista === 'cuentas'\);/.test(vc), 'vistaCuentas enciende el ancho también en la vista Cuentas');
     assert(/if \(tab !== 'cuentas' && typeof cuentasAncho === 'function'\) cuentasAncho\(false\);/.test(extraer('ruta')), 'ruta() quita .cta al salir de la pestaña');
-    assert(/if \(_cuentasVista === 'diario'\) vistaDiario\(true\); else vistaCuentas\(\); \},/.test(FUENTE) && !/cuentasVista: \(v\) => \{[^\n]*cuentasAncho\(/.test(FUENTE), 'MZ.cuentasVista (v62 rev): al pasar al Diario NO quita .cta (la vista Cuentas sigue en pantalla mientras el Diario lee; sin salto)');
+    // v75: + Patrones (vistaPatrones(true)), que tampoco quita .cta aquí (lo hace vistaPatrones con lo nuevo listo para pintar)
+    assert(/if \(_cuentasVista === 'diario'\) vistaDiario\(true\); else if \(_cuentasVista === 'patrones'\) vistaPatrones\(true\); else vistaCuentas\(\); \},/.test(FUENTE) && !/cuentasVista: \(v\) => \{[^\n]*cuentasAncho\(/.test(FUENTE), 'MZ.cuentasVista (v62 rev): al pasar al Diario NO quita .cta (la vista Cuentas sigue en pantalla mientras el Diario lee; sin salto)');
     assert(/\(tab === 'cuentas' && ctaCambiaFormato\(\)\)\) ruta\(\);/.test(FUENTE), 'el handler de resize redibuja Cuentas si cambia de formato');
     assert(/ctaVerMas,/.test(FUENTE.slice(FUENTE.indexOf("periodo: (k) => { _periodoSel = k; vistaCuentas(); },"))), 'MZ.ctaVerMas cuelga de window.MZ');
     assert(/@media \(min-width:900px\)\{\s*#app\.cta \.ctabrk\{grid-template-columns:repeat\(auto-fit,minmax\(240px,1fr\)\)\}/.test(INDEX), 'CSS: brókeres en rejilla auto-fit minmax(240px,1fr) desde 900 px');

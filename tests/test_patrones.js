@@ -11,6 +11,11 @@
      7. con señal / sin señal / contra la señal (dentro y fuera de 60 min, misma y opuesta dirección, otro símbolo)
      8. «Tu corte» del plan y el simulador (corte, toma, ambos, tamaño fijo, comisiones)
      9. con «Ocultar pérdidas» Patrones sigue viendo las perdedoras (F.viajes entero, no lo de diarioSinPerdidas)
+    10. neutralidad de los textos y pureza
+    11. (v75 parte 2, B1/B2/B4) LA PANTALLA: la subvista elegida y guardada, 'patrones' no cae en la rama de Cuentas (todos los
+        sitios que miran _cuentasVista), las señales paginadas por clave, la vista entera sobre un libro de fills de juguete con
+        «Ocultar pérdidas» encendido (su línea fija y las perdedoras contadas), el orden de los bloques, el simulador sin red
+        con su advertencia siempre, «Tu plan», «Sin operaciones…», el aviso de pocos y la curva con el tramo de la caída
    Uso: node test_patrones.js mesa-2-app/app/main.js */
 'use strict';
 const path = require('path');
@@ -319,4 +324,198 @@ const B6 = [['07', 100], ['08', 200], ['09', -300], ['10', 50], ['11', 0], ['14'
   assert(/\/\/ v75/.test(FUENTE.slice(FUENTE.indexOf('const PATRONES_MIN_N') - 2000, FUENTE.indexOf('const PATRONES_MIN_N'))), 'el bloque nuevo va rotulado «// v75»');
 }
 
-resumen();
+// ════════════════ 11. v75 (parte 2): la pantalla ════════════════
+// 11a · funciones puras de la pantalla
+{
+  const H = construir(['selectorCuentas', 'cuentasVistaNormalizar', 'svgCurvaPatrones', 'dineroPat', 'dineroPat0', 'pctPat', 'desdeSenalesPatrones', 'partesNYViaje'],
+    { esc: C.esc }, {});
+  const sel = H.selectorCuentas('patrones');
+  igual((sel.match(/>(Diario|Patrones|Cuentas)<\/button>/g) || []).join(' '), '>Diario</button> >Patrones</button> >Cuentas</button>', 'B1: el selector de Cuentas es «Diario · Patrones · Cuentas», en ese orden');
+  assert(/perbtn on"[^>]*MZ\.cuentasVista\('patrones'\)/.test(sel) && (sel.match(/perbtn on/g) || []).length === 1, 'con Patrones a la vista, solo «Patrones» va encendido');
+  assert(/perbtn on"[^>]*MZ\.cuentasVista\('diario'\)/.test(H.selectorCuentas('diario')) && /perbtn on"[^>]*MZ\.cuentasVista\('cuentas'\)/.test(H.selectorCuentas('cuentas')), 'y el Diario y Cuentas siguen igual');
+  igual(['diario', 'patrones', 'cuentas', null, '', 'PATRONES', 'otra'].map(H.cuentasVistaNormalizar), ['diario', 'patrones', 'cuentas', 'diario', 'diario', 'diario', 'diario'],
+    'cuentasVistaNormalizar: tres vistas; lo demás es el Diario');
+  igual([H.dineroPat(1234.5), H.dineroPat(-0.5), H.dineroPat(0), H.dineroPat(null), H.dineroPat0(-8342.6), H.pctPat(60.12), H.pctPat(null)],
+    ['+$1,234.50', '-$0.50', '$0.00', '—', '-$8,343', '60.1 %', '—'], 'formatos: dinero con signo y miles (sin centavos en los totales de las tablas), porcentaje con un decimal');
+  igual([H.desdeSenalesPatrones([viaje({ entrada_at: en('09', '14:35') }), viaje({ entrada_at: en('08', '04:30') })]), H.desdeSenalesPatrones([]), H.desdeSenalesPatrones(null)],
+    ['2026-12-06', null, null], 'B2: las señales se piden desde el día NY de la primera ENTRADA menos uno (08-dic 04:30Z = 07-dic 23:30 ET → desde el 06)');
+  // la curva de B6: acumulado 100, 300, 0, 50, 50, −50 → pico en el índice 1, fondo en el 5
+  const c = P.patronesCalcular(B6, [], null, TABLA).curva;
+  igual([c.pico_i, c.fondo_i], [1, 5], 'la curva marca el índice del pico (1) y del fondo (5) de la máxima caída');
+  const svg = H.svgCurvaPatrones(c);
+  const rojo = /<polyline points="([^"]+)" style="fill:none;stroke:var\(--rojo\)/.exec(svg);
+  igual(rojo ? rojo[1].split(' ').length : 0, 5, 'el tramo rojo va del pico al fondo (puntos 2 a 6 contando el $0 del inicio: 5 vértices)');
+  assert(/stroke:var\(--oro\)/.test(svg) && /stroke-dasharray/.test(svg) && !/#[0-9a-f]{3,6}\b/i.test(svg), 'la curva en --oro, el cero punteado; ningún color fuera de las variables de la app');
+  const sinCaida = P.patronesCalcular([viaje({ pnl: 5 }), viaje({ pnl: 7, entrada_at: en('09', '14:35') })], [], null, TABLA).curva;
+  igual([sinCaida.pico_i, sinCaida.fondo_i, /--rojo/.test(H.svgCurvaPatrones(sinCaida))], [null, null, false], 'sin caída, sin tramo rojo');
+  const pierde = P.patronesCalcular([viaje({ pnl: -5 }), viaje({ pnl: -5, entrada_at: en('09', '14:35') })], [], null, TABLA).curva;
+  igual([pierde.pico_i, pierde.fondo_i], [-1, 1], 'si nunca estuvo arriba, el pico es el inicio (−1 → el $0) y el fondo el último');
+  igual(H.svgCurvaPatrones({ puntos: [] }), '', 'sin puntos, sin dibujo');
+  // pureza de lo que pinta
+  const pinta = ['dineroPat', 'dineroPat0', 'pctPat', 'plPat', 'casillaPat', 'avisoSimPatrones', 'cabeceraPatrones', 'tablaGruposPatrones', 'svgCurvaPatrones', 'bloqueBalanzaPatrones',
+    'bloqueCeroPatrones', 'bloqueCurvaPatrones', 'bloqueColaPatrones', 'bloqueCortePatrones', 'bloqueDespuesPatrones', 'bloqueTamanoPatrones', 'bloqueSenalPatrones',
+    'bloqueDesglosesPatrones', 'bloqueSimPatrones', 'htmlVistaPatrones', 'desdeSenalesPatrones', 'cuentasVistaNormalizar'].map(extraer).join('\n');
+  assert(!/document\.|window\.|localStorage|fetch\(|sb\.|_patr\b|_diario\b|Date\.now\(|location\./.test(pinta), 'B4: la pantalla son funciones PURAS (sin DOM, red, base, estado ni reloj)');
+  assert(!/#[0-9a-fA-F]{3,6}\b|rgba?\(/.test(pinta), 'B4: ningún color nuevo: solo las variables de la app');
+  assert(/\/\/ v75/.test(FUENTE.slice(FUENTE.indexOf('function dineroPat(') - 1500, FUENTE.indexOf('function dineroPat('))) && /\/\/ v75/.test(FUENTE.slice(FUENTE.indexOf('async function vistaPatrones') - 2500, FUENTE.indexOf('async function vistaPatrones'))),
+    'la pantalla y la vista van rotuladas «// v75»');
+  // B1: ningún sitio que mira _cuentasVista manda 'patrones' a la rama de Cuentas
+  const usos = FUENTE.split('\n').filter(l => /_cuentasVista/.test(l) && !/^\s*\/\//.test(l));
+  const malos = usos.filter(l => /_cuentasVista === 'diario'\s*\)?\s*\S*\s*vistaDiario\([^)]*\);?\s*else vistaCuentas\(\)/.test(l) && !/patrones/.test(l));
+  igual(malos, [], 'B1: ningún «si es el Diario… si no, Cuentas» sin pasar antes por Patrones');
+  assert(/diarioAncho\(_cuentasVista !== 'cuentas'\)/.test(extraer('vistaCuentas')) && !/diarioAncho\(_cuentasVista === 'diario'\)/.test(FUENTE), 'B1: Patrones lleva el ancho del Diario (diarioAncho de todo lo que no es Cuentas)');
+}
+
+// 11b · el módulo ENTERO con un Supabase de juguete y un libro de fills inventado
+{
+  const vm = require('vm');
+  let fid = 0;
+  const fill = (dia, hm, lado, contratos, precio, o) => Object.assign({ id: ++fid, user_id: 'u', broker: 'moomoo', clave_ext: 'm' + fid, symbol: 'TSLA', direccion: 'CALL', strike: 400,
+    expiracion: '2026-12-11', lado, contratos, precio, comision: 0, ejecutado_at: en(dia, hm), fecha_ny: '2026-12-' + dia, origen: 'worker' }, o || {});
+  const FILLS = [fill('08', '14:35', 'compra', 1, 1), fill('08', '14:45', 'venta', 1, 1.5),               // +50
+    fill('09', '14:35', 'compra', 2, 1), fill('09', '14:50', 'venta', 2, 0.6),                            // −80
+    fill('10', '14:35', 'compra', 1, 2, { strike: 405 }), fill('10', '14:40', 'venta', 1, 2.2, { strike: 405 }),   // +20
+    fill('10', '15:30', 'compra', 1, 1, { strike: 410 }), fill('10', '15:40', 'venta', 1, 0.9, { strike: 410 })];  // −10
+  // 2.300 señales (de MERCADO, comunes): las que importan, al principio; el resto, relleno para forzar 3 páginas de 1000
+  const SEN = [{ id: 1, symbol: 'TSLA', estrategia_id: 'E1', direccion: 'CALL', fecha_ny: '2026-12-08', creado_at: en('08', '14:30') }];
+  for (let i = 2; i <= 2300; i++) SEN.push({ id: i, symbol: 'SPY', estrategia_id: 'E2', direccion: 'PUT', fecha_ny: '2026-12-1' + (i % 3), creado_at: en('1' + (i % 3), '18:00') });
+  const PLAN = [{ user_id: 'u', plan: 'PLAN_10', ocultar_perdidas: true }];
+  const lecturas = [];
+  const enrutar = (tabla, cadena) => {
+    lecturas.push({ tabla, cadena });
+    const arg = (m) => { const x = cadena.find(c => c[0] === m); return x ? x[1] : null; };
+    if (tabla === 'fills') { const r = arg('range') || [0, 999]; return { data: FILLS.slice(r[0], r[1] + 1), error: null }; }
+    if (tabla === 'plan_usuario') return { data: PLAN[0], error: null };
+    if (tabla === 'senales') {
+      const gte = arg('gte'), gt = arg('gt'), r = arg('range') || [0, 999];
+      const d = SEN.filter(x => (!gte || x[gte[0]] >= gte[1]) && (!gt || x[gt[0]] > gt[1])).sort((a, b) => a.id - b.id);
+      return { data: d.slice(r[0], r[1] + 1), error: null };
+    }
+    return { data: [], error: null };
+  };
+  const sbJ = C.sbFalso(enrutar);
+  const nodos = {};
+  const almacen = { mz_cuentas_vista: 'patrones', mz_diario_periodo: JSON.stringify({ modo: 'todo' }) };
+  const canal = { on() { return canal; }, subscribe() { return canal; } };
+  const win = { MESA2: { SUPABASE_URL: 'https://x.supabase.co', SUPABASE_ANON_KEY: 'k', PROXY_URL: 'https://proxy' },
+    supabase: { createClient: () => ({ from: sbJ.from, channel: () => canal, auth: { onAuthStateChange() {}, getSession: () => Promise.resolve({ data: { session: null } }) } }) },
+    localStorage: { getItem: (k) => (k in almacen ? almacen[k] : null), setItem: (k, v) => { almacen[k] = String(v); }, removeItem: (k) => { delete almacen[k]; } },
+    addEventListener() {}, location: { hash: '#/cuentas', reload() {} }, Intl, Date, Math, JSON, Promise,
+    setTimeout, clearTimeout, setInterval: () => 0, clearInterval() {}, console, fetch: () => Promise.reject(new Error('sin red')),
+    navigator: { serviceWorker: { register: () => Promise.resolve(), addEventListener() {} }, userAgent: 'prueba' },
+    document: { querySelector: (s) => (s === '.modal' ? null : (nodos[s] = nodos[s] || C.nodo())), querySelectorAll: () => [], createElement: () => C.nodo(),
+      addEventListener() {}, body: C.nodo(), currentScript: { src: './app/main.js?v=75' }, visibilityState: 'visible' } };
+  win.window = win;
+  vm.createContext(win);
+  let cargo = true;
+  try { vm.runInContext(FUENTE, win, { filename: 'main.js' }); } catch (e) { cargo = false; C.falla('app/main.js entero se evalúa', String(e && e.message)); }
+  const ev = (t) => vm.runInContext(t, win);
+  const vista = () => (nodos['#vista'] || {}).innerHTML || '';
+  const pasar = () => new Promise(r => setTimeout(r, 15));
+  const correr = async () => {
+    igual(ev('_cuentasVista'), 'patrones', 'B1: al arrancar, la subvista guardada (mz_cuentas_vista = patrones) es la que se abre');
+    igual(['patronesSim', 'patronesTuPlan', 'patronesCola', 'cuentasVista'].filter(k => typeof win.MZ[k] !== 'function'), [], 'las puertas de Patrones cuelgan de window.MZ');
+    await pasar();   // el arranque (getSession sin sesión) ya pasó: ahora sí, una sesión de juguete
+    ev("sesionActiva = { user: { id: 'u', email: 'prueba@ejemplo.com' } }");
+    // --- el enrutado, con las vistas de juguete ---
+    ev(`window.__v = []; window.__real = { vistaDiario, vistaPatrones, vistaCuentasSaldos, vistaCuentas, ruta, diarioAncho };
+      vistaDiario = (f) => { window.__v.push('diario:' + !!f); return Promise.resolve(); };
+      vistaPatrones = (f) => { window.__v.push('patrones:' + !!f); return Promise.resolve(); };
+      vistaCuentasSaldos = () => { window.__v.push('saldos'); return Promise.resolve(); };
+      ruta = () => { window.__v.push('ruta'); return Promise.resolve(); };
+      diarioAncho = (on) => { window.__v.push('ancho:' + !!on); };`);
+    const tras = (t) => { ev('window.__v = []'); ev(t); return ev('window.__v.slice()'); };
+    igual(tras("MZ.cuentasVista('patrones')"), ['ancho:true', 'patrones:true'], 'MZ.cuentasVista(\'patrones\'): el ancho del Diario y vistaPatrones(true); ni el Diario ni los saldos');
+    igual(almacen.mz_cuentas_vista, 'patrones', 'y queda guardada en mz_cuentas_vista');
+    igual(tras("MZ.cuentasVista('diario')"), ['ancho:true', 'diario:true'], 'al Diario, como siempre');
+    tras("MZ.cuentasVista('cuentas')");
+    igual([ev('_cuentasVista'), almacen.mz_cuentas_vista], ['cuentas', 'cuentas'], 'a Cuentas, como siempre');
+    tras("MZ.cuentasVista('lo-que-sea')");
+    igual(almacen.mz_cuentas_vista, 'diario', 'un valor raro es el Diario');
+    ev("_cuentasVista = 'patrones'");
+    igual(tras('vistaCuentas()'), ['ancho:true', 'patrones:false'], 'vistaCuentas con Patrones (la ruta, el timer de 60 s) → vistaPatrones, nunca vistaCuentasSaldos');
+    igual(ev('vistaLibroAbierta()'), 'patrones', 'el libro vivo sabe que Patrones está a la vista (vistaLibroAbierta)');
+    igual(tras('repintarVistaLibro()').length + (await pasar(), ev('window.__v.slice()')).join(','), '0patrones:false', 'y un fill nuevo repinta Patrones (repintarVistaLibro), no el Diario');
+    igual(tras('rutaSalvoDiario()'), [], 'un mark de posiciones no redibuja Patrones (rutaSalvoDiario), como en el Diario');
+    ev("_cuentasVista = 'cuentas'"); igual(tras('rutaSalvoDiario()'), ['ruta'], '(control) en Cuentas sí');
+    ev("_cuentasVista = 'patrones'");
+    igual(tras("MZ.diarioPeriodo('mes', '2026-12')"), ['patrones:true'], 'el selector de período, con Patrones a la vista, repinta Patrones');
+    igual(tras("MZ.diarioPeriodoRapido('sem', '2026-12-07')"), ['patrones:true'], 'los chips rápidos también');
+    nodos['#dDesde'] = C.nodo({ value: '2026-12-01' }); nodos['#dHasta'] = C.nodo({ value: '2026-12-31' });
+    igual(tras('MZ.diarioRango()'), ['patrones:true'], 'y el rango a medida');
+    igual(JSON.parse(almacen.mz_diario_periodo), { modo: 'rango', desde: '2026-12-01', hasta: '2026-12-31' }, '(el rango queda guardado: es el MISMO período del Diario)');
+    delete nodos['#dDesde']; delete nodos['#dHasta'];
+    ev("_cuentasVista = 'diario'"); igual(tras("MZ.diarioPeriodo('mes', '2026-11')"), ['diario:true'], '(control) con el Diario, el Diario');
+    assert(/else if \(_cuentasVista === 'patrones'\) vistaPatrones\(true\)/.test(extraer('ocultarPerdidasCambiar')), '«Ocultar pérdidas» repinta Patrones (su línea fija) si está a la vista');
+    ev("vistaDiario = window.__real.vistaDiario; vistaPatrones = window.__real.vistaPatrones; vistaCuentasSaldos = window.__real.vistaCuentasSaldos; ruta = window.__real.ruta; diarioAncho = window.__real.diarioAncho; _cuentasVista = 'patrones'");
+    almacen.mz_diario_periodo = JSON.stringify({ modo: 'todo' });
+    // --- la vista de verdad sobre el libro de juguete ---
+    lecturas.length = 0;
+    await ev('vistaPatrones(true)');
+    const h = vista();
+    igual([...new Set(lecturas.map(l => l.tabla))].sort(), ['fills', 'plan_usuario', 'senales'], 'B2: lee el libro de fills, el plan y las señales (nada de órdenes ni brókers)');
+    const sl = lecturas.filter(l => l.tabla === 'senales');
+    const sel = sl[0] && sl[0].cadena.find(c => c[0] === 'select');
+    igual(sel && sel[1][0], 'id,symbol,estrategia_id,direccion,fecha_ny,creado_at', 'B2: las señales, solo las columnas que hacen falta');
+    igual(sl.map(l => { const g = l.cadena.find(c => c[0] === 'gte'), t = l.cadena.find(c => c[0] === 'gt'); return [g && g[1].join('>='), t ? t[1][1] : null]; }),
+      [['fecha_ny>=2026-12-07', null], ['fecha_ny>=2026-12-07', 1000], ['fecha_ny>=2026-12-07', 2000]], 'B2: paginadas POR CLAVE (id > el último) desde el día antes de la primera entrada: 3 páginas para 2.300');
+    assert(/Patrones cuenta todas tus operaciones, también las que el Diario oculta\./.test(h) && /id="patrOc"/.test(h), 'con «Ocultar pérdidas» encendido sale la línea fija');
+    assert(/>Patrones<\/button>/.test(h) && /perbtn on"[^>]*MZ\.cuentasVista\('patrones'\)/.test(h), 'arriba, el selector con Patrones encendido');
+    assert(h.indexOf('id="selCuentas"') < h.indexOf('id="patrOc"') && h.indexOf('id="patrOc"') < h.indexOf('Período'), 'el orden de arriba: selector, la línea fija, el período');
+    igual((h.match(/data-b="[a-z]+"/g) || []).map(x => x.slice(8, -1)), ['pocos', 'balanza', 'cero', 'curva', 'cola', 'corte', 'despues', 'tamano', 'senal', 'desgloses', 'simulador'],
+      'B4: el aviso de pocos arriba y los bloques en el orden de la spec');
+    assert(/Con menos de 30 operaciones los números son orientativos\./.test(h), 'con 4 viajes, el aviso de pocos');
+    const bal = (/data-b="balanza"[\s\S]*?<\/section>/.exec(h) || [''])[0];
+    assert(/2 de 4 en verde/.test(bal) && /2 perdedoras/.test(bal) && /-\$20\.00/.test(bal), 'Patrones cuenta TODO aunque el Diario oculte: 4 viajes, 2 perdedoras, total −$20');
+    const sen = (/data-b="senal"[\s\S]*?<\/section>/.exec(h) || [''])[0];
+    assert(/Siguiendo una señal[\s\S]*?<td>1<\/td>/.test(sen), 'la señal de las 9:30 cuenta para el viaje de las 9:35 del 08-dic');
+    assert(/Tu corte/.test(h) && /Plan 10%/.test(h), '«Tu corte» con el Plan 10% del usuario');
+    const sim = () => (/id="patrSim"[\s\S]*?<\/section>/.exec(vista()) || [''])[0];
+    assert(sim().includes(P.PATRONES_AVISO_SIM.replace(/"/g, '&quot;')) && /Tu plan \(−20 % \/ \+10 %\)/.test(sim()), 'el simulador trae su advertencia y el botón «Tu plan»');
+    assert(/chip2 on"[^>]*MZ\.patronesSim\('corte', null\)/.test(sim()) && /chip2 on"[^>]*MZ\.patronesSim\('toma', null\)/.test(sim()) && /chip2 on"[^>]*MZ\.patronesSim\('tamano', 'real'\)/.test(sim()),
+      'el simulador empieza sin límites y con el tamaño como operaste');
+    // --- los toques del simulador y de la cola: sin red ---
+    lecturas.length = 0;
+    ev("MZ.patronesSim('corte', 20)");
+    assert(/chip2 on"[^>]*MZ\.patronesSim\('corte', 20\)/.test(sim()) && sim().includes(P.PATRONES_AVISO_SIM.replace(/"/g, '&quot;')), 'un toque de corte lo enciende y la advertencia sigue a la vista');
+    ev("MZ.patronesSim('corte', 33); MZ.patronesSim('toma', 'x')");
+    igual([ev('_patr.sim.corte'), ev('_patr.sim.toma')], [20, null], 'valores fuera de la lista no entran');
+    ev('MZ.patronesTuPlan()');
+    igual([ev('_patr.sim.corte'), ev('_patr.sim.toma')], [20, 10], '«Tu plan» pone −20 % / +10 % (Plan 10%)');
+    assert(/chip2 on"[^>]*MZ\.patronesTuPlan\(\)/.test(sim()), 'y el botón «Tu plan» queda encendido');
+    const real = /COMO OPERASTE<\/div><div class="vl"[^>]*>([^<]+)/.exec(sim()), con = /CON ESTOS LÍMITES<\/div><div class="vl"[^>]*>([^<]+)/.exec(sim());
+    const sR = ev('JSON.stringify(patronesSimular(_patr.u.viajes, { corte: 20, toma: 10, tamano: "real" }))');
+    const S = JSON.parse(sR);
+    igual([real && real[1], con && con[1]], [ev(`dineroPat(${S.real.total})`), ev(`dineroPat(${S.simulado.total})`)], '«Como operaste» frente a «Con estos límites», con los números del simulador');
+    ev("MZ.patronesSim('tamano', 'fijo')");
+    assert(/chip2 on"[^>]*MZ\.patronesSim\('tamano', 'fijo'\)/.test(sim()) && /mismo costo/.test(sim()), 'el tamaño «mismo costo» (la mediana)');
+    ev('MZ.patronesCola()');
+    assert(/Ocultar la lista/.test(vista()) && /venció|TSLA CALL/.test((/data-b="cola"[\s\S]*?<\/section>/.exec(vista()) || [''])[0]), 'la lista de la cola se abre con un toque');
+    ev('MZ.patronesCola()');
+    assert(!/Ocultar la lista/.test(vista()), 'y se cierra');
+    igual(lecturas.length, 0, 'el simulador y la cola repintan de lo ya calculado: ni una lectura a la base');
+    // --- período sin viajes, «Ocultar pérdidas» apagado ---
+    almacen.mz_diario_periodo = JSON.stringify({ modo: 'meses', vals: ['2026-10'] });
+    PLAN[0] = { user_id: 'u', plan: 'PLAN_35', ocultar_perdidas: false };
+    ev('_plan.ts = 0');
+    await ev('vistaPatrones(true)');
+    const v2 = vista();
+    assert(/data-b="vacio"/.test(v2) && /Sin operaciones cerradas en este período\./.test(v2) && !/data-b="balanza"/.test(v2), 'sin viajes en el período: «Sin operaciones cerradas en este período.»');
+    assert(!/patrOc|Patrones cuenta todas/.test(v2), 'con «Ocultar pérdidas» apagado no hay línea fija');
+    assert(/Período/.test(v2) && /Todo el historial/.test(v2), 'y el selector de período sigue a la vista para salir de ahí');
+    almacen.mz_diario_periodo = JSON.stringify({ modo: 'todo' });
+    await ev('vistaPatrones(true)');
+    const v3 = vista();
+    assert(!/data-b="corte"/.test(v3) && /Tu plan \(sin corte \/ \+35 %\)/.test(v3), 'con el Plan 35% (sin corte) no sale «Tu corte»; «Tu plan» = sin corte / +35 %');
+    assert(!/recomiend|deberías|te conviene|Investep/i.test(h + v2 + v3), 'la pantalla no recomienda ni nombra a la academia');
+    // --- fuera de la vista no pinta ---
+    nodos['#vista'].innerHTML = 'OTRA';
+    win.location.hash = '#/informe';
+    await ev('vistaPatrones(true)');
+    ev("MZ.patronesSim('corte', 30)");
+    igual(vista(), 'OTRA', 'si Andrés ya se fue de Patrones, ni la lectura ni el simulador pintan encima de otra pestaña');
+  };
+  module.exports.__espera = cargo ? correr().catch(e => C.falla('la pantalla de Patrones corre sin reventar', String(e && e.stack || e))) : Promise.resolve();
+}
+
+module.exports.__espera.then(() => resumen());

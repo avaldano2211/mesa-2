@@ -476,6 +476,26 @@
     .diario .tbl{font-size:12.5px}
     .diario .tbl td{padding:7px 9px}
   }
+  /* v75 (spec77 B4): «Patrones» (Cuentas → Patrones) va dentro de .diario (mismo ancho y mismas tarjetas que el Diario). En el
+     teléfono, un bloque debajo de otro; en la computadora (el contenedor ≥ 860 px) de dos en dos, y a lo ancho la balanza, los
+     desgloses (en rejilla) y el simulador (.pfull). La curva es un SVG que ocupa el ancho de su tarjeta. Solo colores de la app. */
+  .patg{display:grid;grid-template-columns:minmax(0,1fr);gap:11px;align-items:start}
+  .patg>section{min-width:0}
+  .patdes{display:grid;grid-template-columns:minmax(0,1fr);gap:11px;align-items:start}
+  .patdes>.card{min-width:0;padding:11px 13px}
+  .patr .patsvg{display:block;width:100%;height:150px;margin:8px 0 2px}
+  .patr .petq{display:block;min-width:0}
+  .patr .ptbl th,.patr .ptbl td{padding:6px 4px}
+  .patr .ptbl td:first-child{white-space:normal;min-width:76px}
+  .patr .dcard .sb{overflow-wrap:anywhere}
+  .pataviso{margin-top:9px;border:1px solid var(--oro);border-radius:11px;padding:8px 11px;font-size:12px;line-height:1.45;color:var(--tx)}
+  @container (min-width:860px){
+    .patg{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .patg>.pfull{grid-column:1/-1}
+    .patdes{grid-template-columns:repeat(auto-fill,minmax(330px,1fr))}
+    .patr .pbal .dcards{grid-template-columns:repeat(4,minmax(0,1fr))}
+    .patr .patsvg{height:190px}
+  }
   /* v62: la vista «Cuentas» con todo el detalle (Andrés 2026-10-11: «dame más detalles y completa la pantalla en la
      computadora»). En el teléfono: tiles a 2 columnas (.dcards), «por activo» y «por bróker» apilados y el historial en
      tarjetas con el desglose plegable. En la computadora (≥ 900 px, #app.ancho.cta hasta 1560 px, v62 rev2): brókeres en rejilla,
