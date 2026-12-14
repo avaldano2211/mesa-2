@@ -554,6 +554,9 @@ const RANGOS = RC.rangosContextoOrden(EST);   // _ord.ctx.rangos tal como lo arm
     igual(S.gchSimbolo([POS_SPXW], null, ['TSLA', 'SPX']), 'TSLA', 'elegido a mano TSLA con una SPXW abierta: se respeta TSLA');
     _g.sym = 'SPX';
     igual(S.gchSimbolo([POS_SPXW], null, ['TSLA']), 'SPX', 'elegido a mano SPX (el chip «SPX •» de la posición SPXW): se respeta');
+    igual(S.gchSimbolo([POS_TSLA, POS_SPXW], null, ['TSLA']), 'SPX',
+      'rev v77 (juez): con TSLA primero, SPX fuera del catálogo (como el 12-dic) y el chip «SPX •» tocado, el gráfico se queda en SPX (no vuelve a TSLA)');
+    _g.symManual = false; _g.sym = null;
 
     // ---- 11b. nivelesPosicionesChart: el strike de la SPXW sobre el precio de SPX ----
     const L = construir(['nivelesPosicionesChart', 'mismoSimbolo', 'normSimboloSenal', 'reglaGestor', 'acotarGestor', 'nivelGestor', 'markGestor', 'gtcDePosicion', 'gtcLimite', 'planDePct', 'corteDe', 'fmtPrima'],
@@ -561,6 +564,8 @@ const RANGOS = RC.rangosContextoOrden(EST);   // _ord.ctx.rangos tal como lo arm
     igual(L.nivelesPosicionesChart([POS_SPXW, POS_TSLA], 'SPX', 0).lineas.map(l => [l.v, l.lb]), [[6060, '6060 CALL ×1  +10%']], 'en el gráfico de SPX entra el strike de la SPXW (sin decimales, como SPX); la de TSLA no');
     igual(L.nivelesPosicionesChart([POS_SPXW, POS_TSLA], 'TSLA', 2).lineas.map(l => l.v), [440], 'en el de TSLA, solo la de TSLA (sin cambios)');
     igual(L.nivelesPosicionesChart([POS_SPXW], 'SPY', 2).lineas, [], 'SPXW no se cuela en otros gráficos (SPY)');
+    igual(L.nivelesPosicionesChart([POS_SPXW, { ...POS_SPXW, id: 93, symbol: 'SPX', strike: 6000 }, { ...POS_SPXW, id: 94, symbol: 'spxw', strike: 6100, direccion: 'PUT' }], 'SPX', 0).lineas.map(l => [l.v, l.lb.split('  ')[0]]),
+      [[6060, '6060 CALL ×1'], [6000, '6000 CALL ×1'], [6100, '6100 PUT ×1']], 'SPX y SPXW abiertas a la vez (y «spxw» en minúsculas): los tres strikes en el gráfico de SPX');
 
     // ---- 11c. de punta a punta: seccionGrafico → cargarChartGestor → la consulta a ticker_velas y lo pintado ----
     const ahoraIso = new Date().toISOString();
@@ -604,11 +609,40 @@ const RANGOS = RC.rangosContextoOrden(EST);   // _ord.ctx.rangos tal como lo arm
     _velasS.set('TSLA|m15', { fila: { payload: { niveles: { spot: 438.5 } }, actualizado_at: ahoraIso }, ts: Date.now() });
     igual([SP.spotDe('SPXW').spot, SP.spotDe('SPXW').fuente, SP.spotDe('spxw').spot], [6052, 'worker', 6052], 'sin cotización en vivo: el spot de SPXW es el del worker para SPX (antes: «sin dato»)');
     vivoPor.SPX = 6055;
-    igual([SP.spotDe('SPXW').spot, SP.spotDe('SPXW').fuente], [6055, 'vivo'], 'con la cotización en vivo de SPX, esa');
+    igual([SP.spotDe('SPXW').spot, SP.spotDe('SPXW').fuente], [6055, 'vivo'], 'con la cotización en vivo de SPX (hoy solo existe si además hay un contrato «SPX» abierto: contratosVivo pide la acción con el símbolo del contrato), esa');
     vivoPor.SPXW = 6054;
     igual(SP.spotDe('SPXW').spot, 6054, 'si alguna vez hubiera cotización propia de «SPXW», manda la propia');
     igual([SP.spotDe('TSLA').spot, SP.spotDe('TSLA').fuente, SP.spotDe('SPX').spot], [438.5, 'worker', 6055], 'control: TSLA y SPX, igual que antes');
     igual(SP.spotDe('NDXP'), { spot: null, fuente: null, txt: 'sin dato' }, 'otros símbolos sin fila siguen diciendo «sin dato» (NDXP no se traduce)');
+
+    // ---- 11f. rev v77 (juez): el Copiloto REAL en el DOM de juguete — la precarga m15 pide «SPX» y la ficha de la SPXW sale con
+    // el spot de SPX en la PRIMERA pintada (antes de que el gráfico llene la caché) ----
+    {
+      const llamadas = [];
+      const abiertas = [{ id: 1, symbol: 'SPXW', direccion: 'CALL', strike: 6060, expiracion: '2026-12-14', estado: 'abierta', contratos: 1, prima_fill: 4, broker: 'etrade', abierta_at: '2026-12-14T15:00:00Z' }];
+      const tAyer = Math.floor(Date.now() / 1000) - 16 * 3600;
+      const sbM = sbFalso((tabla, cadena) => {
+        llamadas.push({ tabla, cadena });
+        if (tabla === 'posiciones') return { data: abiertas, error: null };
+        if (tabla === 'ticker_velas') return { data: [{ symbol: 'SPX', tf: 'm15', payload: { niveles: { spot: 6052 }, velas: [[tAyer, 1, 1, 1, 6052, 1]], vela_viva: null }, actualizado_at: new Date(Date.now() - 60000).toISOString() }], error: null };
+        return { data: [], error: null };
+      });
+      const canal = (nombre) => { const c = { nombre, on() { return c; }, subscribe() { return c; } }; return c; };
+      const mod = C.cargarModuloEntero({ src: './app/main.js?v=77', supabase: { createClient: () => ({ from: sbM.from, channel: canal, auth: { onAuthStateChange() {}, getSession: () => Promise.resolve({ data: { session: null } }) } }) } });
+      assert(mod.cargo, 'main.js carga con el supabase de juguete', mod.error);
+      if (mod.cargo) {
+        mod.ev("sesionActiva = { user: { id: 'u' } }; _hbUltimo = null;");
+        let html = '';
+        mod.win.document.querySelector = (q) => { const n = nodo(); if (q === '#vista') Object.defineProperty(n, 'innerHTML', { set(v) { html = v; }, get() { return html; } }); return n; };
+        let revento = null;
+        try { await mod.ev('vistaCopiloto(null)'); } catch (e) { revento = String((e && e.stack) || e); }
+        assert(!revento, 'vistaCopiloto(null) corre entero con una SPXW abierta', revento);
+        const tv = llamadas.filter(l => l.tabla === 'ticker_velas').map(l => JSON.stringify(l.cadena));
+        igual(tv[0], '[["select",["symbol,tf,payload,actualizado_at"]],["in",["symbol",["SPX"]]],["eq",["tf","m15"]]]', 'la precarga m15 del Copiloto pide «SPX» por la posición SPXW (no «SPXW»)');
+        assert(!tv.some(x => /"SPXW"/.test(x)), 'ninguna consulta a ticker_velas lleva «SPXW»', JSON.stringify(tv));
+        assert(/id="g_dist_1"[^>]*>acción <b>\$6,?052\.00<\/b> · strike a <b>/.test(html), 'la ficha de la SPXW: «acción $6,052.00 · strike a …» con el spot de SPX en la primera pintada (antes: «acción: sin dato») → ' + ((html.match(/id="g_dist_1"[\s\S]{0,220}/) || [''])[0]));
+      }
+    }
 
     // ---- 11e. barrido del fuente ----
     if (V77.length) {
