@@ -609,7 +609,7 @@ const RANGOS = RC.rangosContextoOrden(EST);   // _ord.ctx.rangos tal como lo arm
     _velasS.set('TSLA|m15', { fila: { payload: { niveles: { spot: 438.5 } }, actualizado_at: ahoraIso }, ts: Date.now() });
     igual([SP.spotDe('SPXW').spot, SP.spotDe('SPXW').fuente, SP.spotDe('spxw').spot], [6052, 'worker', 6052], 'sin cotización en vivo: el spot de SPXW es el del worker para SPX (antes: «sin dato»)');
     vivoPor.SPX = 6055;
-    igual([SP.spotDe('SPXW').spot, SP.spotDe('SPXW').fuente], [6055, 'vivo'], 'con la cotización en vivo de SPX (hoy solo existe si además hay un contrato «SPX» abierto: contratosVivo pide la acción con el símbolo del contrato), esa');
+    igual([SP.spotDe('SPXW').spot, SP.spotDe('SPXW').fuente], [6055, 'vivo'], 'con la cotización en vivo de SPX (v78: contratosVivo la pide por cualquier SPXW abierta), esa');
     vivoPor.SPXW = 6054;
     igual(SP.spotDe('SPXW').spot, 6054, 'si alguna vez hubiera cotización propia de «SPXW», manda la propia');
     igual([SP.spotDe('TSLA').spot, SP.spotDe('TSLA').fuente, SP.spotDe('SPX').spot], [438.5, 'worker', 6055], 'control: TSLA y SPX, igual que antes');

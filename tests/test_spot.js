@@ -346,6 +346,13 @@ const HOY = '2026-10-03';
         'E*TRADE: el contrato SPXW por su OSI y el índice SPX (INDX) a por_accion.SPX');
       const pS = M.parsearCotizacionesSchwab(RT({ 'SPXW  261214C06060000': { assetMainType: 'OPTION', realtime: true, quote: { bidPrice: 4.3, askPrice: 4.5, lastPrice: 4.4 } }, '$SPX': { assetMainType: 'INDEX', realtime: true, quote: { lastPrice: 6052.3 } } }));
       igual([pS.n, Object.keys(pS.por_accion), pS.por_accion.SPX && pS.por_accion.SPX.last], [1, ['SPX'], 6052.3], 'Schwab: «$SPX» se guarda como «SPX» (el símbolo que busca spotDe)');
+      // rev v78 (jueces): solo «SPXW» se traduce (un ticker que termina en W sigue igual); SPX y SPXW del MISMO strike y
+      // vencimiento (AM y PM del tercer viernes) son DOS contratos que se cotizan por separado, con una sola acción «SPX»
+      igual(M.contratosVivo([{ id: 5, symbol: 'NOW', direccion: 'CALL', strike: 900, expiracion: '2026-12-18', estado: 'abierta' }, { id: 6, symbol: 'SNOW', direccion: 'PUT', strike: 150, expiracion: '2026-12-18', estado: 'abierta' }], {}).acciones,
+        ['NOW', 'SNOW'], 'control: NOW y SNOW piden su propia acción (solo «SPXW» exacto pasa a «SPX»)');
+      const rMismo = M.contratosVivo([{ id: 7, symbol: 'SPXW', direccion: 'CALL', strike: 6060, expiracion: '2026-12-18', estado: 'abierta' }, { id: 8, symbol: 'SPX', direccion: 'CALL', strike: 6060, expiracion: '2026-12-18', estado: 'abierta' }], {});
+      igual([rMismo.lista.map(x => x.clave), rMismo.acciones], [['SPXW|CALL|6060|2026-12-18', 'SPX|CALL|6060|2026-12-18'], ['SPX']], 'SPXW y SPX del mismo strike y vencimiento: dos contratos, una acción «SPX»');
+      igual(M.contratosVivo([{ id: 9, ...SPXW, estado: 'abierta' }], {}).acciones, ['SPX'], 'una SPXW sola pide «SPX»');
     }
     {
       // E*TRADE de punta a punta: la petición lleva «SPX» (no «SPXW»), el índice queda fresco y la línea de la SPXW dice «en vivo»
@@ -363,6 +370,11 @@ const HOY = '2026-10-03';
       B._gestor.filas = [{ id: 9, ...SPXW, broker: 'etrade', estado: 'abierta', contratos: 1, prima_fill: 4, mark: 4.2 }];
       await B.M.cotizarVivo();
       igual([B.M._vivo.estado, B.M._vivo.n, B.M._vivo.spot('SPX'), B.M.spotDe('SPXW').fuente], ['REALTIME', 1, null, null], 'el índice CON RETRASO no se guarda (ni se presenta como de ahora); el contrato sigue en vivo');
+      // rev v78 (jueces): CLOSING es la forma que E*TRADE dio el 13-dic (domingo): el cierre, no un precio de ahora → no se usa
+      const Cl = armar({ etrade: RT({ QuoteResponse: { QuoteData: [qOpt('SPXW', 4.3, 4.5, 4.4), qIdx('SPX', 7066.17, 'CLOSING')] } }) });
+      Cl._gestor.filas = [{ id: 9, ...SPXW, broker: 'etrade', estado: 'abierta', contratos: 1, prima_fill: 4, mark: 4.2 }];
+      await Cl.M.cotizarVivo();
+      igual([Cl.M._vivo.n, Cl.M._vivo.spot('SPX'), Cl.M.spotDe('SPXW').fuente], [1, null, null], 'el índice en CLOSING (el cierre) tampoco se guarda como «en vivo»; el contrato sí se aplica');
     }
     {
       // Schwab de respaldo: pide «$SPX» y guarda «SPX»
