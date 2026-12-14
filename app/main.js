@@ -6182,16 +6182,19 @@ function raizContratoSchwab(c) {
 // v79 (spec81): con `raiz`, de cada strike se toma el contrato de ESA raíz: la cadena de «$SPX» trae el tercer viernes SPX (AM)
 // y SPXW (PM) en el mismo strike, y antes se tomaba el primero. Para SPX/SPXW sin contrato de su raíz el strike queda vacío
 // (no se muestran precios de otro contrato); para otro ticker sin coincidencia, el primero (como antes).
+// v79 (rev): `otraRaiz` = las raíces del MISMO subyacente que traía la cadena y se dejaron fuera (SPXW para un «SPX» en una
+// diaria): pintarCadena lo dice y ofrece cambiar el símbolo.
 function parsearCadenaSchwab(resp, raiz) {
   const d = (resp && resp.data) || {};
-  const filas = {}; let exp = null;
+  const filas = {}; let exp = null; const otras = new Set();
   const R = String(raiz || '').trim().toUpperCase(), indice = !!R && INDICES_VIVO.includes(normSimboloSenal(R));
   const lado = (mapa, campo) => {
     for (const [k, strikes] of Object.entries(mapa || {})) {
       if (!exp) exp = String(k).split(':')[0];
       for (const [kt, arr] of Object.entries(strikes || {})) {
         const cs = (Array.isArray(arr) ? arr : [arr]).filter(Boolean);
-        const c = !R ? cs[0] : (cs.find(x => raizContratoSchwab(x) === R) || (indice ? null : cs[0])); if (!c) continue;
+        const c = !R ? cs[0] : (cs.find(x => raizContratoSchwab(x) === R) || (indice ? null : cs[0]));
+        if (!c) { cs.forEach(x => { const r = raizContratoSchwab(x); if (/^[A-Z]{1,6}$/.test(r) && r !== R && normSimboloSenal(r) === normSimboloSenal(R)) otras.add(r); }); continue; }
         const st = Number(kt); if (!Number.isFinite(st)) continue;
         const f = filas[st] || (filas[st] = { strike: st, call: null, put: null });
         const dl = num2(c.delta);
@@ -6201,7 +6204,7 @@ function parsearCadenaSchwab(resp, raiz) {
     }
   };
   lado(d.callExpDateMap, 'call'); lado(d.putExpDateMap, 'put');
-  return { filas: Object.values(filas).sort((a, b) => a.strike - b.strike), estado: d.isDelayed === true ? 'DELAYED' : (d.status ? 'REALTIME' : ''), near: num2(d.underlyingPrice), exp };
+  return { filas: Object.values(filas).sort((a, b) => a.strike - b.strike), estado: d.isDelayed === true ? 'DELAYED' : (d.status ? 'REALTIME' : ''), near: num2(d.underlyingPrice), exp, otraRaiz: [...otras] };
 }
 // Brókeres desde los que se puede operar en ESTE equipo (sesión viva)
 function brokersOperables() {
@@ -11456,7 +11459,8 @@ async function cargarCadena(forzar) {
         if (rq.status === 401 || rv.status === 401) throw new Error(swVencido() ? 'RECONECTAR_SW' : 'Schwab rechazó la lectura (401): ' + (swMensajeError(rq) || swMensajeError(rv) || 'sin detalle'));
         const e1 = swMensajeError(rq) || swMensajeError(rv); if (e1) throw new Error(e1);
         o.cotiz = parsearCotizacionSchwab(rq, subS); o.vencs = parsearVencimientosSchwab(rv, sym); o.cadenaSym = sym;
-        o.vencsOtraRaiz = parsearVencimientosSchwab(rv).length - o.vencs.length;   // v79: los de la otra raíz (aviso «SPX = mensuales»)
+        o.vencsTodos = parsearVencimientosSchwab(rv);                     // v79: la lista sin filtrar por raíz (ver la elección de exp)
+        o.vencsOtraRaiz = o.vencsTodos.length - o.vencs.length;           // v79: los de la otra raíz (aviso «SPX = mensuales»)
       } else if (forzar) {
         const rq = await swRead('/marketdata/v1/quotes', { symbols: subS });
         if (!vigente()) return descartar();
@@ -11471,6 +11475,7 @@ async function cargarCadena(forzar) {
       if (rq.status === 401 || rv.status === 401) throw new Error(errorCadena401(etError(rq) || etError(rv)));
       const e1 = etError(rq) || etError(rv); if (e1) throw new Error(e1);
       o.cotiz = parsearCotizacion(rq); o.vencs = parsearVencimientos(rv); o.cadenaSym = sym;
+      o.vencsTodos = null; o.vencsOtraRaiz = 0;                         // v79: el filtro por raíz es solo de Schwab
     } else if (forzar) {
       const rq = await etRead(cr, `/v1/market/quote/${encodeURIComponent(sym)}.json`, { detailFlag: 'INTRADAY' });
       if (!vigente()) return descartar();
@@ -11480,7 +11485,12 @@ async function cargarCadena(forzar) {
     // vencimiento: el del formulario si existe en la lista; si no, el del rango vivo; si no, el más cercano
     const vs = o.vencs || [], hoy = hoyNY();
     const rango = rangoDeCtx(o.ctx && o.ctx.rangos, sym);   // v76: spec78 · SPXW toma el rango de SPX (la cadena se pide igual con sym)
+    // v79 (rev): una fecha del formulario que en Schwab es de la OTRA raíz (la diaria de una señal «SPX» = SPXW) se RESPETA:
+    // cambiarla por el mensual AM dejaba el strike y el límite de la diaria sobre otro contrato, y la orden pasaba a ser válida.
+    // La cadena de esa fecha sale vacía y pintarCadena ofrece cambiar el símbolo a la raíz que sí la tiene.
+    const todos = Array.isArray(o.vencsTodos) ? o.vencsTodos : vs;
     const exp = (f.expiracion && vs.some(v => v.ymd === f.expiracion)) ? f.expiracion
+      : (f.expiracion && todos.some(v => v.ymd === f.expiracion)) ? f.expiracion
       : (rango && rango.exp && vs.some(v => v.ymd === rango.exp)) ? rango.exp
       : ((vs.find(v => v.ymd >= hoy) || vs[0] || {}).ymd || f.expiracion || null);
     const ex = $('#oExp'); if (exp && ex && ex.value !== exp) ex.value = exp;
@@ -11521,7 +11531,7 @@ function pintarCadena() {
   // quoteStatus/quoteType de E*TRADE: REALTIME · DELAYED · CLOSING (cierre del
   // día) · EH_* (fuera de horario). Solo DELAYED significa que faltan los acuerdos.
   const est = (c && c.estado) || q.estado || '';
-  const vivo = /DELAY/i.test(est) ? '<span style="color:var(--oro)">retrasado — activa cotizaciones en tiempo real en E*TRADE</span>'
+  const vivo = /DELAY/i.test(est) ? `<span style="color:var(--oro)">retrasado — activa cotizaciones en tiempo real en ${esc(BROKER_NOMBRE[_ord.broker || 'etrade'] || _ord.broker)}</span>`
     : /REALTIME/i.test(est) ? '<span style="color:var(--verde)">en vivo</span>'
     : /CLOS|EH_/i.test(est) ? '<span class="mut">mercado cerrado · último precio</span>' : '';
   const vs = _ord.vencs || [];
@@ -11541,6 +11551,11 @@ function pintarCadena() {
   else if (err === 'RECONECTAR') h += `<div class="mut" style="color:var(--rojo);font-size:11.5px">Cadena: la sesión de E*TRADE expiró — <a href="#" onclick="MZ.conectar('etrade');return false">reconectar E*TRADE</a></div>`;
   else if (err) h += `<div class="mut" style="color:var(--rojo);font-size:11.5px">Cadena: ${esc(err)}</div>`;
   else if (!c) h += `<div class="mut" style="font-size:11.5px">consultando ${esc(BROKER_NOMBRE[_ord.broker || 'etrade'] || _ord.broker)}…</div>`;
+  else if (!c.filas.length && _ord.broker === 'schwab' && Array.isArray(c.otraRaiz) && c.otraRaiz.length === 1) {
+    // v79 (rev): esa fecha en Schwab es de la otra raíz (SPX ⇄ SPXW): se dice y se ofrece cambiar el símbolo (mismo vencimiento, strike y límite)
+    const otra = c.otraRaiz[0];
+    h += `<div class="mut" style="font-size:11.5px">En Charles Schwab el vencimiento ${esc(_ord.cadenaExp || '')} es de «${esc(otra)}», no de «${esc(f.symbol)}» (otro contrato). <a href="#" onclick="MZ.cadenaRaiz('${esc(otra)}');return false">Cambiar el símbolo a ${esc(otra)}</a></div>`;
+  }
   else if (!c.filas.length) h += `<div class="mut" style="font-size:11.5px">${esc(BROKER_NOMBRE[_ord.broker || 'etrade'] || _ord.broker)} no devolvió strikes ${_ord.broker === 'schwab' && normSimboloSenal(f.symbol) === 'SPX' ? 'de ' + esc(f.symbol) + ' ' : ''}para ese vencimiento.</div>`;
   else {
     const spot = q.last != null ? q.last : c.near;
@@ -11571,6 +11586,18 @@ function pintarCadena() {
       <div class="fresco" style="margin-top:3px">toca un precio para llenar la orden · vence ${esc(_ord.cadenaExp || '')} · ${esc(horaNY(_ord.cadenaTs))}</div>`;
   }
   box.innerHTML = h + '</div>';
+}
+// v79 (rev): cambia el símbolo del formulario a la raíz que sí tiene ese vencimiento en Schwab (SPX ⇄ SPXW), como si se
+// escribiera a mano (mismos manejadores input/change: rango, avisos, total y la cadena de nuevo). Vencimiento, strike y límite
+// no se tocan: son los del mismo contrato económico. Cinturón: solo entre raíces del MISMO subyacente y con la cadena de ese
+// símbolo a la vista.
+function cadenaRaiz(r) {
+  if (!_ord) return; const s = $('#oSym'); if (!s) return;
+  const f = leerFormOrden(), R = String(r || '').trim().toUpperCase();
+  if (!/^[A-Z]{1,6}$/.test(R) || R === f.symbol || normSimboloSenal(R) !== normSimboloSenal(f.symbol) || String(_ord.cadenaClave || '').split('|')[0] !== f.symbol) return;
+  s.value = R;
+  ['input', 'change'].forEach(t => s.dispatchEvent(new Event(t, { bubbles: true })));
+  toast(`Símbolo cambiado a ${R}: mismo vencimiento, strike y precio`);
 }
 function cadenaElegir(lado, strike, ask, bid) {
   if (!_ord) return;
@@ -12520,7 +12547,7 @@ async function ordenesActualizar(opts) {
 }
 window.MZ = Object.assign(window.MZ || {}, {
   abrirOrden, cerrarOrden, ordenPreview, ordenPlace, ordenEditar, cancelarOrden, ordenesActualizar, cortarPosicion, elegirPlataforma,
-  cadenaElegir, cadenaRefrescar: () => { if (_ord) _ord.cadenaGen++; cargarCadena(true); },
+  cadenaElegir, cadenaRaiz, cadenaRefrescar: () => { if (_ord) _ord.cadenaGen++; cargarCadena(true); },
   presupuestoPct: async () => {
     const plan = planActivo(), diez = plan.id === 'PLAN_10', max = plan.presupMaxPct || 100;
     const v = prompt(diez ? `Plan 10%: presupuesto por operación, % del saldo del bróker de la orden (la doctrina: ${plan.tamanoMinPct}–${plan.tamanoMaxPct}%)`
