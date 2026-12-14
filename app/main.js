@@ -10829,6 +10829,9 @@ function rangoDeCtx(rangos, sym) {
 // catálogo ni compañía ni lee ordenes.overrides; la plataforma del día no mira símbolos. Para Andrés, aparte (cambian lo que se
 // guarda, el gráfico o Cuentas): el registro del fill solo ofrece el catálogo (una SPXW solo puede anotarse «SPX») y
 // unirOperaciones / casarCarteraLibro no casan esa SPX a mano con la SPXW del bróker; el gráfico del gestor pide velas de «SPXW».
+// v76: (rev jueces) unirOperaciones SÍ casa ya esa SPX a mano con la SPXW del bróker (2ª pasada con mismoSimbolo, solo si no
+// hubo pareja exacta): era la misma operación contada dos veces en el cupo del día (Disciplina, Copiloto, la orden siguiente)
+// y en Cuentas. Siguen para Andrés: abrirFill (guardar «SPXW» a mano), casarCarteraLibro (cartera vs libro) y el gráfico.
 // v76: ¿el símbolo está en la lista (TICKERS)? false sin símbolo o sin lista.
 function simboloEnLista(sym, lista) {
   const s = normSimboloSenal(sym);
@@ -13334,6 +13337,8 @@ function filasMoomooNetas(trades) {
 //    las 16:30 ET del día de la expiración, como el «Option Expired» de E*TRADE y el vencimiento deducido del Diario.
 //  · v71 rev: y por filasMoomooNetas (tampoco depende del libro): la fila de moomoo con su comisión (fees > 0) y el
 //    resultado aún en BRUTO se lee NETA, como las de E*TRADE y tasty (Cuentas, Disciplina y el Informe cuadran con el Diario).
+//  · v76: (spec78 7, rev jueces) la ficha a mano que no casa con el símbolo exacto casa en una 2ª pasada con mismoSimbolo
+//    (la «SPX» anotada a mano con la «SPXW» del bróker, y al revés): una operación, no dos.
 function unirOperaciones(posic, trades, fills, ocultarFila) {
   trades = filasMoomooNetas(filasSchwabVencimiento(filasMoomooVencimiento(filasEtradeVigentes(trades, fills || null))));   // v66 A3: y la «>venc» de Schwab a su instante; v71 rev: moomoo neta
   // v73 «Ocultar pérdidas»: SOLO la vista Cuentas pasa el 4º argumento (fuera las idas y vueltas de los viajes del Diario con
@@ -13402,14 +13407,29 @@ function unirOperaciones(posic, trades, fills, ocultarFila) {
     fees: g.fees == null ? null : r2(g.fees),
     _partes_filas: g._partes_filas.slice().sort((a, b) => String(a.abierta_at || '').localeCompare(String(b.abierta_at || ''))) }));
   const usados = new Set(); let fusionadas = 0; const manual = [];
-  for (const p of manualesAgrupadas.map(unirTramos)) {
+  // v76: spec78 7 (rev jueces) · «SPXW tampoco es regla rota por ser SPXW» también en el CUPO. El registro a mano (abrirFill)
+  // solo ofrece el catálogo, así que una SPXW se anota «SPX», y el bróker la trae «SPXW» (o al revés: la posición que nace del
+  // formulario es «SPXW» y un bróker podría traer «SPX»). Con el símbolo crudo no se casaban y la MISMA operación contaba dos
+  // veces: Disciplina «Plan del día 2 / 1» con «Excedente … (SPXW CALL)», el Copiloto 2/1, «Sería la 3ª operación del día» y
+  // el dinero de Cuentas doble. Dos pasadas: 1ª, TODAS las fichas con el símbolo EXACTO (lo de siempre, en el mismo orden: si
+  // casa así, nada cambia y una pareja exacta jamás se la lleva otra ficha); 2ª, solo las que quedaron sin pareja, con
+  // mismoSimbolo (SPXW = SPX) y el resto igual (mismo día NY, dirección, strike, expiración y bróker). El grupo del bróker
+  // conserva SU símbolo: solo se COMPARA (fills, posiciones, ordenes, cadena y contrato no cambian).
+  const unidas = manualesAgrupadas.map(unirTramos), pareja = unidas.map(() => -1);   // índice del grupo del bróker (-1: sola)
+  const casar = (p, igualSym) => {
     const dia = p.abierta_fecha_ny || ymdNY(p.abierta_at);
-    const i = delBroker.findIndex((g, j) => !usados.has(j) && g.symbol === p.symbol && g.direccion === p.direccion
+    return delBroker.findIndex((g, j) => !usados.has(j) && igualSym(g.symbol, p.symbol) && g.direccion === p.direccion
       && g.abierta_fecha_ny === dia && (!p.broker || !g.broker || g.broker === p.broker)
       && (p.strike == null || num(p.strike) === g.strike)
       && (!p.expiracion || p.expiracion === g.expiracion));
+  };
+  unidas.forEach((p, n) => { const i = casar(p, (a, b) => a === b); if (i >= 0) { usados.add(i); pareja[n] = i; } });
+  unidas.forEach((p, n) => { if (pareja[n] >= 0) return; const i = casar(p, mismoSimbolo); if (i >= 0) { usados.add(i); pareja[n] = i; } });
+  for (const [n, p] of unidas.entries()) {
+    const dia = p.abierta_fecha_ny || ymdNY(p.abierta_at);
+    const i = pareja[n];
     if (i >= 0) {
-      usados.add(i); fusionadas++;
+      fusionadas++;
       const g = delBroker[i];
       g.fuera_de_rango = !!p.fuera_de_rango; g.entrada_semaforo = p.entrada_semaforo || null; g._manual_id = p.id;
       g.plan_pct = p.plan_pct; g.stop_pct = p.stop_pct == null ? null : p.stop_pct;   // el plan congelado viaja con la operación

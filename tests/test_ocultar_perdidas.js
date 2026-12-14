@@ -40,7 +40,7 @@ const faltan = NUEVAS.filter(n => !existe(n));
 NUEVAS.forEach(n => assert(!faltan.includes(n), `existe function ${n} en el fuente`));
 if (faltan.length) C.resumen();
 
-const NOMBRES = ['unirOperaciones', 'filasEtradeVigentes', 'fillsEtradeVigentes', 'tipoFillEtrade', 'claveFill', 'claveContrato', 'instanteVencimiento',
+const NOMBRES = ['unirOperaciones', 'mismoSimbolo', 'normSimboloSenal', 'filasEtradeVigentes', 'fillsEtradeVigentes', 'tipoFillEtrade', 'claveFill', 'claveContrato', 'instanteVencimiento',
   'vencimientoMoomoo', 'filasMoomooVencimiento', 'filasMoomooNetas', 'filasSchwabVencimiento', 'cerradasDesde', 'aportePeriodoCuentas', 'resumenPeriodo',
   'emparejarFillsFIFO', 'cuentaFill', 'viajeDe', 'operacionCerrada', 'parteComision', 'durMin', 'diaADia', 'diasEntre', 'fillSoloVencimiento',
   'spotDeFill', 'peorFuenteSpot', 'sinHoraIso', 'horaNY', 'marcarLotesAbiertosCuentas',

@@ -20,7 +20,10 @@
         (Plan 10 %) NORMALIZADOS (simboloEnLista / mismoSimbolo): sin «SPXW no está en tus N tickers» ni «hoy operas SPX, no
         SPXW» → sin «Entiendo, rompo la regla» y ordenes.overrides vacío; con foco TSLA o con ZZZZ el aviso sigue (nombrando el
         símbolo tal cual); Disciplina (reglasRotas) no juzga catálogo ni compañía; la orden al bróker y la bitácora, SPXW.
-        Contra el main.js de wip-v76 456557f (sin simboloEnLista/mismoSimbolo) se construye igual y FALLA por lo que avisa
+        Contra el main.js de wip-v76 456557f (sin simboloEnLista/mismoSimbolo) se construye igual y FALLA por lo que avisa.
+        v76 (rev jueces): el CUPO del día. unirOperaciones casa en una 2ª pasada (mismoSimbolo, solo sin pareja exacta) la «SPX»
+        anotada a mano con la «SPXW» del bróker (y al revés): UNA operación en Disciplina («Plan del día 1 / 1», sin Excedente),
+        el Copiloto y la orden siguiente («2ª», no «3ª»), y el dinero una vez. Contra 6990a80 FALLA (contaba dos)
    Funciones REALES del fuente con dependencias falsas (casa_pruebas.js). Contra el main.js de v75 (2bd17ff) las pruebas se
    construyen igual (sin filaTablaRango/rangoDeCtx) y FALLAN por comportamiento.
    Uso: node test_spxw.js mesa-2-app/app/main.js */
@@ -352,6 +355,9 @@ const RANGOS = RC.rangosContextoOrden(EST);   // _ord.ctx.rangos tal como lo arm
     igual(A.avisosOrden(f({ symbol: 'NDXP' }), { plan: P35 }), ['NDXP no está en tus 4 tickers (AAPL, TSLA, SPX, QQQ)'], 'NDXP no se traduce (solo SPXW = SPX): sigue fuera');
     igual([A.avisosOrden(f({ symbol: 'SPX' }), { plan: P10, focoHoy: 'SPX' }), A.avisosOrden(f({ symbol: 'TSLA' }), { plan: P10, focoHoy: 'TSLA' })], [[], []], 'control: SPX con SPX y TSLA con TSLA, sin avisos (como siempre)');
     igual(A.avisosOrden(f({ symbol: 'AAPL' }), { plan: P10, focoHoy: 'TSLA' }), ['Plan 10%: hoy operas TSLA, no AAPL'], 'control: AAPL con TSLA de compañía, el aviso de siempre');
+    // v76 (rev jueces): la normalización no «tapa» la compañía cuando SPX es el foco y la orden es de OTRA compañía
+    igual(A.avisosOrden(f({ symbol: 'TSLA' }), { plan: P10, focoHoy: 'SPX' }), ['Plan 10%: hoy operas SPX, no TSLA'], 'orden TSLA con SPX de compañía de hoy: el aviso SIGUE («hoy operas SPX, no TSLA»)');
+    igual(A.requiereOverride(A.avisosOrden(f({ symbol: 'TSLA' }), { plan: P10, focoHoy: 'SPX' })), true, '…y pide «Entiendo, rompo la regla» (regla rota de verdad)');
     igual(A.avisosOrden(f({ symbol: 'SPXW', accion: 'venta' }), { plan: P10, focoHoy: 'TSLA', posicionId: 9 }), [], 'la SALIDA de una SPXW abierta no avisa (como siempre)');
     // el resto de las reglas no cambia para SPXW: el cupo del día y el rango (con el rango de SPX)
     igual(A.avisosOrden(f(), { plan: P10, focoHoy: 'SPX', opsHoy: 1 }), ['Sería la 2ª operación del día (plan: 1 al día)'], 'SPXW con SPX de compañía y ya una operación hoy: SOLO el cupo del día (regla de verdad)');
@@ -441,6 +447,72 @@ const RANGOS = RC.rangosContextoOrden(EST);   // _ord.ctx.rangos tal como lo arm
     const escrituras = [...CODIGO.matchAll(/\boverrides:\s*([^,}\s]+)/g)].map(m => m[1]);
     igual([escrituras.length, [...new Set(escrituras)]], [3, ['av']], 'overrides solo se escribe como «overrides: av» al INSERTAR la orden (E*TRADE preview/rechazada y Schwab): nunca se actualiza');
     assert(!/\.update\(\{[^)]*overrides/.test(CODIGO), 'ningún .update({… overrides …}): lo ya guardado no se toca');
+  }
+
+  // ---- v76 (rev jueces) · el CUPO del día: la SPX anotada a mano y la SPXW del bróker son UNA operación (unirOperaciones) ----
+  // El registro a mano (abrirFill) solo ofrece el catálogo: una SPXW se anota «SPX». El bróker la trae «SPXW». Hasta 6990a80
+  // unirOperaciones comparaba el símbolo crudo, no las casaba y la misma operación contaba dos veces: Disciplina «Plan del día
+  // 2 / 1» con «Excedente: 1 op más allá de la 1ª de hoy (SPXW CALL)», el Copiloto 2/1 y la orden siguiente «Sería la 3ª».
+  {
+    const HOY = '2026-12-14';
+    const NOMB_U = ['unirOperaciones', 'filasEtradeVigentes', 'instanteVencimiento', 'filasMoomooVencimiento', 'filasMoomooNetas', 'filasSchwabVencimiento', 'vencimientoMoomoo', 'fillsEtradeVigentes', 'normSimboloSenal']
+      .concat(V76S.filter(n => n === 'mismoSimbolo'));
+    const U = construir(NOMB_U, { ymdNY: C.ymdNY });
+    const copia = (x) => JSON.parse(JSON.stringify(x));
+    const MAN = { id: 1, symbol: 'SPX', direccion: 'CALL', strike: 5800, expiracion: '2026-12-18', contratos: 1, prima_fill: 5, estado: 'cerrada', broker: 'tasty',
+      abierta_at: '2026-12-14T14:40:00Z', abierta_fecha_ny: HOY, cerrada_at: '2026-12-14T15:00:00Z', plan_pct: 10, stop_pct: 20, resultado_usd: 50, prima_salida: 5.5,
+      entrada_semaforo: 'ok', fuera_de_rango: false };
+    const BT = { broker: 'tasty', symbol: 'SPXW', direccion: 'CALL', strike: 5800, expiracion: '2026-12-18', contratos: 1, prima_fill: 5, prima_salida: 5.5, resultado_usd: 50,
+      abierta_at: '2026-12-14T14:40:05Z', cerrada_at: '2026-12-14T15:00:00Z', clave_ext: 'x1' };
+    const r1 = U.unirOperaciones(copia([MAN]), copia([BT]));
+    const o1 = r1.ops[0] || {};
+    igual([r1.ops.length, r1.fusionadas, o1._fuente, o1.symbol, o1._manual_id, o1.plan_pct, o1.stop_pct, o1.entrada_semaforo, o1.resultado_usd], [1, 1, 'tasty', 'SPXW', 1, 10, 20, 'ok', 50],
+      'unirOperaciones: «SPX» a mano + «SPXW» de tasty (mismo contrato, día y bróker) = UNA operación; el grupo del bróker conserva SPXW y recibe el plan de la ficha');
+    igual(r1.ops.reduce((s, o) => s + (Number(o.resultado_usd) || 0), 0), 50, '…y el dinero cuenta una vez ($50, no $100)');
+    const r2 = U.unirOperaciones(copia([{ ...MAN, symbol: 'SPXW' }]), copia([{ ...BT, symbol: 'SPX' }]));
+    igual([r2.ops.length, r2.fusionadas, (r2.ops[0] || {}).symbol], [1, 1, 'SPX'], 'al revés (posición «SPXW» del formulario, bróker que trae «SPX»): también UNA, con el símbolo del bróker');
+    const r3 = U.unirOperaciones(copia([MAN]), copia([{ ...BT, symbol: 'SPX', clave_ext: 'm' }, BT]));
+    igual([r3.ops.length, r3.fusionadas, r3.ops.filter(o => o._manual_id === 1).map(o => o.symbol)], [2, 1, ['SPX']],
+      'con «SPX» Y «SPXW» del bróker ese día, la ficha «SPX» casa con la SPX EXACTA (1ª pasada) y la SPXW queda como otra operación');
+    const r4 = U.unirOperaciones(copia([MAN, { ...MAN, id: 2, abierta_at: '2026-12-14T14:41:00Z' }]), copia([BT]));
+    igual([r4.ops.length, r4.fusionadas], [2, 1], 'dos fichas «SPX» y una sola SPXW del bróker: casa UNA (la otra queda a mano, como siempre)');
+    const r5 = U.unirOperaciones(copia([{ ...MAN, id: 2 }, { ...MAN, symbol: 'SPXW' }]), copia([BT]));
+    igual([r5.ops.length, r5.ops.filter(o => o._manual_id === 1).length, r5.ops.filter(o => o._fuente === 'manual').map(o => [o.id, o.symbol])], [2, 1, [[2, 'SPX']]],
+      'una ficha «SPX» y otra «SPXW» (exacta, DESPUÉS en la lista) con la misma SPXW del bróker: la EXACTA gana (no se la lleva la normalizada que venía antes)');
+    // lo que NO es la misma operación sigue aparte
+    const aparte = [['otro bróker', { broker: 'moomoo' }], ['otro strike', { strike: 5810 }], ['otra expiración', { expiracion: '2026-12-19' }], ['otra dirección', { direccion: 'PUT' }],
+      ['otro día', { abierta_at: '2026-12-15T14:40:05Z' }], ['otro subyacente (NDXP)', { symbol: 'NDXP' }]];
+    aparte.forEach(([qué, x]) => { const r = U.unirOperaciones(copia([MAN]), copia([{ ...BT, ...x }])); igual([r.ops.length, r.fusionadas], [2, 0], `«SPX» a mano y la del bróker con ${qué}: DOS operaciones (no se casan)`); });
+    const r6 = U.unirOperaciones(copia([{ ...MAN, symbol: 'TSLA', strike: 400 }]), copia([{ ...BT, symbol: 'TSLA', strike: 400 }]));
+    igual([r6.ops.length, r6.fusionadas, (r6.ops[0] || {}).symbol], [1, 1, 'TSLA'], 'control: TSLA a mano y TSLA del bróker, una (como siempre)');
+
+    // el Copiloto (tarjetaPlanDia) y el cupo de la orden siguiente (opsHoy de cargarCtxOrden) cuentan sobre lo mismo
+    const F = construir(['focoDeHoy', 'tarjetaPlanDia', 'gtcLimite'], { esc, usd: C.usd, TICKERS: CAT }, { consts: ['PLANES'] });
+    const tarjeta = F.tarjetaPlanDia(F.PLANES.PLAN_10, r1.ops, HOY, { symbol_foco: 'SPX', foco_fecha: HOY });
+    assert(/>1 \/ 1</.test(tarjeta) && !/>2 \/ 1</.test(tarjeta), 'Copiloto: «Plan del día 1 / 1» (no 2 / 1)', (/\d+ \/ \d+/.exec(tarjeta) || [''])[0]);
+    const opsHoy = r1.ops.filter(p => (p.abierta_fecha_ny || '') === HOY).length;
+    const A = construir(['avisosOrden', 'semaforoRango', 'requiereOverride'].concat(BASE, V76S), { usd: C.usd, TICKERS: CAT }, { consts: ['PLANES', 'OPS_SEMANA', 'TAMANO_PCT', 'SPREAD_MAX_PCT'] });
+    igual(A.avisosOrden({ symbol: 'SPXW', tipo: 'CALL', accion: 'compra', strike: 5800, expiracion: '2026-12-18', cantidad: 1, priceType: 'LIMIT', limitPrice: 5, orderTerm: 'DAY' },
+      { plan: A.PLANES.PLAN_10, focoHoy: 'SPX', opsHoy }), ['Sería la 2ª operación del día (plan: 1 al día)'], 'la orden siguiente: «Sería la 2ª operación del día» (no la 3ª)');
+
+    // Disciplina de punta a punta (vistaDisciplina con un Supabase falso): «Plan del día 1 / 1» y sin «Excedente»
+    const disciplina = async (posiciones, trades) => {
+      const vista = nodo();
+      const sb = sbFalso((tabla) => ({ posiciones: { data: posiciones }, broker_trades: { data: trades }, cuenta_snapshots: { data: [] }, ordenes: { data: [] } }[tabla] || { data: [] }));
+      const M = construir(['vistaDisciplina', 'leerBrokerTradesTodos', 'cerradasDesde', 'reglasRotas', 'planDePct', 'fmtFechaNY', 'planActivo', 'planFilaCache', 'planUid'].concat(NOMB_U), {
+        libroParaUnir: async () => null, sb, $: () => vista, cargarPlanUsuario: async () => null, sesionActiva: { user: { id: 'u1' } },
+        localStorage: { getItem: () => JSON.stringify({ user_id: 'u1', plan: 'PLAN_10' }), setItem() {}, removeItem() {} },
+        inicioPeriodo: () => '2026-12-01', lunesNY: () => HOY, hoyNY: () => HOY, nombreMesNY: () => 'diciembre', BROKER_NOMBRE, usd: C.usd, esc, ymdNY: C.ymdNY,
+      }, { consts: ['PLANES', 'TICKERS', 'OPS_SEMANA', 'TAMANO_PCT', 'PLAN_K', '_plan'] });
+      await M.vistaDisciplina();
+      const h = vista.innerHTML.replace(/\s+/g, ' ');
+      return { cupo: (/Plan del día<\/h3>.*?>(\d+ \/ \d+)</.exec(h) || [])[1] || null, excedente: /Excedente:/.test(h) };
+    };
+    igual(await disciplina(copia([MAN]), copia([BT])), { cupo: '1 / 1', excedente: false }, 'Disciplina: «SPX» a mano + «SPXW» del bróker → «Plan del día 1 / 1», sin «Excedente … (SPXW CALL)»');
+    igual(await disciplina(copia([{ ...MAN, symbol: 'SPXW' }]), copia([BT])), { cupo: '1 / 1', excedente: false }, 'control: «SPXW» a mano → 1 / 1 (como siempre)');
+    const dosDeVerdad = await disciplina(copia([MAN, { ...MAN, id: 2, abierta_at: '2026-12-14T15:30:00Z', cerrada_at: '2026-12-14T15:50:00Z' }]),
+      copia([BT, { ...BT, abierta_at: '2026-12-14T15:30:05Z', cerrada_at: '2026-12-14T15:50:00Z', clave_ext: 'x2' }]));
+    igual(dosDeVerdad.cupo, '2 / 1', 'control: DOS entradas SPXW de verdad ese día siguen siendo 2 / 1 (regla rota de verdad)');
   }
 
   // ---- barrido del fuente: las comparaciones de símbolo contra el catálogo y la compañía de hoy ----

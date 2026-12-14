@@ -52,7 +52,7 @@ const HOY_MS = Date.UTC(2026, 9, 31, 14, 0);           // sáb 31-oct-2026, 10:0
 const DESDE_MS = HOY_MS - 180 * 86400000;
 
 // Cuentas (unirOperaciones con el libro) y el Diario (emparejarFillsFIFO del libro vigente): las funciones REALES
-const NOMBRES_CTA = ['unirOperaciones', 'filasEtradeVigentes', 'fillsEtradeVigentes', 'tipoFillEtrade', 'claveFill', 'claveContrato', 'emparejarFillsFIFO', 'cuentaFill', 'viajeDe',
+const NOMBRES_CTA = ['unirOperaciones', 'mismoSimbolo', 'normSimboloSenal', 'filasEtradeVigentes', 'fillsEtradeVigentes', 'tipoFillEtrade', 'claveFill', 'claveContrato', 'emparejarFillsFIFO', 'cuentaFill', 'viajeDe',
   'operacionCerrada', 'parteComision', 'durMin', 'diasEntre', 'spotDeFill', 'peorFuenteSpot', 'sinHoraIso', 'horaNY', 'instanteVencimiento', 'vencimientoMoomoo', 'filasMoomooVencimiento', 'filasMoomooNetas',
   'filasSchwabVencimiento', 'cerradasDesde', 'diaOpNY', 'diaAperturaOp'].filter(existe);
 const K = construir(NOMBRES_CTA, { ymdNY, hoyNY: () => '2026-10-31' },

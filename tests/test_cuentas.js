@@ -22,7 +22,7 @@ const canon = (v) => Array.isArray(v) ? v.map(canon) : (v && typeof v === 'objec
 const NOMBRES = ['spotDeOperacion', 'senalDeOperacion', 'dteEntrada', 'metricasCuentas', 'sinHoraIso', 'detalleOpCuentas', 'horaOpCuentas',
   'contratoOpCuentas', 'entradaOpCuentas', 'salidaOpCuentas', 'duracionOpCuentas', 'accionOpCuentas', 'senalOpCuentasHtml', 'tramosOpCuentasHtml',
   'tarjetaHistorial', 'filaHistorialCuentas', 'tilesCuentasHtml', 'tablasDesgloseCuentasHtml', 'seccionHistorialCuentas', 'ctaVerMas', 'ctaCambiaFormato',
-  'cuentasAncho', 'unirOperaciones', 'resumenPeriodo', 'cerradasDesde', 'aportePeriodoCuentas', 'claveContrato', 'spotDeFill', 'peorFuenteSpot', 'distanciaStrike', 'pctEsp',
+  'cuentasAncho', 'unirOperaciones', 'mismoSimbolo', 'normSimboloSenal', 'resumenPeriodo', 'cerradasDesde', 'aportePeriodoCuentas', 'claveContrato', 'spotDeFill', 'peorFuenteSpot', 'distanciaStrike', 'pctEsp',
   'usdSigno', 'horaNY', 'fechaCorta', 'durTxt', 'diasEntre', 'gestorFormato',
   // v62 rev
   'diaOpNY', 'diaAperturaOp', 'partesOpCuentas', 'comisionDelBroker', 'filaVencioCuentas', 'filaPresuntaCuentas', 'indiceCuentas', 'accionParteCuentas',

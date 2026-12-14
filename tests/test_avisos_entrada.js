@@ -535,7 +535,9 @@ const P = construir(PURAS, { esc }, { consts: ['VALIDEZ_SENAL_MIN', 'ESTRATEGIAS
     } catch (e) { console.log('nota: sin el main.js de la v73 (git show ' + V73 + ' falló): se omite la comparación byte a byte'); }
     if (F73) {
       const C73 = casa('git:' + V73 + ':app/main.js', 'v73', { auxiliar: true, fuente: F73 });
-      const IGUALES = ['seccionSenales', 'cabeceraSenal', 'motivoSenal', 'lineasGtcSenal', 'requiereOverride', 'unirOperaciones',
+      // v76 (spec78 7, rev jueces): unirOperaciones sale de esta lista: casa en una 2ª pasada la SPX a mano con la SPXW del
+      // bróker (abajo: idéntica a la v73 salvo ese bloque, y con el mismo resultado que la v73 cuando todo casa por el símbolo exacto)
+      const IGUALES = ['seccionSenales', 'cabeceraSenal', 'motivoSenal', 'lineasGtcSenal', 'requiereOverride',
         'tarjetaTicker', 'seccionPosiciones', 'vistaTickers', 'pintarAvisoBrokers', 'avisoBrokersHtml', 'leerFillsTodos', 'leerSenalesCuentas', 'pintarAvisos', 'avisosDesactivar', 'emparejarFillsFIFO'];
       const distintas = IGUALES.filter(n => extraer(n) !== C73.extraer(n));
       igual(distintas, [], 'byte a byte como en la v73: secciones de señales, avisos de doctrina, unirOperaciones, el gestor, la franja de brókeres, el libro…');
@@ -555,6 +557,30 @@ const P = construir(PURAS, { esc }, { consts: ['VALIDEZ_SENAL_MIN', 'ESTRATEGIAS
         ['`);   // v76: spec78 7 · SPXW = SPX', '`);']].reduce((x, [de, a]) => cambiar(x, de, a), sinCom(t));
       igual(deshacerV76(extraer('avisosOrden')) === sinCom(C73.extraer('avisosOrden')), true, '(v76) avisosOrden: como en la v73 salvo las dos comparaciones normalizadas (catálogo y compañía de hoy)');
       assert(/!simboloEnLista\(sym, TICKERS\)/.test(extraer('avisosOrden')) && /!mismoSimbolo\(sym, ctx\.focoHoy\)/.test(extraer('avisosOrden')), '(v76) …que sí cambiaron');
+      // v76 (spec78 7, rev jueces): unirOperaciones, sin comentarios y con el bloque de las dos pasadas deshecho, byte a byte la v73
+      {
+        const NUEVO_DE = '  const unidas = manualesAgrupadas.map(unirTramos), pareja = ', NUEVO_A = '      fusionadas++;\n';
+        const VIEJO = ['  for (const p of manualesAgrupadas.map(unirTramos)) {', '    const dia = p.abierta_fecha_ny || ymdNY(p.abierta_at);',
+          '    const i = delBroker.findIndex((g, j) => !usados.has(j) && g.symbol === p.symbol && g.direccion === p.direccion',
+          '      && g.abierta_fecha_ny === dia && (!p.broker || !g.broker || g.broker === p.broker)', '      && (p.strike == null || num(p.strike) === g.strike)',
+          '      && (!p.expiracion || p.expiracion === g.expiracion));', '    if (i >= 0) {', '      usados.add(i); fusionadas++;', ''].join('\n');
+        const u = sinCom(extraer('unirOperaciones')), a = u.indexOf(NUEVO_DE), b = u.indexOf(NUEVO_A, a);
+        igual([a > 0, b > a, a > 0 && b > a && (u.slice(0, a) + VIEJO + u.slice(b + NUEVO_A.length)) === sinCom(C73.extraer('unirOperaciones'))], [true, true, true],
+          '(v76) unirOperaciones: como en la v73 salvo el emparejamiento en dos pasadas (exacto y luego mismoSimbolo)');
+        const blq = a > 0 && b > a ? u.slice(a, b) : '';
+        assert(/casar\(p, \(a, b\) => a === b\)/.test(blq) && /if \(pareja\[n\] >= 0\) return; const i = casar\(p, mismoSimbolo\)/.test(blq), '(v76) …1ª pasada con el símbolo exacto y la 2ª, solo para las que quedaron sin pareja, con mismoSimbolo');
+        // y con el MISMO resultado que la v73 cuando todo casa (o no casa) por el símbolo exacto
+        const NOMB = ['unirOperaciones', 'filasEtradeVigentes', 'instanteVencimiento', 'filasMoomooVencimiento', 'filasMoomooNetas', 'filasSchwabVencimiento', 'vencimientoMoomoo', 'fillsEtradeVigentes'];
+        const U73 = C73.construir(NOMB, { ymdNY: C.ymdNY }), U76 = construir(NOMB.concat(['mismoSimbolo', 'normSimboloSenal']), { ymdNY: C.ymdNY });
+        const B = { direccion: 'CALL', strike: 250, expiracion: '2026-12-18', contratos: 1, prima_fill: 2, prima_salida: 2.5, resultado_usd: 50, abierta_at: '2026-12-14T14:40:00Z', cerrada_at: '2026-12-14T15:00:00Z' };
+        const POS = [{ id: 1, ...B, symbol: 'AAPL', broker: 'tasty', estado: 'cerrada', plan_pct: 10 }, { id: 2, ...B, symbol: 'TSLA', broker: 'etrade', estado: 'cerrada', strike: 400 },
+          { id: 3, ...B, symbol: 'SPX', broker: 'moomoo', estado: 'cerrada', strike: 5800 }, { id: 4, ...B, symbol: 'QQQ', broker: null, estado: 'abierta', strike: null, expiracion: null }];
+        const BT = [{ ...B, symbol: 'AAPL', broker: 'tasty', clave_ext: 'a' }, { ...B, symbol: 'TSLA', broker: 'moomoo', strike: 400, clave_ext: 't' },
+          { ...B, symbol: 'SPX', broker: 'moomoo', strike: 5800, clave_ext: 's' }, { ...B, symbol: 'QQQ', broker: 'schwab', clave_ext: 'q', abierta_at: '2026-12-15T14:40:00Z' }];
+        const J = (U, p, t) => JSON.stringify(U.unirOperaciones(JSON.parse(JSON.stringify(p)), JSON.parse(JSON.stringify(t))));
+        igual([J(U76, POS, BT) === J(U73, POS, BT), J(U76, [], BT) === J(U73, [], BT), J(U76, POS, []) === J(U73, POS, [])], [true, true, true],
+          '(v76) …y el mismo resultado que la v73 cuando las fichas casan (o no) por el símbolo exacto: aquí cambia solo la SPX a mano con la SPXW del bróker');
+      }
       // ⚙ (abrirCuenta): la parte 2 (spec76 E1) le añade SOLO la sección «PLATAFORMA DEL DÍA»; sin ella, byte a byte la de la v73
       const SEC_PLAT = '\n    <div class="sec" style="margin-top:14px">PLATAFORMA DEL DÍA</div>\n    <div id="cpPlat">${plataformaCuentaHtml(plataformaDiaActual(), plataformasConectadas(), hoyNY())}</div>';
       igual([extraer('abrirCuenta').includes(SEC_PLAT), extraer('abrirCuenta').replace(SEC_PLAT, '') === C73.extraer('abrirCuenta')], [true, true], '⚙: como en la v73 salvo la sección «PLATAFORMA DEL DÍA» (spec76 E1)');
