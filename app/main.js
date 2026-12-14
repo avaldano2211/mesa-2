@@ -10818,6 +10818,24 @@ function rangoDeCtx(rangos, sym) {
   const de = (k) => (k && Object.prototype.hasOwnProperty.call(rangos, k)) ? rangos[k] || null : null;
   return de(String(sym)) || de(normSimboloSenal(sym)) || null;
 }
+// v76: spec78 7 · «SPXW tampoco es regla rota por ser SPXW». Las reglas que miran el SÍMBOLO de una orden (¿está en tu
+// catálogo? ¿es la compañía de hoy del Plan 10 %?) lo comparan NORMALIZADO en los dos lados (normSimboloSenal: SPXW = SPX,
+// mayúsculas, sin espacios): una entrada en las semanales/0DTE del índice con SPX en el catálogo, o con SPX de compañía de
+// hoy, no pide «Entiendo, rompo la regla» ni queda en ordenes.overrides. SOLO comparan: el símbolo de la orden, de la cadena,
+// del contrato, de fills/posiciones y el que nombra el aviso NO cambian. PURAS.
+// v76: spec78 7.2 (auditoría) · la única que JUZGA el símbolo contra el catálogo o la compañía de hoy es avisosOrden. Quedan
+// crudas a propósito las que eligen qué abrir o pintar y solo reciben símbolos del catálogo: abrirChart y elegirFoco (botones
+// de las tarjetas y del Copiloto), el «on» de tarjetaPlanDia y gchSimbolo. Disciplina (reglasRotas, vistaDisciplina) no juzga
+// catálogo ni compañía ni lee ordenes.overrides; la plataforma del día no mira símbolos. Para Andrés, aparte (cambian lo que se
+// guarda, el gráfico o Cuentas): el registro del fill solo ofrece el catálogo (una SPXW solo puede anotarse «SPX») y
+// unirOperaciones / casarCarteraLibro no casan esa SPX a mano con la SPXW del bróker; el gráfico del gestor pide velas de «SPXW».
+// v76: ¿el símbolo está en la lista (TICKERS)? false sin símbolo o sin lista.
+function simboloEnLista(sym, lista) {
+  const s = normSimboloSenal(sym);
+  return s !== '' && Array.isArray(lista) && lista.some(t => normSimboloSenal(t) === s);
+}
+// v76: ¿el mismo subyacente? (SPXW = SPX) Un símbolo vacío no es igual a nada.
+function mismoSimbolo(a, b) { const s = normSimboloSenal(a); return s !== '' && s === normSimboloSenal(b); }
 // Spread bid/ask (doctrina 1-12, Joel): «NUNCA comprar un contrato con una
 // diferencia entre bid y ask del 10 % o más»; lo normal es $1-5 por contrato
 // (hasta $10 en algunas compañías). Se avisa (con override, regla de Andrés).
@@ -10961,7 +10979,8 @@ function avisosOrden(f, ctx) {
   const precio = f.priceType === 'LIMIT' ? Number(f.limitPrice) : null;
   // la SALIDA de una posición que ya existe (GTC, stop, corte) no pide override por el
   // ticker: una QQQ/SPX/META abierta antes del cambio de lista se tiene que poder vender
-  if (sym && !TICKERS.includes(sym) && !(f.accion === 'venta' && ctx.posicionId)) av.push(`${sym} no está en tus ${TICKERS.length} tickers (${TICKERS.join(', ')})`);
+  // v76: spec78 7 · contra el catálogo NORMALIZADO (SPXW con SPX en tus tickers no avisa); el aviso nombra el símbolo tal cual
+  if (sym && !simboloEnLista(sym, TICKERS) && !(f.accion === 'venta' && ctx.posicionId)) av.push(`${sym} no está en tus ${TICKERS.length} tickers (${TICKERS.join(', ')})`);
   if (!esEntrada) return av;
   // semaforoRango ya devuelve null con un rango que no vale (rangoValido): un rango invertido jamás se pinta en el aviso
   if (esOpt && precio > 0 && ctx.rango && ctx.rango.lo != null && semaforoRango(precio, ctx.rango) === 'alto') {
@@ -10976,7 +10995,7 @@ function avisosOrden(f, ctx) {
   }
   if (plan.companiaDia && sym) {
     if (!ctx.focoHoy) av.push('Plan 10%: elige la compañía de hoy en el Copiloto');
-    else if (sym !== ctx.focoHoy) av.push(`Plan 10%: hoy operas ${ctx.focoHoy}, no ${sym}`);
+    else if (!mismoSimbolo(sym, ctx.focoHoy)) av.push(`Plan 10%: hoy operas ${ctx.focoHoy}, no ${sym}`);   // v76: spec78 7 · SPXW = SPX
   }
   // la regla de tamaño se mide contra la cuenta del BRÓKER de la orden (E*TRADE);
   // si no se conoce, contra el total de cuentas

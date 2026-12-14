@@ -139,7 +139,9 @@ const planMod = (sesion, almacen) => construir(['planActivo', 'planFilaCache', '
 
 // ════════════════ 4. avisosOrden por plan ════════════════
 {
-  const A = construir(['avisosOrden', 'semaforoRango', 'rangoValido', 'requiereOverride'], { usd }, { consts: ['PLANES', 'TICKERS', 'OPS_SEMANA', 'TAMANO_PCT', 'SPREAD_MAX_PCT'] });
+  // v76 (spec78 7): el catálogo y la compañía de hoy se comparan con simboloEnLista / mismoSimbolo (SPXW = SPX)
+  const V76S = ['simboloEnLista', 'mismoSimbolo'].filter(n => { try { C.extraer(n); return true; } catch (_) { return false; } }).concat(['normSimboloSenal']);
+  const A = construir(['avisosOrden', 'semaforoRango', 'rangoValido', 'requiereOverride'].concat(V76S), { usd }, { consts: ['PLANES', 'TICKERS', 'OPS_SEMANA', 'TAMANO_PCT', 'SPREAD_MAX_PCT'] });
   const P35 = A.PLANES.PLAN_35, P10 = A.PLANES.PLAN_10;
   const f = (x) => Object.assign({ symbol: 'AAPL', tipo: 'CALL', accion: 'compra', strike: 230, expiracion: '2026-10-02', cantidad: 1, priceType: 'LIMIT', limitPrice: 0.5, orderTerm: 'DAY' }, x || {});
   igual(A.avisosOrden(f(), { plan: P35 }), [], 'una compra normal en un ticker de la lista no avisa nada');

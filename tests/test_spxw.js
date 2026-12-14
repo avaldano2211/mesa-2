@@ -16,6 +16,11 @@
         se guarda con «SPXW» y el veredicto del rango con la tabla de SPX. v76 (rev jueces): SIN fila del worker sigue «sin
         dato» y guarda entrada_semaforo null / fuera_de_rango false como en v75, para SPXW y para TSLA/AAPL/SPX (spec78 2)
      8. barrido del fuente: ninguna búsqueda de rango/tabla con el símbolo crudo
+    10. (spec78 7) SPXW tampoco es «regla rota» por ser SPXW: avisosOrden compara el catálogo (TICKERS) y la compañía de hoy
+        (Plan 10 %) NORMALIZADOS (simboloEnLista / mismoSimbolo): sin «SPXW no está en tus N tickers» ni «hoy operas SPX, no
+        SPXW» → sin «Entiendo, rompo la regla» y ordenes.overrides vacío; con foco TSLA o con ZZZZ el aviso sigue (nombrando el
+        símbolo tal cual); Disciplina (reglasRotas) no juzga catálogo ni compañía; la orden al bróker y la bitácora, SPXW.
+        Contra el main.js de wip-v76 456557f (sin simboloEnLista/mismoSimbolo) se construye igual y FALLA por lo que avisa
    Funciones REALES del fuente con dependencias falsas (casa_pruebas.js). Contra el main.js de v75 (2bd17ff) las pruebas se
    construyen igual (sin filaTablaRango/rangoDeCtx) y FALLAN por comportamiento.
    Uso: node test_spxw.js mesa-2-app/app/main.js */
@@ -26,6 +31,8 @@ const { FUENTE, assert, igual, construir, extraer, esc, nodo, sbFalso, respirar,
 
 const tiene = (n) => { try { extraer(n); return true; } catch (_) { return false; } };
 const V76 = tiene('filaTablaRango') ? ['filaTablaRango', 'rangoDeCtx'] : [];   // sin el arreglo (v75) la suite corre igual y falla por lo que hace
+// v76 (spec78 7): el catálogo y la compañía de hoy se comparan normalizados (sin ellas, 456557f, la suite corre igual y falla)
+const V76S = ['simboloEnLista', 'mismoSimbolo'].filter(tiene);
 const BASE = ['normSimboloSenal', 'rangoValido', 'componerRango'];
 const fmtFechaNY = (iso) => new Intl.DateTimeFormat('es-ES', { timeZone: 'America/New_York', day: 'numeric', month: 'short' }).format(new Date(iso));
 const FILA_SPX = [400, 600, 380, 620, '2026-05-19'];
@@ -79,7 +86,7 @@ const RANGOS = RC.rangosContextoOrden(EST);   // _ord.ctx.rangos tal como lo arm
     const nodos = { '#oRango': nodo(), '#oAvisos': nodo(), '#oCadena': nodo(), '#oOverride': { checked: false } };
     Object.keys(campos).forEach(k => { nodos['#' + k] = nodo({ value: campos[k] }); });
     const M = construir(['pintarRangoOrden', 'pintarAvisosOrden', 'pintarCadena', 'leerFormOrden', 'textoRangoOrden', 'bandaDelDia', 'avisosOrden', 'semaforoRango',
-      'enRangoCadena', 'spreadPct'].concat(BASE, V76),
+      'enRangoCadena', 'spreadPct'].concat(BASE, V76, V76S),
     { $: (s) => nodos[s] || null, esc, fmtFechaNY, usd: C.usd, diaSemanaNY: () => 1, horaNY: () => '10:31', pintarContraOrden: () => {}, spreadDeForm: () => null, fueraVentanaNY: () => false },
     { consts: ['RANGOS_TABLA', 'RANGOS_TABLA_ANALISIS', 'DIAS_ES', 'PLANES', 'TICKERS', 'OPS_SEMANA', 'TAMANO_PCT', 'SPREAD_MAX_PCT'],
       prefijo: 'let _ord = null; function __setOrd(v) { _ord = v; }', extras: ['__setOrd'] });
@@ -304,6 +311,149 @@ const RANGOS = RC.rangosContextoOrden(EST);   // _ord.ctx.rangos tal como lo arm
     assert(/symbol: g\('fSym'\)/.test(extraer('guardarFill')) && /const sym = String\(f\.symbol \|\| ''\)\.trim\(\)\.toUpperCase\(\);/.test(extraer('construirOrden'))
       && /symbol: osiDe\(sym, f\.expiracion, f\.strike, f\.tipo\)/.test(extraer('construirOrdenSchwab')) && /const sym = f\.symbol;/.test(extraer('cargarCadena')),
     'guardarFill, construirOrden, construirOrdenSchwab y cargarCadena siguen usando el símbolo tal cual (sin normalizar)');
+  }
+
+  // ════════════════ 10. (spec78 7) SPXW tampoco es «regla rota» por ser SPXW ════════════════
+  // El catálogo de Andrés tiene SPX (12-dic: TSLA/QQQ/SPX/MSFT/AMD reactivados) y la compañía de hoy del Plan 10 % se elige de
+  // él (elegirFoco). Una entrada en las semanales/0DTE del índice se escribe «SPXW»: hasta 456557f avisosOrden comparaba con el
+  // símbolo crudo y salían «SPXW no está en tus N tickers» y «Plan 10%: hoy operas SPX, no SPXW», que piden «Entiendo, rompo
+  // la regla» y quedan en ordenes.overrides.
+  const CAT = ['AAPL', 'TSLA', 'SPX', 'QQQ'];
+  {
+    if (V76S.length === 2) {
+      const H = construir(['simboloEnLista', 'mismoSimbolo', 'normSimboloSenal']);
+      igual([H.simboloEnLista('SPXW', CAT), H.simboloEnLista('spxw', CAT), H.simboloEnLista(' SPXW ', CAT), H.simboloEnLista('SPX', CAT), H.simboloEnLista('tsla', CAT)], [true, true, true, true, true],
+        'simboloEnLista: SPXW, spxw y « SPXW » están en un catálogo con SPX (y SPX, y tsla en minúsculas)');
+      igual([H.simboloEnLista('SPX', ['SPXW']), H.simboloEnLista('SPXW', ['spxw'])], [true, true], 'normaliza los DOS lados: un catálogo con «SPXW» también acepta SPX');
+      igual([H.simboloEnLista('ZZZZ', CAT), H.simboloEnLista('SPXW', ['AAPL', 'TSLA', 'NVDA', 'SPY', 'META']), H.simboloEnLista('NDXP', ['NDX']), H.simboloEnLista('', CAT), H.simboloEnLista(null, CAT), H.simboloEnLista('SPX', null), H.simboloEnLista('SPX', [])],
+        [false, false, false, false, false, false, false], 'fuera: ZZZZ, SPXW sin SPX en el catálogo, NDXP (solo SPXW = SPX), sin símbolo o sin lista');
+      igual([H.mismoSimbolo('SPXW', 'SPX'), H.mismoSimbolo('spxw', 'SPX'), H.mismoSimbolo('SPX', 'SPXW'), H.mismoSimbolo('TSLA', 'tsla')], [true, true, true, true], 'mismoSimbolo: SPXW = SPX (en los dos sentidos, en minúsculas)');
+      igual([H.mismoSimbolo('SPXW', 'TSLA'), H.mismoSimbolo('', ''), H.mismoSimbolo(null, null), H.mismoSimbolo('SPX', null), H.mismoSimbolo(null, 'SPX')], [false, false, false, false, false], 'distintos, o vacíos: nunca iguales');
+    } else {
+      C.falla('no existen simboloEnLista / mismoSimbolo en el fuente (spec78 7: catálogo y compañía de hoy con SPXW = SPX)');
+    }
+  }
+  {
+    const A = construir(['avisosOrden', 'semaforoRango', 'requiereOverride'].concat(BASE, V76S), { usd: C.usd, TICKERS: CAT },
+      { consts: ['PLANES', 'OPS_SEMANA', 'TAMANO_PCT', 'SPREAD_MAX_PCT'] });
+    const P35 = A.PLANES.PLAN_35, P10 = A.PLANES.PLAN_10;
+    const f = (x) => Object.assign({ symbol: 'SPXW', tipo: 'CALL', accion: 'compra', strike: 5800, expiracion: '2026-12-18', cantidad: 1, priceType: 'LIMIT', limitPrice: 5, orderTerm: 'DAY' }, x || {});
+    ['SPXW', 'spxw', ' SPXW '].forEach(sym => {
+      igual(A.avisosOrden(f({ symbol: sym }), { plan: P35 }), [], `Plan 35, catálogo con SPX, compra «${sym}»: sin «no está en tus 4 tickers» (nada que romper)`);
+      igual(A.avisosOrden(f({ symbol: sym }), { plan: P10, focoHoy: 'SPX', opsHoy: 0 }), [], `Plan 10 con SPX de compañía de hoy, compra «${sym}»: sin aviso de catálogo ni de compañía`);
+    });
+    igual(A.requiereOverride(A.avisosOrden(f(), { plan: P10, focoHoy: 'SPX' })), false, 'y por lo tanto no pide «Entiendo, rompo la regla»');
+    // lo que SÍ es regla rota sigue avisando, y nombra el símbolo tal cual (SPXW, no SPX)
+    igual(A.avisosOrden(f(), { plan: P10, focoHoy: 'TSLA' }), ['Plan 10%: hoy operas TSLA, no SPXW'], 'Plan 10 con TSLA de compañía de hoy y orden SPXW: el aviso SIGUE y dice «no SPXW»');
+    igual(A.avisosOrden(f({ symbol: 'spxw' }), { plan: P10, focoHoy: 'TSLA' }), ['Plan 10%: hoy operas TSLA, no SPXW'], '…también tecleado en minúsculas (el aviso, en mayúsculas como siempre)');
+    igual(A.avisosOrden(f(), { plan: P10, focoHoy: null }), ['Plan 10%: elige la compañía de hoy en el Copiloto'], 'Plan 10 sin compañía elegida: el aviso de siempre');
+    igual(A.avisosOrden(f({ symbol: 'ZZZZ' }), { plan: P35 }), ['ZZZZ no está en tus 4 tickers (AAPL, TSLA, SPX, QQQ)'], 'ZZZZ (fuera del catálogo): el aviso de catálogo SIGUE');
+    igual(A.avisosOrden(f({ symbol: 'ZZZZ' }), { plan: P10, focoHoy: 'SPX' }), ['ZZZZ no está en tus 4 tickers (AAPL, TSLA, SPX, QQQ)', 'Plan 10%: hoy operas SPX, no ZZZZ'], 'ZZZZ con SPX de compañía: catálogo Y compañía');
+    igual(A.avisosOrden(f({ symbol: 'NDXP' }), { plan: P35 }), ['NDXP no está en tus 4 tickers (AAPL, TSLA, SPX, QQQ)'], 'NDXP no se traduce (solo SPXW = SPX): sigue fuera');
+    igual([A.avisosOrden(f({ symbol: 'SPX' }), { plan: P10, focoHoy: 'SPX' }), A.avisosOrden(f({ symbol: 'TSLA' }), { plan: P10, focoHoy: 'TSLA' })], [[], []], 'control: SPX con SPX y TSLA con TSLA, sin avisos (como siempre)');
+    igual(A.avisosOrden(f({ symbol: 'AAPL' }), { plan: P10, focoHoy: 'TSLA' }), ['Plan 10%: hoy operas TSLA, no AAPL'], 'control: AAPL con TSLA de compañía, el aviso de siempre');
+    igual(A.avisosOrden(f({ symbol: 'SPXW', accion: 'venta' }), { plan: P10, focoHoy: 'TSLA', posicionId: 9 }), [], 'la SALIDA de una SPXW abierta no avisa (como siempre)');
+    // el resto de las reglas no cambia para SPXW: el cupo del día y el rango (con el rango de SPX)
+    igual(A.avisosOrden(f(), { plan: P10, focoHoy: 'SPX', opsHoy: 1 }), ['Sería la 2ª operación del día (plan: 1 al día)'], 'SPXW con SPX de compañía y ya una operación hoy: SOLO el cupo del día (regla de verdad)');
+    igual(A.avisosOrden(f({ limitPrice: 7 }), { plan: P10, focoHoy: 'SPX', rango: { lo: 400, hi: 600 } }), ['Prima $700 FUERA del rango óptimo $400–$600 — así se perdió en agosto'], 'SPXW a 7.00 con SPX de compañía: SOLO el rango (el de SPX)');
+    // con el catálogo de respaldo (sin SPX) SPXW sí está fuera, y el aviso nombra SPXW
+    const R = construir(['avisosOrden', 'semaforoRango', 'requiereOverride'].concat(BASE, V76S), { usd: C.usd }, { consts: ['PLANES', 'TICKERS', 'OPS_SEMANA', 'TAMANO_PCT', 'SPREAD_MAX_PCT'] });
+    igual(R.avisosOrden(f(), { plan: R.PLANES.PLAN_35 }), ['SPXW no está en tus 5 tickers (AAPL, TSLA, NVDA, SPY, META)'], 'catálogo de respaldo (sin SPX): «SPXW no está en tus 5 tickers» sigue, con SPXW tal cual');
+  }
+
+  // ---- de punta a punta: el formulario (pintarAvisosOrden) y la vista previa (ordenPreview → ordenes.overrides) ----
+  function armarAvisosPreview(E) {
+    E = Object.assign({ sym: 'SPXW', precio: '5.00', foco: 'SPX', broker: 'etrade', override: false, plan: 'PLAN_10', tickers: CAT }, E || {});
+    const reg = { posts: [], inserts: [], schwab: [] };
+    const campos = { oSym: E.sym, oTipo: 'CALL', oAcc: 'compra', oStrike: '5800', oExp: '2026-12-18', oQty: '1', oTerm: 'DAY', oPt: 'LIMIT', oPrecio: E.precio };
+    const nodos = { '#oAvisos': nodo(), '#oContra': nodo(), '#oErr': nodo(), '#oBtnPrev': nodo({ tagName: 'BUTTON' }), '#oOverride': { checked: E.override }, '#oGtcAuto': { checked: true } };
+    Object.keys(campos).forEach(k => { nodos['#' + k] = nodo({ value: campos[k] }); });
+    const sb = sbFalso((tabla, cadena) => {
+      if (cadena[0][0] === 'insert') { reg.inserts.push(cadena[0][1][0]); return { data: { id: 500 + reg.inserts.length }, error: null }; }
+      return { data: [], error: null };
+    });
+    const M = construir(['ordenPreview', 'pintarAvisosOrden', 'avisosOrden', 'leerFormOrden', 'validarOrden', 'requiereOverride', 'propositoDe', 'construirOrden', 'clientOrderIdNuevo',
+      'semaforoRango', 'mensajeError', 'etError', 'filaOrdenDe', 'recortarJson', 'textoBotonPreview'].concat(BASE, V76, V76S),
+    { $: (q) => nodos[q] || null, esc, usd: C.usd, BROKER_NOMBRE, TICKERS: E.tickers, pintarContraOrden: () => {}, spreadDeForm: () => null, fueraVentanaNY: () => false,
+      ordenPreviewSchwab: async (f, av) => { reg.schwab.push({ symbol: f.symbol, av }); }, etCreds: () => ({ token: 't', token_secret: 's' }), etDiaVencido: () => false,
+      sesionActiva: { user: { id: 'u1' } }, pintarArmadoOrden: () => {}, planActivo: () => ({ id: E.plan }), etCuentaKey: async () => 'KEY',
+      etPost: async (cr, p, body) => { reg.posts.push([p, body]); return { status: 200, data: { PreviewOrderResponse: { PreviewIds: [{ previewId: 88 }] } } }; },
+      texto401Ordenes: (m) => m, sb, pintarPreviewOrden: () => {}, bloquearFormOrden: () => {} },
+    { consts: ['PREVIEW_SEG', 'PRICE_TYPES', 'PLANES', 'OPS_SEMANA', 'TAMANO_PCT', 'SPREAD_MAX_PCT'], prefijo: 'let _ord = null; function __setOrd(v) { _ord = v; }', extras: ['__setOrd'] });
+    const plan = M.PLANES[E.plan];
+    const o = { pre: { proposito: 'entrada' }, broker: E.broker, avisos: [], orden: null, previewIds: null,
+      ctx: { rangos: RANGOS, opsSemana: 0, opsHoy: 0, saldo: 0, saldoBroker: null, antes1030: false, plan, focoHoy: E.foco, expHoyTras1030: null } };
+    M.__setOrd(o);
+    return { M, reg, nodos, o };
+  }
+  for (const sym of ['SPXW', 'spxw']) {
+    const { M, reg, nodos, o } = armarAvisosPreview({ sym });
+    M.pintarAvisosOrden();
+    igual([o.avisos, nodos['#oAvisos'].innerHTML], [[], ''], `formulario: «${sym}» con SPX en el catálogo y de compañía de hoy (Plan 10) → caja de avisos vacía (sin «Entiendo, rompo la regla»)`);
+    await M.ordenPreview();
+    igual(nodos['#oErr'].textContent, '', 'la vista previa NO se frena por «Hay avisos de doctrina» (sin marcar el override)');
+    const fila = reg.inserts[0] || {};
+    igual([fila.overrides, fila.symbol, fila.estado], [[], 'SPXW', 'preview'], 'ordenes: overrides VACÍO (nada que cuente como regla rota) y la bitácora dice SPXW');
+    const pr = reg.posts[0] && reg.posts[0][1].orden.Order[0].Instrument[0].Product;
+    igual([pr && pr.symbol, pr && pr.callPut, pr && pr.strikePrice], ['SPXW', 'CALL', 5800], 'y lo que va al BRÓKER sigue siendo SPXW (Product.symbol)');
+  }
+  {
+    const { M, reg, nodos, o } = armarAvisosPreview({ broker: 'schwab' });
+    await M.ordenPreview();
+    igual([nodos['#oErr'].textContent, reg.schwab.map(x => [x.symbol, x.av])], ['', [['SPXW', []]]], 'por Schwab: ordenPreviewSchwab recibe SPXW con avisos vacíos (overrides: av = [])');
+    igual(o.avisos, [], 'sin avisos');
+  }
+  {
+    // foco TSLA: la regla de la compañía SÍ se rompe con SPXW → pide el override; marcado, queda anotado nombrando SPXW
+    const A1 = armarAvisosPreview({ foco: 'TSLA' });
+    await A1.M.ordenPreview();
+    igual([A1.nodos['#oErr'].textContent, A1.reg.inserts.length, A1.reg.posts.length], ['Hay avisos de doctrina: marca «Entiendo, rompo la regla» para seguir, o corrige la orden.', 0, 0],
+      'foco TSLA y orden SPXW sin marcar el override: se frena (nada al bróker ni a la bitácora)');
+    assert(/Plan 10%: hoy operas TSLA, no SPXW/.test(A1.nodos['#oAvisos'].innerHTML) && /Entiendo, rompo la regla/.test(A1.nodos['#oAvisos'].innerHTML), 'y la caja lo dice nombrando SPXW', A1.nodos['#oAvisos'].innerHTML);
+    const A2 = armarAvisosPreview({ foco: 'TSLA', override: true });
+    await A2.M.ordenPreview();
+    igual([(A2.reg.inserts[0] || {}).overrides, (A2.reg.inserts[0] || {}).symbol], [['Plan 10%: hoy operas TSLA, no SPXW'], 'SPXW'], 'con el override marcado: ordenes.overrides = [«Plan 10%: hoy operas TSLA, no SPXW»] (una regla rota de verdad)');
+    const Z = armarAvisosPreview({ sym: 'ZZZZ', override: true });
+    await Z.M.ordenPreview();
+    igual((Z.reg.inserts[0] || {}).overrides, ['ZZZZ no está en tus 4 tickers (AAPL, TSLA, SPX, QQQ)', 'Plan 10%: hoy operas SPX, no ZZZZ'], 'ZZZZ: catálogo y compañía quedan anotados como siempre');
+  }
+
+  // ---- Disciplina: reglasRotas no juzga catálogo ni compañía; ordenes.overrides solo decide el «FUERA del rango» ----
+  {
+    const R = construir(['reglasRotas', 'planDePct', 'fmtFechaNY'], { usd: C.usd }, { consts: ['PLANES', 'TAMANO_PCT'] });
+    const op = (x) => Object.assign({ symbol: 'SPXW', direccion: 'CALL', strike: 5800, abierta_at: '2026-12-14T14:40:00Z', abierta_fecha_ny: '2026-12-14', contratos: 1, prima_fill: 5, estado: 'cerrada',
+      resultado_usd: 50, broker: 'etrade', _fuente: 'etrade', plan_pct: 10, stop_pct: 20, entrada_semaforo: 'ok', fuera_de_rango: false }, x || {});
+    igual(R.reglasRotas([op()], 50000, { etrade: 50000 }), [], 'una SPXW del Plan 10 (una al día, en rango, tamaño dentro, sin corte que exigir): Disciplina no marca NADA');
+    igual(R.reglasRotas([op({ symbol: 'spxw' }), op({ symbol: 'SPX', abierta_fecha_ny: '2026-12-15', abierta_at: '2026-12-15T14:40:00Z' })], 50000, { etrade: 50000 }), [], '…ni con spxw, ni una SPX al día siguiente');
+    const dos = R.reglasRotas([op(), op({ abierta_at: '2026-12-14T15:10:00Z', resultado_usd: -20 })], 50000, { etrade: 50000 });
+    igual(dos.map(r => r.regla), ['2 operaciones ese día (plan: 1 al día)'], 'control: dos SPXW el mismo día con el Plan 10 rompen el CUPO (regla de verdad), nada de catálogo ni compañía');
+    const todo = R.reglasRotas([op(), op({ abierta_at: '2026-12-14T15:10:00Z', fuera_de_rango: true, prima_fill: 40, contratos: 20, resultado_usd: -900 })], 50000, { etrade: 50000 }).map(r => r.regla + ' · ' + r.det).join('\n');
+    assert(!/no está en tus|tickers|catálogo|compañía|hoy operas/i.test(todo), 'ninguna regla de Disciplina habla de catálogo ni de compañía de hoy', todo);
+    // en el fuente: Disciplina no lee el catálogo, la compañía ni ordenes.overrides; el único lector de overrides que decide algo es
+    // la posición que nace de una orden ejecutada, y solo mira «FUERA del rango» (catálogo/compañía jamás la marcan fuera de rango)
+    igual(['reglasRotas', 'vistaDisciplina'].filter(n => /TICKERS\.includes|simboloEnLista|focoDeHoy|focoHoy|overrides/.test(extraer(n))), [], 'reglasRotas y vistaDisciplina no comparan con el catálogo ni la compañía ni leen overrides');
+    const CODIGO = FUENTE.split('\n').filter(l => !/^\s*\/\//.test(l)).join('\n');   // sin las líneas de comentario
+    const lectores = CODIGO.split('\n').filter(l => /\.overrides\b/.test(l)).map(l => l.trim());
+    igual(lectores.length, 2, 'dos líneas leen .overrides en todo el código', JSON.stringify(lectores));
+    assert(lectores.every(l => /Array\.isArray\(o\.overrides\) \? o\.overrides : \[\]|\(loc\.overrides \|\| \[\]\)\.some\(t => \/FUERA del rango\/\.test\(String\(t\)\)\)/.test(l)),
+      'y son la tarjeta de la orden (pinta «override: …») y la posición de una compra ejecutada (solo «FUERA del rango» → alto)', JSON.stringify(lectores));
+    // spec78 7.3: los overrides ya guardados no se reescriben (solo se escriben al insertar la orden: append-only de hecho)
+    const escrituras = [...CODIGO.matchAll(/\boverrides:\s*([^,}\s]+)/g)].map(m => m[1]);
+    igual([escrituras.length, [...new Set(escrituras)]], [3, ['av']], 'overrides solo se escribe como «overrides: av» al INSERTAR la orden (E*TRADE preview/rechazada y Schwab): nunca se actualiza');
+    assert(!/\.update\(\{[^)]*overrides/.test(CODIGO), 'ningún .update({… overrides …}): lo ya guardado no se toca');
+  }
+
+  // ---- barrido del fuente: las comparaciones de símbolo contra el catálogo y la compañía de hoy ----
+  {
+    const ao = extraer('avisosOrden');
+    assert(/!simboloEnLista\(sym, TICKERS\)/.test(ao) && /!mismoSimbolo\(sym, ctx\.focoHoy\)/.test(ao) && !/TICKERS\.includes\(sym\)|sym !== ctx\.focoHoy/.test(ao),
+      'avisosOrden compara catálogo y compañía NORMALIZADOS (y ya no con el símbolo crudo)');
+    assert(/`\$\{sym\} no está en tus \$\{TICKERS\.length\} tickers/.test(ao) && /`Plan 10%: hoy operas \$\{ctx\.focoHoy\}, no \$\{sym\}`/.test(ao), 'los textos nombran el símbolo de la orden tal cual (sym, no el normalizado)');
+    // las demás comparaciones con el catálogo eligen qué ABRIR o qué guardar como compañía, y solo reciben símbolos del catálogo
+    // (botones de las tarjetas y del Copiloto): se quedan como están (spec78 7.2, documentado en el commit)
+    const crudas = [...FUENTE.matchAll(/TICKERS\.includes\(/g)].length;
+    igual([crudas, /if \(!TICKERS\.includes\(sym\)\) return;/.test(extraer('abrirChart')), /if \(!TICKERS\.includes\(sym\)\) return;/.test(extraer('elegirFoco'))], [2, true, true],
+      'TICKERS.includes crudo solo queda en abrirChart (abre el gráfico de una tarjeta) y elegirFoco (botones del Copiloto, del catálogo)');
   }
 
   // ════════════════ 9. el módulo entero carga · la versión v76 ════════════════

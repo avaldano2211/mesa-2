@@ -535,7 +535,7 @@ const P = construir(PURAS, { esc }, { consts: ['VALIDEZ_SENAL_MIN', 'ESTRATEGIAS
     } catch (e) { console.log('nota: sin el main.js de la v73 (git show ' + V73 + ' falló): se omite la comparación byte a byte'); }
     if (F73) {
       const C73 = casa('git:' + V73 + ':app/main.js', 'v73', { auxiliar: true, fuente: F73 });
-      const IGUALES = ['seccionSenales', 'cabeceraSenal', 'motivoSenal', 'lineasGtcSenal', 'avisosOrden', 'requiereOverride', 'unirOperaciones',
+      const IGUALES = ['seccionSenales', 'cabeceraSenal', 'motivoSenal', 'lineasGtcSenal', 'requiereOverride', 'unirOperaciones',
         'tarjetaTicker', 'seccionPosiciones', 'vistaTickers', 'pintarAvisoBrokers', 'avisoBrokersHtml', 'leerFillsTodos', 'leerSenalesCuentas', 'pintarAvisos', 'avisosDesactivar', 'emparejarFillsFIFO'];
       const distintas = IGUALES.filter(n => extraer(n) !== C73.extraer(n));
       igual(distintas, [], 'byte a byte como en la v73: secciones de señales, avisos de doctrina, unirOperaciones, el gestor, la franja de brókeres, el libro…');
@@ -549,6 +549,12 @@ const P = construir(PURAS, { esc }, { consts: ['VALIDEZ_SENAL_MIN', 'ESTRATEGIAS
         [' · referencia por delta $${', ' · rango $${'], [" · referencia por delta: rango inválido'", " · rango inválido'"]].reduce((x, [de, a]) => cambiar(x, de, a), sinCom(t));
       igual(['detalleSenalInforme', 'textoTicket'].filter(n => deshacer(extraer(n)) !== sinCom(C73.extraer(n))), [], '(v75) detalleSenalInforme y textoTicket: como en la v73 salvo el rótulo «referencia por delta»');
       assert(/referencia por delta/.test(extraer('detalleSenalInforme')) && /referencia por delta/.test(extraer('textoTicket')), '(v75) …que sí cambió');
+      // v76 (spec78 7): avisosOrden compara el catálogo y la compañía de hoy NORMALIZADOS (simboloEnLista / mismoSimbolo: SPXW = SPX).
+      // Sin comentarios y con esas dos comparaciones deshechas, sigue byte a byte como en la v73 (los textos de los avisos, iguales)
+      const deshacerV76 = (t) => [['!simboloEnLista(sym, TICKERS)', '!TICKERS.includes(sym)'], ['!mismoSimbolo(sym, ctx.focoHoy)', 'sym !== ctx.focoHoy'],
+        ['`);   // v76: spec78 7 · SPXW = SPX', '`);']].reduce((x, [de, a]) => cambiar(x, de, a), sinCom(t));
+      igual(deshacerV76(extraer('avisosOrden')) === sinCom(C73.extraer('avisosOrden')), true, '(v76) avisosOrden: como en la v73 salvo las dos comparaciones normalizadas (catálogo y compañía de hoy)');
+      assert(/!simboloEnLista\(sym, TICKERS\)/.test(extraer('avisosOrden')) && /!mismoSimbolo\(sym, ctx\.focoHoy\)/.test(extraer('avisosOrden')), '(v76) …que sí cambiaron');
       // ⚙ (abrirCuenta): la parte 2 (spec76 E1) le añade SOLO la sección «PLATAFORMA DEL DÍA»; sin ella, byte a byte la de la v73
       const SEC_PLAT = '\n    <div class="sec" style="margin-top:14px">PLATAFORMA DEL DÍA</div>\n    <div id="cpPlat">${plataformaCuentaHtml(plataformaDiaActual(), plataformasConectadas(), hoyNY())}</div>';
       igual([extraer('abrirCuenta').includes(SEC_PLAT), extraer('abrirCuenta').replace(SEC_PLAT, '') === C73.extraer('abrirCuenta')], [true, true], '⚙: como en la v73 salvo la sección «PLATAFORMA DEL DÍA» (spec76 E1)');

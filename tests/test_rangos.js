@@ -23,6 +23,8 @@ const tiene = (n) => { try { extraer(n); return true; } catch (_) { return false
 const RV = tiene('rangoValido') ? ['rangoValido'] : [];   // sin el arreglo la suite corre igual y falla por lo que pinta
 // v76 (spec78): las búsquedas de rango/tabla por símbolo van por filaTablaRango / rangoDeCtx (SPXW = SPX, con normSimboloSenal)
 const V76 = (tiene('filaTablaRango') ? ['filaTablaRango', 'rangoDeCtx'] : []).concat(['normSimboloSenal']);
+// v76 (spec78 7): avisosOrden compara el catálogo y la compañía de hoy con simboloEnLista / mismoSimbolo (SPXW = SPX)
+const V76S = ['simboloEnLista', 'mismoSimbolo'].filter(tiene);
 const fmtFechaNY = (iso) => new Intl.DateTimeFormat('es-ES', { timeZone: 'America/New_York', day: 'numeric', month: 'short' }).format(new Date(iso));
 
 // ════════════════ 1. rangoValido ════════════════
@@ -118,7 +120,7 @@ if (RV.length) {
   igual(S.semaforoRango(0.5, { lo: 0, hi: 0 }), null, 'semaforoRango: con 0–0 no juzga (antes «alto»: FUERA del rango con un rango que no existe)');
   igual(S.semaforoRango(0.5, { lo: 'x', hi: 90 }), null, 'semaforoRango: con un extremo no numérico no juzga');
 
-  const A = construir(['avisosOrden', 'semaforoRango', 'requiereOverride'].concat(RV), { usd: C.usd }, { consts: ['PLANES', 'TICKERS', 'OPS_SEMANA', 'TAMANO_PCT', 'SPREAD_MAX_PCT'] });
+  const A = construir(['avisosOrden', 'semaforoRango', 'requiereOverride'].concat(RV, V76, V76S), { usd: C.usd }, { consts: ['PLANES', 'TICKERS', 'OPS_SEMANA', 'TAMANO_PCT', 'SPREAD_MAX_PCT'] });
   const f = { symbol: 'META', tipo: 'CALL', accion: 'compra', strike: 737.5, expiracion: '2026-10-12', cantidad: 1, priceType: 'LIMIT', limitPrice: 2.5, orderTerm: 'DAY' };
   const avOk = A.avisosOrden(f, { plan: A.PLANES.PLAN_35, rango: { lo: 104, hi: 208 } });
   assert(avOk.some(a => /FUERA del rango óptimo \$104–\$208/.test(a)), 'avisosOrden: con un rango válido la prima de $250 avisa FUERA del rango $104–$208');
@@ -242,7 +244,7 @@ if (RV.length) {
 
 // ════════════════ 5d. v75 (rev jueces) · el contexto del formulario de orden: la tabla también sin fila en ticker_estado ════════════════
 {
-  const X = construir(['rangosContextoOrden', 'componerRango', 'avisosOrden', 'semaforoRango', 'requiereOverride', 'enRangoCadena'].concat(RV, V76), { usd: C.usd },
+  const X = construir(['rangosContextoOrden', 'componerRango', 'avisosOrden', 'semaforoRango', 'requiereOverride', 'enRangoCadena'].concat(RV, V76, V76S), { usd: C.usd },
     { consts: ['RANGOS_TABLA', 'PLANES', 'TICKERS', 'OPS_SEMANA', 'TAMANO_PCT', 'SPREAD_MAX_PCT'] });
   const est = [{ symbol: 'TSLA', payload: { rango_vivo: { lo: 100, hi: 233, exp: '2026-12-14' }, rango_academia: { lo: 20, hi: 30 } } }, { symbol: 'MERCADO', payload: {} }, { symbol: 'ZZZ', payload: { rango_vivo: { lo: 10, hi: 20 } } }];
   const rg = X.rangosContextoOrden(est);
