@@ -299,10 +299,14 @@ const RANGOS = RC.rangosContextoOrden(EST);   // _ord.ctx.rangos tal como lo arm
     'guardarFill, construirOrden, construirOrdenSchwab y cargarCadena siguen usando el símbolo tal cual (sin normalizar)');
   }
 
-  // ════════════════ 9. el módulo entero carga ════════════════
+  // ════════════════ 9. el módulo entero carga · la versión v76 ════════════════
   {
-    const W = C.cargarModuloEntero();
+    const W = C.cargarModuloEntero({ src: './app/main.js?v=76' });
     assert(W.cargo, 'app/main.js entero se evalúa en el DOM de juguete', W.error);
+    const fs = require('fs'), raiz = path.join(path.dirname(process.argv[2]), '..');
+    let INDEX = '', SW = '';
+    try { INDEX = fs.readFileSync(path.join(raiz, 'index.html'), 'utf8'); SW = fs.readFileSync(path.join(raiz, 'sw.js'), 'utf8'); } catch (_) {}
+    assert(/config\.js\?v=76"/.test(INDEX) && /app\/main\.js\?v=76"/.test(INDEX) && /const VER = 'mesa2-v65';/.test(SW), 'la versión es la v76 (index ?v=76 en config.js y app/main.js, sw mesa2-v65)');
   }
   C.resumen();
 })().catch(e => { C.falla('excepción inesperada', String(e && e.stack || e)); C.resumen(); });

@@ -394,8 +394,8 @@ if (D71) {
 // ════════════════ 9. versión y módulo entero ════════════════
 {
   const html = fs.readFileSync(path.join(RAIZ, 'index.html'), 'utf8'), sw = fs.readFileSync(path.join(RAIZ, 'sw.js'), 'utf8');
-  assert(/config\.js\?v=75"/.test(html) && /app\/main\.js\?v=75"/.test(html), 'index.html carga config.js?v=75 y app/main.js?v=75');
-  assert(/const VER = 'mesa2-v64';/.test(sw), 'sw.js VER mesa2-v64 (la caché vieja se borra al activarse)');
+  assert(/config\.js\?v=76"/.test(html) && /app\/main\.js\?v=76"/.test(html), 'index.html carga config.js?v=76 y app/main.js?v=76');
+  assert(/const VER = 'mesa2-v65';/.test(sw), 'sw.js VER mesa2-v65 (la caché vieja se borra al activarse)');
   const mod = C.cargarModuloEntero({ src: './app/main.js?v=73', hash: '#/cuentas' });
   assert(mod.cargo, 'main.js entero carga en el DOM de juguete', mod.error);
   if (mod.cargo) {
