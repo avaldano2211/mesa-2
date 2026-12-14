@@ -429,7 +429,7 @@ function armarCorte(E) {
       sesionActiva: E.uid ? { user: { id: E.uid } } : null, pintarArmadoOrden: () => {}, planActivo: () => ({ id: 'PLAN_35', gtcPct: 35, stopPct: null }),
       etCuentaKey: async () => 'KEY', etPost: async (cr, p, body) => { reg.posts.push([p, body]); if (E.durantePost) E.durantePost(); return E.respuesta; },
       texto401Ordenes: (m) => '401: ' + m, sb, pintarPreviewOrden: (P) => reg.pintadas.push(P), bloquearFormOrden: (v) => reg.bloqueos.push(v) };
-    const M = construir(['ordenPreview', 'validarOrden', 'requiereOverride', 'propositoDe', 'construirOrden', 'clientOrderIdNuevo', 'semaforoRango', 'rangoValido',
+    const M = construir(['ordenPreview', 'validarOrden', 'requiereOverride', 'propositoDe', 'construirOrden', 'clientOrderIdNuevo', 'semaforoRango', 'rangoValido', 'rangoDeCtx', 'normSimboloSenal',
       'mensajeError', 'etError', 'filaOrdenDe', 'recortarJson', 'textoBotonPreview'], deps,
       { consts: ['PREVIEW_SEG', 'PRICE_TYPES'], prefijo: 'let _ord = null; function __setOrd(v) { _ord = v; } function __getOrd() { return _ord; }', extras: ['__setOrd', '__getOrd'] });
     const formulario = (x) => Object.assign({ pre: { proposito: 'salida_gtc', posicion_id: 5, broker: 'etrade' }, broker: 'etrade', ctx: { rangos: {}, plan: null }, avisos: E.avisos, orden: null, previewIds: null }, x || {});

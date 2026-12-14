@@ -156,7 +156,7 @@ const CH = construir(['chartSvg', 'bollingerApp', 'smaApp', 'serieExtM', 'medias
 
 // ════════════════ 5. textoRangoTarjeta: rango inválido (lo > hi) → «—» ════════════════
 {
-  const R = construir(['textoRangoTarjeta', 'componerRango', 'rangoValido'], { esc }, { consts: ['RANGOS_TABLA'] });
+  const R = construir(['textoRangoTarjeta', 'componerRango', 'rangoValido', 'filaTablaRango', 'normSimboloSenal'], { esc }, { consts: ['RANGOS_TABLA'] });   // v76: filaTablaRango
   igual(R.textoRangoTarjeta({}, 'ZZZZ'), '', 'sin rango de ninguna fuente no sale la línea');
   // v75: spec77 A1 · manda la TABLA de la academia; el método solo manda en un símbolo sin tabla
   const a = R.textoRangoTarjeta({ rango_academia: { lo: 40, hi: 80 }, rango_vivo: { lo: 30, hi: 60, exp: '2026-10-02', spot: 231.5 } }, 'ZZZZ');

@@ -21,6 +21,8 @@ const { FUENTE, assert, igual, construir, extraer, esc, haceCuanto } = C;
 
 const tiene = (n) => { try { extraer(n); return true; } catch (_) { return false; } };
 const RV = tiene('rangoValido') ? ['rangoValido'] : [];   // sin el arreglo la suite corre igual y falla por lo que pinta
+// v76 (spec78): las búsquedas de rango/tabla por símbolo van por filaTablaRango / rangoDeCtx (SPXW = SPX, con normSimboloSenal)
+const V76 = (tiene('filaTablaRango') ? ['filaTablaRango', 'rangoDeCtx'] : []).concat(['normSimboloSenal']);
 const fmtFechaNY = (iso) => new Intl.DateTimeFormat('es-ES', { timeZone: 'America/New_York', day: 'numeric', month: 'short' }).format(new Date(iso));
 
 // ════════════════ 1. rangoValido ════════════════
@@ -95,7 +97,7 @@ if (RV.length) {
   const hueco = D.detalleSenalInforme({ ...s, rango_vivo: { lo: null, hi: 100 } });
   assert(!/rango óptimo|referencia por delta/.test(hueco), 'con un extremo que FALTA (null) no sale la línea, como antes: faltar no es un dato malo', hueco);
 
-  const R = construir(['textoRangoTarjeta', 'componerRango'].concat(RV), { esc }, { consts: ['RANGOS_TABLA'] });
+  const R = construir(['textoRangoTarjeta', 'componerRango'].concat(RV, V76), { esc }, { consts: ['RANGOS_TABLA'] });
   const c0 = R.textoRangoTarjeta({ rango_vivo: { lo: 0, hi: 50 } }, 'ZZZZ');
   assert(/<b class="mono">—<\/b>/.test(c0) && /rango inválido/.test(c0) && !/\$0–\$50/.test(c0), 'tarjeta del ticker: lo = 0 por delta es «—» y «rango inválido»', c0);
   const cn = R.textoRangoTarjeta({ rango_academia: { lo: -40, hi: 80 } }, 'ZZZZ');
@@ -136,7 +138,7 @@ if (RV.length) {
 
 // ════════════════ 5. formulario de orden: textoRangoOrden (v75: la tabla manda, el método es la referencia) ════════════════
 {
-  const TR = construir(['textoRangoOrden', 'bandaDelDia'].concat(RV), { esc, fmtFechaNY }, { consts: ['RANGOS_TABLA', 'RANGOS_TABLA_ANALISIS', 'DIAS_ES'] });
+  const TR = construir(['textoRangoOrden', 'bandaDelDia'].concat(RV, V76), { esc, fmtFechaNY }, { consts: ['RANGOS_TABLA', 'RANGOS_TABLA_ANALISIS', 'DIAS_ES'] });
   const ra = { lo: 208, hi: 104, lado: 'call', fecha: '2026-10-12', exp: '2026-10-16', dia_tipo: 'canonico' };
   const hA = TR.textoRangoOrden('META', { lo: 150, hi: 210, fuente: 'tabla', academia: ra, delta: null }, TR.RANGOS_TABLA.META, 1);
   assert(/Método de la academia \(ejercicio de las 11:45\): rango inválido/.test(hA) && !/\$208–\$104/.test(hA) && !/\$104–\$208/.test(hA), 'academia invertida: «rango inválido», ni «$208–$104» ni un orden inventado', hA);
@@ -169,7 +171,7 @@ if (RV.length) {
 
 // ════════════════ 5b. v75 (spec77 A4) · componerRango: tabla → método → delta ════════════════
 {
-  const K = construir(['componerRango', 'semaforoRango', 'textoRangoTarjeta'].concat(RV), { esc }, { consts: ['RANGOS_TABLA'] });
+  const K = construir(['componerRango', 'semaforoRango', 'textoRangoTarjeta'].concat(RV, V76), { esc }, { consts: ['RANGOS_TABLA'] });
   const rv = { lo: 100, hi: 233, exp: '2026-12-14', spot: 410 }, metodo = { lo: 20, hi: 30, lado: 'call', fecha: '2026-12-11' };
   const t = K.componerRango(rv, metodo, K.RANGOS_TABLA.TSLA);
   igual([t.fuente, t.lo, t.hi], ['tabla', 100, 250], 'TSLA: con tabla, manda la tabla ($100–$250) sobre el método ($20–$30)');
@@ -189,8 +191,9 @@ if (RV.length) {
   assert(/\$100–\$250/.test(K.textoRangoTarjeta({ rango_vivo: rv, rango_academia: metodo }, 'TSLA')) && /tabla academia/.test(K.textoRangoTarjeta({ rango_vivo: rv, rango_academia: metodo }, 'TSLA')), 'la tarjeta del ticker de TSLA dice $100–$250 · tabla academia');
   assert(/rangoValido\(tabla\[0\], tabla\[1\]\)/.test(extraer('componerRango')), 'componerRango valida la tabla con rangoValido');
   // todos los que componen el rango lo hacen con la misma función (y heredan el orden nuevo)
-  igual((FUENTE.match(/componerRango\(p\.rango_vivo \|\| null, p\.rango_academia \|\| null, RANGOS_TABLA\[[a-z.]+\] \|\| null\)/g) || []).length, 2, 'tarjeta del ticker y contexto de la orden: componerRango(rango_vivo, rango_academia, tabla)');
-  assert(/componerRango\(data\.payload\.rango_vivo \|\| null, data\.payload\.rango_academia \|\| null, RANGOS_TABLA\[sym\.value\] \|\| null\)/.test(FUENTE), 'y el registro del fill');
+  // v76 (spec78): la fila de la tabla, con filaTablaRango (SPXW = SPX)
+  igual((FUENTE.match(/componerRango\(p\.rango_vivo \|\| null, p\.rango_academia \|\| null, filaTablaRango\([a-z.]+\)\)/g) || []).length, 2, 'tarjeta del ticker y contexto de la orden: componerRango(rango_vivo, rango_academia, filaTablaRango(símbolo))');
+  assert(/componerRango\(pl\.rango_vivo \|\| null, pl\.rango_academia \|\| null, filaTablaRango\(sym\.value\)\)/.test(extraer('abrirFill')), 'y el registro del fill');
   assert(!/fuente === 'tabla'|fuente === 'academia'/.test(extraer('textoRangoOrden')), 'el formulario de orden decide qué manda por la fila de la tabla (no por la fuente que traiga el contexto, que puede faltar)');
 }
 
@@ -238,7 +241,7 @@ if (RV.length) {
 
 // ════════════════ 5d. v75 (rev jueces) · el contexto del formulario de orden: la tabla también sin fila en ticker_estado ════════════════
 {
-  const X = construir(['rangosContextoOrden', 'componerRango', 'avisosOrden', 'semaforoRango', 'requiereOverride', 'enRangoCadena'].concat(RV), { usd: C.usd },
+  const X = construir(['rangosContextoOrden', 'componerRango', 'avisosOrden', 'semaforoRango', 'requiereOverride', 'enRangoCadena'].concat(RV, V76), { usd: C.usd },
     { consts: ['RANGOS_TABLA', 'PLANES', 'TICKERS', 'OPS_SEMANA', 'TAMANO_PCT', 'SPREAD_MAX_PCT'] });
   const est = [{ symbol: 'TSLA', payload: { rango_vivo: { lo: 100, hi: 233, exp: '2026-12-14' }, rango_academia: { lo: 20, hi: 30 } } }, { symbol: 'MERCADO', payload: {} }, { symbol: 'ZZZ', payload: { rango_vivo: { lo: 10, hi: 20 } } }];
   const rg = X.rangosContextoOrden(est);

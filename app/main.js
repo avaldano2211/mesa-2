@@ -1079,7 +1079,8 @@ function rangoValido(lo, hi) {
 // v66 (A2): la regla de qué rango se puede pintar es rangoValido (también ≤ 0 es inválido).
 function textoRangoTarjeta(p, sym) {
   p = p || {};
-  const r = componerRango(p.rango_vivo || null, p.rango_academia || null, RANGOS_TABLA[sym] || null);
+  // v76: spec78 · la fila de la tabla con el símbolo normalizado (SPXW → SPX)
+  const r = componerRango(p.rango_vivo || null, p.rango_academia || null, filaTablaRango(sym));
   if (!r || r.lo == null || r.hi == null) return '';
   const lo = Number(r.lo), hi = Number(r.hi);
   const fuente = { academia: 'método academia', tabla: 'tabla academia', delta: 'por delta' }[r.fuente] || String(r.fuente || '');
@@ -3266,12 +3267,14 @@ function abrirFill(pre) {
   };
   const cargarRango = async () => {
     rango = null;
-    const { data } = await sb.from('ticker_estado').select('payload').eq('symbol', sym.value).maybeSingle();
+    // v76: spec78 · la fila del worker se busca con el símbolo NORMALIZADO (SPXW → SPX: el worker publica la de SPX) y la
+    // de la tabla con filaTablaRango. sym.value (el símbolo que se guarda en posiciones) no cambia.
+    const { data } = await sb.from('ticker_estado').select('payload').eq('symbol', normSimboloSenal(sym.value)).maybeSingle();
     // mismo criterio que la tarjeta y que el formulario de orden: v75 (spec77 A1) manda la
-    // tabla de la academia, luego el método, y el rango por delta solo como último recurso
-    rango = data && data.payload
-      ? componerRango(data.payload.rango_vivo || null, data.payload.rango_academia || null, RANGOS_TABLA[sym.value] || null)
-      : null;
+    // tabla de la academia, luego el método, y el rango por delta solo como último recurso.
+    // v76: sin fila del worker, la tabla sola (como rangosContextoOrden en el formulario de orden): antes «sin dato»
+    const pl = (data && data.payload) || {};
+    rango = componerRango(pl.rango_vivo || null, pl.rango_academia || null, filaTablaRango(sym.value));
     evaluar();
   };
   prima.addEventListener('input', evaluar);
@@ -4846,7 +4849,7 @@ function olContexto(c, s, donde, forzada) {
     saldo: plat ? saldoPlataforma(_ol.saldos.filas, plat, olSaldosLocales()) : null, ahoraMs: Date.now(),
     limiteTxt: e.limite != null ? e.limite : null, n: Number.isInteger(e.n) ? e.n : null, donde: donde || 'informe', boton: '',
     // v75: spec77 A3 · la fila de la tabla de la academia del símbolo (SPXW = SPX) y el día NY, para la línea de la prima
-    tabla: RANGOS_TABLA[normSimboloSenal(s && s.symbol)] || null, dia: diaSemanaNY() };
+    tabla: filaTablaRango(s && s.symbol), dia: diaSemanaNY() };   // v76: spec78 · la misma búsqueda que el resto (filaTablaRango)
   if (plat && PLATAFORMAS_ORDEN.includes(plat)) { try { o.operable = brokersOperables().includes(plat); } catch (_) { o.operable = false; } }
   if (plat && PLATAFORMAS_ORDEN.includes(plat) && o.donde === 'informe') o.boton = olBoton(plat, s);
   return o;
@@ -10798,6 +10801,20 @@ function componerRango(rv, ra, tabla) {
   if (rv) return Object.assign({}, rv, { fuente: 'delta', academia: null, delta: rv });
   return null;
 }
+// v76: spec78 · «SPXW toma el rango de SPX». Las opciones semanales/0DTE del índice se escriben «SPXW» (OSI de Schwab, fills
+// de tasty/moomoo, el formulario de orden), pero la tabla de la academia y la fila del worker en ticker_estado son «SPX».
+// Toda búsqueda de RANGO o de FILA DE LA TABLA por símbolo pasa por estas dos, con normSimboloSenal (SPXW = SPX, mayúsculas,
+// sin espacios). SOLO sirven para buscar: el símbolo que va al bróker, a fills/posiciones, a la cadena y al contrato (OCC)
+// NO cambia. PURAS.
+// v76: la fila [lo, hi, tol_lo, tol_hi, análisis] de la tabla de la academia del símbolo, o null.
+function filaTablaRango(sym) { return RANGOS_TABLA[normSimboloSenal(sym)] || null; }
+// v76: el rango del símbolo en un mapa símbolo → rango (_ord.ctx.rangos, de rangosContextoOrden): primero la clave EXACTA (una
+// fila propia de ticker_estado, si el worker la tuviera), luego la normalizada (SPXW → SPX). Solo claves propias del mapa.
+function rangoDeCtx(rangos, sym) {
+  if (!rangos || typeof rangos !== 'object' || sym == null || sym === '') return null;
+  const de = (k) => (k && Object.prototype.hasOwnProperty.call(rangos, k)) ? rangos[k] || null : null;
+  return de(String(sym)) || de(normSimboloSenal(sym)) || null;
+}
 // Spread bid/ask (doctrina 1-12, Joel): «NUNCA comprar un contrato con una
 // diferencia entre bid y ask del 10 % o más»; lo normal es $1-5 por contrato
 // (hasta $10 en algunas compañías). Se avisa (con override, regla de Andrés).
@@ -10827,6 +10844,8 @@ function textoRangoOrden(sym, vivo, tabla, dia) {
   if (!sym) return '';
   const d$ = (v) => '$' + Math.round(Number(v));
   const partes = [];
+  // v76: spec78 · si la fila de la tabla es la de OTRO símbolo (SPXW usa la de SPX), se dice: «tabla de la academia de SPX»
+  const symTabla = normSimboloSenal(sym), deOtro = (symTabla && symTabla !== sym.trim()) ? ' de ' + esc(symTabla) : '';
   const ra = vivo && vivo.academia ? vivo.academia : null;
   // v75: un rango_vivo suelto (sin `fuente`: no pasó por componerRango) es la referencia por delta; uno compuesto con la tabla
   // y sin delta ya no se pinta como «Referencia por delta» con los números de la tabla
@@ -10851,7 +10870,7 @@ function textoRangoOrden(sym, vivo, tabla, dia) {
     const vieja = tabla[4] && tabla[4] < RANGOS_TABLA_ANALISIS;
     const analisis = tabla[4] ? ` (análisis del ${esc(fmtFechaNY(String(tabla[4]) + 'T12:00:00Z'))})` : '';
     const tol = rangoValido(tabla[2], tabla[3]) ? ` · tolerancia ${d$(tabla[2])}–${d$(tabla[3])}` : '';
-    partes.push(`<b style="color:var(--oro)">Rango óptimo ${d$(tabla[0])}–${d$(tabla[1])}</b> por contrato · tabla de la academia${analisis}`
+    partes.push(`<b style="color:var(--oro)">Rango óptimo ${d$(tabla[0])}–${d$(tabla[1])}</b> por contrato · tabla de la academia${deOtro}${analisis}`
       + `${vieja ? ' · <span style="color:var(--rojo)">tabla vieja: ' + esc(tabla[4]) + '</span>' : ''}`);
     partes.push(`${finde ? 'Próxima sesión, ' : 'Hoy '}${DIAS_ES[d] || ''}: parte ${b.parte} ${d$(b.banda[0])}–${d$(b.banda[1])}${tol}`);
     // el método, como referencia
@@ -10880,8 +10899,9 @@ function pintarRangoOrden() {
   if (!_ord) return; const el = $('#oRango'); if (!el) return;
   const f = leerFormOrden();
   if (!f.symbol || f.tipo === 'EQ') { el.innerHTML = ''; return; }
-  const vivo = (_ord.ctx && _ord.ctx.rangos && _ord.ctx.rangos[f.symbol]) || null;
-  el.innerHTML = textoRangoOrden(f.symbol, vivo, RANGOS_TABLA[f.symbol] || null, diaSemanaNY());
+  // v76: spec78 · el rango y la fila de la tabla se buscan con SPXW = SPX; f.symbol (el de la orden) no cambia
+  const vivo = rangoDeCtx(_ord.ctx && _ord.ctx.rangos, f.symbol);
+  el.innerHTML = textoRangoOrden(f.symbol, vivo, filaTablaRango(f.symbol), diaSemanaNY());
 }
 // ---- presupuesto por ticket (regla personal de Andrés, 2026-09-13): un % del
 // saldo del BRÓKER de la orden (E*TRADE hoy; Schwab/tasty con su propio saldo
@@ -11382,7 +11402,7 @@ async function cargarCadena(forzar) {
     o.cotizTs = Date.now();
     // vencimiento: el del formulario si existe en la lista; si no, el del rango vivo; si no, el más cercano
     const vs = o.vencs || [], hoy = hoyNY();
-    const rango = (o.ctx && o.ctx.rangos[sym]) || null;
+    const rango = rangoDeCtx(o.ctx && o.ctx.rangos, sym);   // v76: spec78 · SPXW toma el rango de SPX (la cadena se pide igual con sym)
     const exp = (f.expiracion && vs.some(v => v.ymd === f.expiracion)) ? f.expiracion
       : (rango && rango.exp && vs.some(v => v.ymd === rango.exp)) ? rango.exp
       : ((vs.find(v => v.ymd >= hoy) || vs[0] || {}).ymd || f.expiracion || null);
@@ -11430,7 +11450,7 @@ function pintarCadena() {
   const vs = _ord.vencs || [];
   const sel = vs.length ? `<select id="oCadExp" onchange="MZ.cadenaExp(this.value)" style="width:auto;padding:5px 7px;font-size:12px">${
     vs.slice(0, 14).map(v => `<option value="${v.ymd}" ${v.ymd === _ord.cadenaExp ? 'selected' : ''}>${v.ymd.slice(5)}${/WEEK/i.test(v.tipo) ? ' s' : ''}</option>`).join('')}</select>` : '';
-  const rango = (_ord.ctx && _ord.ctx.rangos[f.symbol]) || null;
+  const rango = rangoDeCtx(_ord.ctx && _ord.ctx.rangos, f.symbol);   // v76: spec78 · SPXW toma el rango de SPX
   // v66 (A2): la leyenda de la cadena tampoco pinta un rango que no vale (rangoValido)
   const rangoTxt = !(rango && rango.lo != null) ? '' : !rangoValido(rango.lo, rango.hi) ? ' · rango óptimo: rango inválido'
     : ` · rango óptimo $${Math.round(rango.lo)}–$${Math.round(rango.hi)}${rango.fuente === 'academia' ? ' (método academia)' : rango.fuente === 'tabla' ? ' (tabla academia)' : ' (delta)'}`;
@@ -11496,7 +11516,8 @@ function cadenaElegir(lado, strike, ask, bid) {
 // posiciones.fuera_de_rango), ni las marcas y la leyenda de la cadena la aplicaban para esos símbolos.
 function rangosContextoOrden(est) {
   const rangos = {};
-  (Array.isArray(est) ? est : []).forEach(e => { if (!e || !e.symbol) return; const p = e.payload || {}; rangos[e.symbol] = componerRango(p.rango_vivo || null, p.rango_academia || null, RANGOS_TABLA[e.symbol] || null); });
+  // v76: spec78 · la fila de la tabla de cada fila del worker con filaTablaRango (una fila «SPXW» tendría la tabla de SPX)
+  (Array.isArray(est) ? est : []).forEach(e => { if (!e || !e.symbol) return; const p = e.payload || {}; rangos[e.symbol] = componerRango(p.rango_vivo || null, p.rango_academia || null, filaTablaRango(e.symbol)); });
   Object.keys(RANGOS_TABLA).forEach(k => { if (!rangos[k]) rangos[k] = componerRango(null, null, RANGOS_TABLA[k]); });
   return rangos;
 }
@@ -11601,7 +11622,8 @@ function pintarAvisosOrden() {
   const c = _ord.ctx;
   pintarContraOrden(f, c);   // v74 (B5): contra la CT15 de hoy / señal caducada, en su caja: sin override
   const cad = (_ord.cadena && String(_ord.cadenaClave || '').split('|')[0] === f.symbol) ? _ord.cadena : null;
-  const av = c ? avisosOrden(f, { rango: c.rangos[f.symbol] || null, opsSemana: c.opsSemana, saldo: c.saldo, saldoBroker: c.saldoBroker, antes1030: c.antes1030, spread: spreadDeForm(f, cad),
+  // v76: spec78 · rangoDeCtx: «SPXW» avisa con el rango de SPX
+  const av = c ? avisosOrden(f, { rango: rangoDeCtx(c.rangos, f.symbol), opsSemana: c.opsSemana, saldo: c.saldo, saldoBroker: c.saldoBroker, antes1030: c.antes1030, spread: spreadDeForm(f, cad),
     plan: c.plan, opsHoy: c.opsHoy, focoHoy: c.focoHoy, expHoyTras1030: c.expHoyTras1030,
     posicionId: (_ord.pre && _ord.pre.posicion_id) || null,
     fueraVentana: (c.plan && c.plan.ventanaMin) ? fueraVentanaNY(c.plan.ventanaMin) : c.fueraVentana }) : [];   // la ventana se mira con el reloj de AHORA
@@ -11667,7 +11689,7 @@ async function ordenPreview() {
   const proposito = propositoDe(f, pre);
   const planO = (_ord.ctx && _ord.ctx.plan) || planActivo();   // plan que se CONGELA en la compra
   const orden = construirOrden({ ...f, clientOrderId: clientOrderIdNuevo() });
-  const rango = _ord.ctx && _ord.ctx.rangos[f.symbol] || null;
+  const rango = rangoDeCtx(_ord.ctx && _ord.ctx.rangos, f.symbol);   // v76: spec78 · el semáforo de SPXW con el rango de SPX (la orden sigue siendo SPXW)
   const semaforo = (f.tipo !== 'EQ' && f.accion !== 'venta' && f.priceType === 'LIMIT') ? semaforoRango(Number(f.limitPrice), rango) : null;
   const extra = { proposito, senal_id: pre.senal_id || null,
     posicion_id: (f.accion === 'venta' && pre.posicion_id) ? pre.posicion_id : null };
@@ -11722,7 +11744,7 @@ async function ordenPreviewSchwab(f, av, err, btn) {
   const proposito = propositoDe(f, pre);
   const planO = (_ord.ctx && _ord.ctx.plan) || planActivo();   // plan que se CONGELA en la compra
   const orden = construirOrdenSchwab(f);
-  const rango = _ord.ctx && _ord.ctx.rangos[f.symbol] || null;
+  const rango = rangoDeCtx(_ord.ctx && _ord.ctx.rangos, f.symbol);   // v76: spec78 · el semáforo de SPXW con el rango de SPX (la orden sigue siendo SPXW)
   const semaforo = (f.tipo !== 'EQ' && f.accion !== 'venta' && f.priceType === 'LIMIT') ? semaforoRango(Number(f.limitPrice), rango) : null;
   const extra = { proposito, senal_id: pre.senal_id || null, posicion_id: (f.accion === 'venta' && pre.posicion_id) ? pre.posicion_id : null };
   try {

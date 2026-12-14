@@ -25,7 +25,7 @@ function armar(E) {
   const reg = { lecturas: [], swLecturas: [], pintadas: 0, avisos: 0, timers: [], box: nodo(), exp: nodo() };
   const nodos = { '#oCadena': reg.box, '#oExp': reg.exp, '#modalOrden': E.modal ? nodo() : null };
   const M = construir(['cargarCadena', 'parsearCotizacion', 'parsearVencimientos', 'parsearCadena', 'etError', 'errorCadena401', 'textoErrorCadena',
-    'swMensajeError', 'parsearCotizacionSchwab', 'parsearVencimientosSchwab', 'parsearCadenaSchwab'], {
+    'swMensajeError', 'parsearCotizacionSchwab', 'parsearVencimientosSchwab', 'parsearCadenaSchwab', 'rangoDeCtx', 'normSimboloSenal'], {   // v76: rangoDeCtx (SPXW = SPX)
     $: (s) => nodos[s] || null, leerFormOrden: () => Object.assign({}, form), swCreds: () => E.sw, etCreds: () => E.creds, swVencido: () => E.swVencido, etDiaVencido: () => E.vencido,
     BROKER_NOMBRE, esc, hoyNY: () => HOY, pintarCadena: () => reg.pintadas++, pintarAvisosOrden: () => reg.avisos++,
     setInterval: (fn, ms) => { reg.timers.push({ fn, ms }); return reg.timers.length; },

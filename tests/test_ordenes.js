@@ -217,7 +217,7 @@ function armarSchwab(E) {
     swPost: async (p, body) => { reg.posts.push([p, body]); if (E.durante) E.durante(p); if (E.excepcion) throw new Error(E.excepcion); return p.endsWith('preview') ? E.preview : E.place; },
     sb, pintarPreviewOrden: (P) => reg.pintadas.push(P), bloquearFormOrden: (v) => reg.bloqueos.push(v), toast: (t) => reg.toasts.push(t), cerrarOrden: () => reg.cerrados++, ruta: () => reg.rutas++, alert: (t) => reg.alerts.push(t),
     armadoHasta: () => (E.armado ? Date.now() + 60000 : 0), pedirPin: async () => true, etCreds: () => null, etPost: async () => { throw new Error('no debería ir por E*TRADE'); }, mensajeError: () => null, etError: () => null };
-  const M = construir(['ordenPreviewSchwab', 'ordenPlaceSchwab', 'ordenPlace', 'propositoDe', 'construirOrdenSchwab', 'osiDe', 'semaforoRango', 'rangoValido', 'filaOrdenSchwab', 'clientOrderIdNuevo',
+  const M = construir(['ordenPreviewSchwab', 'ordenPlaceSchwab', 'ordenPlace', 'propositoDe', 'construirOrdenSchwab', 'osiDe', 'semaforoRango', 'rangoValido', 'rangoDeCtx', 'normSimboloSenal', 'filaOrdenSchwab', 'clientOrderIdNuevo',
     'swMensajeError', 'resumenPreviewSchwab', 'totalOrden', 'recortarJson', 'textoBotonPreview'], deps,
     { consts: ['PREVIEW_SEG', 'SW_K', 'mascaraCuenta', 'num2'], prefijo: 'let _ord = null; let _escriturasBroker = 0; function __setOrd(v) { _ord = v; }', extras: ['__setOrd'] });
   const formulario = (x) => Object.assign({ pre: { proposito: 'entrada' }, broker: 'schwab', ctx: { rangos: { SPY: { lo: 200, hi: 400 } }, plan: null }, avisos: [], orden: null, previewIds: null, filaId: null, caduca: 0 }, x || {});
