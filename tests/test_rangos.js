@@ -193,7 +193,8 @@ if (RV.length) {
   // todos los que componen el rango lo hacen con la misma función (y heredan el orden nuevo)
   // v76 (spec78): la fila de la tabla, con filaTablaRango (SPXW = SPX)
   igual((FUENTE.match(/componerRango\(p\.rango_vivo \|\| null, p\.rango_academia \|\| null, filaTablaRango\([a-z.]+\)\)/g) || []).length, 2, 'tarjeta del ticker y contexto de la orden: componerRango(rango_vivo, rango_academia, filaTablaRango(símbolo))');
-  assert(/componerRango\(pl\.rango_vivo \|\| null, pl\.rango_academia \|\| null, filaTablaRango\(sym\.value\)\)/.test(extraer('abrirFill')), 'y el registro del fill');
+  // v76 (rev jueces): el fill compone SOLO con fila del worker (sin ella, «sin dato» como en v75); la tabla con filaTablaRango
+  assert(/rango = data && data\.payload\s*\?\s*componerRango\(data\.payload\.rango_vivo \|\| null, data\.payload\.rango_academia \|\| null, filaTablaRango\(sym\.value\)\)\s*:\s*null;/.test(extraer('abrirFill')), 'y el registro del fill (con fila del worker; sin ella «sin dato», como en v75)');
   assert(!/fuente === 'tabla'|fuente === 'academia'/.test(extraer('textoRangoOrden')), 'el formulario de orden decide qué manda por la fila de la tabla (no por la fuente que traiga el contexto, que puede faltar)');
 }
 

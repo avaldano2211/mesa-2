@@ -13,7 +13,8 @@
      5. semáforo del preview (ordenPreview de E*TRADE y ordenPreviewSchwab → _mz), y la orden sigue siendo SPXW
      6. la cadena: leyenda y marcas (pintarCadena) y el vencimiento por el rango (cargarCadena), pedida con «SPXW»
      7. registro del fill (abrirFill → cargarRango → evaluar → guardarFill): ticker_estado se consulta con «SPX», la posición
-        se guarda con «SPXW» y el veredicto del rango con la tabla de SPX
+        se guarda con «SPXW» y el veredicto del rango con la tabla de SPX. v76 (rev jueces): SIN fila del worker sigue «sin
+        dato» y guarda entrada_semaforo null / fuera_de_rango false como en v75, para SPXW y para TSLA/AAPL/SPX (spec78 2)
      8. barrido del fuente: ninguna búsqueda de rango/tabla con el símbolo crudo
    Funciones REALES del fuente con dependencias falsas (casa_pruebas.js). Contra el main.js de v75 (2bd17ff) las pruebas se
    construyen igual (sin filaTablaRango/rangoDeCtx) y FALLAN por comportamiento.
@@ -259,21 +260,27 @@ const RANGOS = RC.rangosContextoOrden(EST);   // _ord.ctx.rangos tal como lo arm
       `la posición se guarda con el símbolo del formulario («${sym}»), y el veredicto del rango de SPX (alto · fuera_de_rango)`);
   }
   {
-    const { M, reg, n } = armarFill({ prima: '5' });
+    const { M, reg, n } = armarFill({ prima: '5', filas: { SPX: PAYLOAD_SPX, TSLA: { rango_vivo: { lo: 90, hi: 200 } } } });
     M.abrirFill({});
     await respirar(); await respirar();
     assert(/Rango óptimo <b>\$400–\$600<\/b> · tu prima \$500: <b>dentro del rango<\/b>/.test(n['#fRango'].innerHTML) && n['#fRango'].dataset.n === 'ok', 'SPXW a 5.00: «dentro del rango» (ok)', n['#fRango'].innerHTML);
     // Andrés cambia el ticker del fill: el manejador change vuelve a consultar con el normalizado
     n['#fSym'].value = 'TSLA'; reg.oyentes.change(); await respirar(); await respirar();
     igual(reg.consultas, ['SPX', 'TSLA'], 'al cambiar a TSLA se consulta TSLA (los demás símbolos, igual que antes)');
-    assert(/Rango óptimo <b>\$100–\$250<\/b> · tu prima \$500: <b>FUERA del rango/.test(n['#fRango'].innerHTML), 'y se juzga contra la tabla de TSLA ($100–$250)', n['#fRango'].innerHTML);
+    assert(/Rango óptimo <b>\$100–\$250<\/b> · tu prima \$500: <b>FUERA del rango/.test(n['#fRango'].innerHTML), 'y se juzga contra la tabla de TSLA ($100–$250), no la de SPX', n['#fRango'].innerHTML);
   }
-  {
-    const { M, reg, n } = armarFill({ filas: {} });
+  // v76: (rev jueces) SIN fila del worker (lectura fallida, RLS, el worker aún no la publicó) el registro del fill sigue como en
+  // v75: «Rango óptimo: sin dato» y la posición con entrada_semaforo null / fuera_de_rango false, para SPXW y para los demás.
+  // spec78 2: solo cambian las búsquedas; juzgar con la tabla sola cambiaba lo que se guarda (Disciplina) para TODOS los símbolos.
+  for (const sym of ['SPXW', 'TSLA', 'AAPL', 'SPX']) {
+    const { M, reg, n } = armarFill({ sym, prima: '1.50', filas: {} });
     M.abrirFill({});
     await respirar(); await respirar();
-    igual(reg.consultas, ['SPX'], 'sin fila del worker: se consultó SPX y no hubo');
-    assert(/Rango óptimo <b>\$400–\$600<\/b>/.test(n['#fRango'].innerHTML) && n['#fRango'].dataset.n === 'alto', 'y aun así manda la tabla de SPX (antes «Rango óptimo: sin dato»)', n['#fRango'].innerHTML + ' · ' + n['#fRango'].textContent);
+    igual(reg.consultas, [sym === 'SPXW' ? 'SPX' : sym], `sin fila del worker (${sym}): se consultó ${sym === 'SPXW' ? 'SPX' : sym} y no hubo`);
+    igual([n['#fRango'].textContent, n['#fRango'].dataset.n], ['Rango óptimo: sin dato', ''], `y ${sym} queda «Rango óptimo: sin dato», como en v75 (no se juzga con la tabla sola)`);
+    await M.guardarFill(null);
+    const fila = reg.inserts[0] || {};
+    igual([fila.symbol, fila.entrada_semaforo, fila.fuera_de_rango], [sym, null, false], `la posición de ${sym} se guarda sin veredicto (entrada_semaforo null, fuera_de_rango false): no cuenta en Disciplina`);
   }
   {
     const { M, n } = armarFill({ sym: 'ZZZ', filas: {} });

@@ -3272,9 +3272,12 @@ function abrirFill(pre) {
     const { data } = await sb.from('ticker_estado').select('payload').eq('symbol', normSimboloSenal(sym.value)).maybeSingle();
     // mismo criterio que la tarjeta y que el formulario de orden: v75 (spec77 A1) manda la
     // tabla de la academia, luego el método, y el rango por delta solo como último recurso.
-    // v76: sin fila del worker, la tabla sola (como rangosContextoOrden en el formulario de orden): antes «sin dato»
-    const pl = (data && data.payload) || {};
-    rango = componerRango(pl.rango_vivo || null, pl.rango_academia || null, filaTablaRango(sym.value));
+    // v76: (rev jueces) sin fila del worker sigue «Rango óptimo: sin dato», como en v75. spec78 2: solo cambian las búsquedas.
+    // Juzgar con la tabla sola cambiaría lo que se guarda en posiciones (entrada_semaforo, fuera_de_rango → Disciplina) para
+    // TODOS los símbolos cuando falla la lectura de ticker_estado; eso lo decide Andrés aparte.
+    rango = data && data.payload
+      ? componerRango(data.payload.rango_vivo || null, data.payload.rango_academia || null, filaTablaRango(sym.value))
+      : null;
     evaluar();
   };
   prima.addEventListener('input', evaluar);
