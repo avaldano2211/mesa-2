@@ -11488,10 +11488,14 @@ async function cargarCadena(forzar) {
     // v79 (rev): una fecha del formulario que en Schwab es de la OTRA raíz (la diaria de una señal «SPX» = SPXW) se RESPETA:
     // cambiarla por el mensual AM dejaba el strike y el límite de la diaria sobre otro contrato, y la orden pasaba a ser válida.
     // La cadena de esa fecha sale vacía y pintarCadena ofrece cambiar el símbolo a la raíz que sí la tiene.
+    // v79 (rev 2): con el índice por Schwab (lista filtrada por raíz) la fecha del formulario NUNCA se cambia, esté o no en la
+    // lista (una diaria vencida o no listada caía al mensual AM con el strike y el límite de la diaria); sin fecha, el rango del
+    // worker se busca en la lista entera (su diaria es SPXW) antes de caer al primero de la raíz del formulario.
     const todos = Array.isArray(o.vencsTodos) ? o.vencsTodos : vs;
+    const raizFiltrada = brk === 'schwab' && Array.isArray(o.vencsTodos) && INDICES_VIVO.includes(normSimboloSenal(sym));
     const exp = (f.expiracion && vs.some(v => v.ymd === f.expiracion)) ? f.expiracion
-      : (f.expiracion && todos.some(v => v.ymd === f.expiracion)) ? f.expiracion
-      : (rango && rango.exp && vs.some(v => v.ymd === rango.exp)) ? rango.exp
+      : (f.expiracion && (raizFiltrada || todos.some(v => v.ymd === f.expiracion))) ? f.expiracion
+      : (rango && rango.exp && (raizFiltrada ? todos : vs).some(v => v.ymd === rango.exp)) ? rango.exp
       : ((vs.find(v => v.ymd >= hoy) || vs[0] || {}).ymd || f.expiracion || null);
     const ex = $('#oExp'); if (exp && ex && ex.value !== exp) ex.value = exp;
     let cadena = null;
@@ -11534,9 +11538,13 @@ function pintarCadena() {
   const vivo = /DELAY/i.test(est) ? `<span style="color:var(--oro)">retrasado — activa cotizaciones en tiempo real en ${esc(BROKER_NOMBRE[_ord.broker || 'etrade'] || _ord.broker)}</span>`
     : /REALTIME/i.test(est) ? '<span style="color:var(--verde)">en vivo</span>'
     : /CLOS|EH_/i.test(est) ? '<span class="mut">mercado cerrado · último precio</span>' : '';
-  const vs = _ord.vencs || [];
+  // v79 (rev 2): si la cadena es de una fecha que no está en la lista (la diaria SPXW de una señal «SPX» en Schwab), esa fecha
+  // va primera y marcada: antes el selector mostraba otra (la primera de la lista) y elegirla no disparaba onchange.
+  const vsL = _ord.vencs || [], expFuera = _ord.cadenaExp && /^\d{4}-\d{2}-\d{2}$/.test(_ord.cadenaExp) && !vsL.some(v => v.ymd === _ord.cadenaExp);
+  const otraSel = (c && Array.isArray(c.otraRaiz) && c.otraRaiz.length === 1) ? c.otraRaiz[0] : '';
+  const vs = expFuera ? [{ ymd: _ord.cadenaExp, tipo: '', nota: otraSel ? ' · ' + otraSel : ' · sin lista' }].concat(vsL) : vsL;
   const sel = vs.length ? `<select id="oCadExp" onchange="MZ.cadenaExp(this.value)" style="width:auto;padding:5px 7px;font-size:12px">${
-    vs.slice(0, 14).map(v => `<option value="${v.ymd}" ${v.ymd === _ord.cadenaExp ? 'selected' : ''}>${v.ymd.slice(5)}${/WEEK/i.test(v.tipo) ? ' s' : ''}</option>`).join('')}</select>` : '';
+    vs.slice(0, 14).map(v => `<option value="${v.ymd}" ${v.ymd === _ord.cadenaExp ? 'selected' : ''}>${v.ymd.slice(5)}${/WEEK/i.test(v.tipo) ? ' s' : ''}${esc(v.nota || '')}</option>`).join('')}</select>` : '';
   const rango = rangoDeCtx(_ord.ctx && _ord.ctx.rangos, f.symbol);   // v76: spec78 · SPXW toma el rango de SPX
   // v66 (A2): la leyenda de la cadena tampoco pinta un rango que no vale (rangoValido)
   const rangoTxt = !(rango && rango.lo != null) ? '' : !rangoValido(rango.lo, rango.hi) ? ' · rango óptimo: rango inválido'
@@ -11591,10 +11599,15 @@ function pintarCadena() {
 // escribiera a mano (mismos manejadores input/change: rango, avisos, total y la cadena de nuevo). Vencimiento, strike y límite
 // no se tocan: son los del mismo contrato económico. Cinturón: solo entre raíces del MISMO subyacente y con la cadena de ese
 // símbolo a la vista.
+// v79 (rev 2): el cinturón exige además Schwab, sin revisión de la orden en curso (_ord.orden / campo deshabilitado), la cadena
+// a la vista de ESE símbolo y vencimiento, y que esa cadena haya dicho que la fecha es de R (otraRaiz); si no, solo repinta
+// (un enlace viejo que siguiera en pantalla durante un refresco no hace nada).
 function cadenaRaiz(r) {
   if (!_ord) return; const s = $('#oSym'); if (!s) return;
-  const f = leerFormOrden(), R = String(r || '').trim().toUpperCase();
-  if (!/^[A-Z]{1,6}$/.test(R) || R === f.symbol || normSimboloSenal(R) !== normSimboloSenal(f.symbol) || String(_ord.cadenaClave || '').split('|')[0] !== f.symbol) return;
+  const f = leerFormOrden(), R = String(r || '').trim().toUpperCase(), c = _ord.cadena;
+  if (!/^[A-Z]{1,6}$/.test(R) || R === f.symbol || normSimboloSenal(R) !== normSimboloSenal(f.symbol)) return;
+  if (_ord.broker !== 'schwab' || _ord.orden || s.disabled || !c || !Array.isArray(c.otraRaiz) || !c.otraRaiz.includes(R)
+    || String(_ord.cadenaClave || '') !== f.symbol + '|' + (f.expiracion || '') || _ord.cadenaExp !== f.expiracion) { pintarCadena(); return; }
   s.value = R;
   ['input', 'change'].forEach(t => s.dispatchEvent(new Event(t, { bubbles: true })));
   toast(`Símbolo cambiado a ${R}: mismo vencimiento, strike y precio`);
