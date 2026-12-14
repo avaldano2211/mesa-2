@@ -528,14 +528,105 @@ const RANGOS = RC.rangosContextoOrden(EST);   // _ord.ctx.rangos tal como lo arm
       'TICKERS.includes crudo solo queda en abrirChart (abre el gráfico de una tarjeta) y elegirFoco (botones del Copiloto, del catálogo)');
   }
 
-  // ════════════════ 9. el módulo entero carga · la versión v76 ════════════════
+  // ════════════════ 11. (v77, spec79) el GRÁFICO del gestor y el spot de una posición SPXW son los de SPX ════════════════
+  // El worker publica las velas en ticker_velas con «SPX» (no hay fila «SPXW»). Antes, una posición SPXW abierta ponía el
+  // gráfico en «SPXW» → la consulta eq('symbol','SPXW') no traía nada («Sin velas de SPXW todavía»), el strike no se
+  // pintaba en el gráfico de SPX y la línea «acción $X · strike a …» decía «sin dato». Contra e7a6f55 (v76, sin
+  // gchSymbolosPos) la suite se construye igual y FALLA por lo que hace.
   {
-    const W = C.cargarModuloEntero({ src: './app/main.js?v=76' });
+    const V77 = ['gchSymbolosPos'].filter(tiene);
+    const T0 = Math.floor(Date.UTC(2026, 11, 14, 16, 0, 0) / 1000);
+    const velas = (n, paso, base) => Array.from({ length: n }, (_, i) => { const o = base + Math.sin(i / 5) * 4, c = o + Math.cos(i / 3) * 2; return [T0 - (n - i) * paso, +o.toFixed(2), +(Math.max(o, c) + 1).toFixed(2), +(Math.min(o, c) - 1).toFixed(2), +c.toFixed(2), 100 + i]; });
+    const POS_SPXW = { id: 91, estado: 'abierta', broker: 'etrade', symbol: 'SPXW', direccion: 'CALL', strike: 6060, expiracion: '2026-12-14', contratos: 1, prima_fill: 4.00, gtc_limite: 4.40,
+      plan_pct: 10, stop_pct: 20, mark: 4.40, mark_at: new Date().toISOString(), mfe: 4.6, mae: 3.8, modo_salida: 'trailing', trail_pct: 20, arm_pct: 0, protege_costo: false, target_pct: null, activo: true, nivel_trailing: null };
+    const POS_TSLA = { ...POS_SPXW, id: 92, symbol: 'TSLA', strike: 440, prima_fill: 2.00, gtc_limite: 2.20, mark: 2.10 };
+
+    // ---- 11a. gchSimbolo / gchSymbolosPos (puras sobre _gch) ----
+    const _g = { sym: null, symManual: false };
+    const S = construir(['gchSimbolo', 'normSimboloSenal'].concat(V77), { _gch: _g });
+    if (V77.length) igual(S.gchSymbolosPos([POS_SPXW, { symbol: 'spx' }, POS_TSLA, { symbol: ' SPXW ' }, null, { symbol: '' }]), ['SPX', 'TSLA'],
+      'gchSymbolosPos: los subyacentes de las posiciones normalizados y sin repetir (SPXW, spx y « SPXW » → SPX; vacíos fuera)');
+    igual(S.gchSimbolo([POS_SPXW], null, ['TSLA', 'SPX']), 'SPX', 'con una posición SPXW abierta el gráfico es de SPX (no de «SPXW», que no tiene velas)');
+    igual(S.gchSimbolo([POS_SPXW], null, ['TSLA']), 'SPX', '…aunque SPX no esté en el catálogo (entra por la posición)');
+    igual(S.gchSimbolo([POS_TSLA, POS_SPXW], 'SPX', ['TSLA', 'SPX']), 'TSLA', 'la primera posición manda, como siempre (TSLA)');
+    igual([S.gchSimbolo([], 'SPX', ['TSLA', 'SPX']), S.gchSimbolo([], null, ['TSLA', 'SPX'])], ['SPX', 'TSLA'], 'sin posiciones: la compañía de hoy, si no el primero del catálogo (sin cambios)');
+    _g.symManual = true; _g.sym = 'TSLA';
+    igual(S.gchSimbolo([POS_SPXW], null, ['TSLA', 'SPX']), 'TSLA', 'elegido a mano TSLA con una SPXW abierta: se respeta TSLA');
+    _g.sym = 'SPX';
+    igual(S.gchSimbolo([POS_SPXW], null, ['TSLA']), 'SPX', 'elegido a mano SPX (el chip «SPX •» de la posición SPXW): se respeta');
+
+    // ---- 11b. nivelesPosicionesChart: el strike de la SPXW sobre el precio de SPX ----
+    const L = construir(['nivelesPosicionesChart', 'mismoSimbolo', 'normSimboloSenal', 'reglaGestor', 'acotarGestor', 'nivelGestor', 'markGestor', 'gtcDePosicion', 'gtcLimite', 'planDePct', 'corteDe', 'fmtPrima'],
+      { PLAN_PCT: 35, PLANES: { PLAN_35: { gtcPct: 35 }, PLAN_10: { gtcPct: 10 } } }, { consts: ['GESTOR_DEF', 'GESTOR_RANGOS', 'GCH_COLORES', 'CHART_COL'] });
+    igual(L.nivelesPosicionesChart([POS_SPXW, POS_TSLA], 'SPX', 0).lineas.map(l => [l.v, l.lb]), [[6060, '6060 CALL ×1  +10%']], 'en el gráfico de SPX entra el strike de la SPXW (sin decimales, como SPX); la de TSLA no');
+    igual(L.nivelesPosicionesChart([POS_SPXW, POS_TSLA], 'TSLA', 2).lineas.map(l => l.v), [440], 'en el de TSLA, solo la de TSLA (sin cambios)');
+    igual(L.nivelesPosicionesChart([POS_SPXW], 'SPY', 2).lineas, [], 'SPXW no se cuela en otros gráficos (SPY)');
+
+    // ---- 11c. de punta a punta: seccionGrafico → cargarChartGestor → la consulta a ticker_velas y lo pintado ----
+    const ahoraIso = new Date().toISOString();
+    const filas = [{ symbol: 'SPX', tf: '5m', payload: { ticker: 'SPX', tf: 'm5', velas: velas(80, 300, 6050), niveles: { spot: 6052 } }, actualizado_at: ahoraIso },
+      { symbol: 'SPX', tf: 'm15', payload: { ticker: 'SPX', tf: 'm15', velas: velas(40, 900, 6050), niveles: { spot: 6052, cierre_ayer: 6041 } }, actualizado_at: ahoraIso }];
+    const sb = sbFalso((tabla, cadena) => ({ data: filas.filter(f => cadena.every(([m, a]) => (m === 'eq' ? f[a[0]] === a[1] : m === 'in' ? a[1].includes(f[a[0]]) : true))), error: null }));
+    const nodes = {};
+    const _gch = { sym: null, symManual: false, tf: 'm5', rango: 240, bb: true, view: { count: null, end: null }, pos: [], gen: 0, fila: null, tfReal: null, niveles15: null, pintado: null };
+    const G = construir(['seccionGrafico', 'gchSimbolo', 'normSimboloSenal', 'mismoSimbolo', 'cargarVelasGestor', 'cargarChartGestor', 'pintarChartGestor', 'gchVentana', 'nivelesPosicionesChart',
+      'reglaGestor', 'acotarGestor', 'nivelGestor', 'markGestor', 'gtcDePosicion', 'gtcLimite', 'planDePct', 'corteDe', 'fmtPrima', 'techoPisoProximos', 'itemLeyendaGestor', 'muestraLinea', 'nivelesChart',
+      'rangoValido', 'leyendaGestorHtml', 'nivelesDibujados'].concat(V77),
+      { esc, _gch, _targets: { por: {} }, PLAN_PCT: 35, PLANES: { PLAN_35: { gtcPct: 35 }, PLAN_10: { gtcPct: 10 } }, anchoVista: () => 1200, chartFrescoTxt: () => 'última vela hace 1 min',
+        cargarTargets: async () => ({}), sb, _velas: new Map(), _velasVuelo: new Map(), CHART_CACHE_MS: 50000, gchPrefs: () => {}, focoDeHoy: () => null, planFilaCache: () => null, TICKERS: ['TSLA', 'SPX'],
+        chartSvg: (pk, op) => `<svg data-sym="${pk.ticker}" data-tf="${op.tf}" data-dec="${op.dec}" data-extra="${(op.extra || []).map(l => l.v).join(',')}"></svg>`,
+        $: (q) => (nodes[q] = nodes[q] || nodo({ clientWidth: 1100 })) },
+      { consts: ['GESTOR_ANCHO_TABLA', 'GESTOR_DEF', 'GESTOR_RANGOS', 'GCH_TFS', 'GCH_RANGOS', 'GCH_COLORES', 'GCH_ALTO_MAC', 'GCH_ALTO_IPHONE', 'gchTfDef', 'CHART_COL', 'decDe'] });
+    const html = G.seccionGrafico([POS_SPXW], '2026-12-14');
+    igual(_gch.sym, 'SPX', 'seccionGrafico pone el gráfico en SPX con la posición SPXW abierta');
+    assert(/>SPX · 5 min</.test(html) && /MZ\.gchSym\('SPX'\)"[^>]*title="con posición abierta">SPX •</.test(html) && !/gchSym\('SPXW'\)/.test(html),
+      'el título dice «SPX · 5 min» y el chip «SPX •» (con posición abierta); no aparece un chip «SPXW»', html.slice(0, 900));
+    await G.cargarChartGestor(true);
+    const syms = sb.llamadas.filter(l => l.tabla === 'ticker_velas').map(l => (l.cadena.find(x => x[0] === 'eq' && x[1][0] === 'symbol') || [null, [null, null]])[1][1]);
+    assert(syms.length > 0 && syms.every(x => x === 'SPX'), 'las velas se piden a ticker_velas con symbol = «SPX» (nunca «SPXW»)', JSON.stringify(syms));
+    igual([_gch.tfReal, nodes['#gchTitulo'].textContent], ['m5', 'SPX · 5 min'], 'hay velas de 5 min de SPX y el título lo dice');
+    const svgPint = nodes['#gchSvg'].innerHTML;
+    assert(/data-sym="SPX" data-tf="m5" data-dec="0" data-extra="6060"/.test(svgPint) && !/Sin velas/.test(svgPint), 'el gráfico se pinta con las velas de SPX, sin decimales (SPX) y con la línea del strike 6060 de la SPXW', svgPint);
+    assert(/6060 CALL ×1/.test(nodes['#gchLeg'].innerHTML) && /GTC \$4\.40/.test(nodes['#gchLeg'].innerHTML), 'la leyenda nombra el strike y el GTC de la posición SPXW');
+    // control: con TSLA, todo como antes
+    for (const k in nodes) delete nodes[k];
+    filas.push({ symbol: 'TSLA', tf: '5m', payload: { ticker: 'TSLA', tf: 'm5', velas: velas(80, 300, 438), niveles: { spot: 438.5 } }, actualizado_at: ahoraIso });
+    _gch.fila = null; _gch.tfReal = null; sb.llamadas.length = 0;
+    G.seccionGrafico([POS_TSLA], '2026-12-14');
+    await G.cargarChartGestor(true);
+    igual([_gch.sym, nodes['#gchTitulo'].textContent], ['TSLA', 'TSLA · 5 min'], 'control: con una TSLA abierta, el gráfico de TSLA como siempre');
+    assert(/data-sym="TSLA" data-tf="m5" data-dec="2" data-extra="440"/.test(nodes['#gchSvg'].innerHTML), 'control: TSLA con 2 decimales y su strike 440', nodes['#gchSvg'].innerHTML);
+
+    // ---- 11d. spotDe: «acción $X · strike a …» de una SPXW con el spot de SPX ----
+    const vivoPor = {}, _velasS = new Map();
+    const SP = construir(['spotDe', 'normSimboloSenal'], { _vivo: { spot: (x) => (vivoPor[String(x)] != null ? vivoPor[String(x)] : null) }, _velas: _velasS, edadSpotWorker: () => 'vela de 15 min de las 11:00 · hace 1 min' });
+    _velasS.set('SPX|m15', { fila: { payload: { niveles: { spot: 6052 } }, actualizado_at: ahoraIso }, ts: Date.now() });
+    _velasS.set('TSLA|m15', { fila: { payload: { niveles: { spot: 438.5 } }, actualizado_at: ahoraIso }, ts: Date.now() });
+    igual([SP.spotDe('SPXW').spot, SP.spotDe('SPXW').fuente, SP.spotDe('spxw').spot], [6052, 'worker', 6052], 'sin cotización en vivo: el spot de SPXW es el del worker para SPX (antes: «sin dato»)');
+    vivoPor.SPX = 6055;
+    igual([SP.spotDe('SPXW').spot, SP.spotDe('SPXW').fuente], [6055, 'vivo'], 'con la cotización en vivo de SPX, esa');
+    vivoPor.SPXW = 6054;
+    igual(SP.spotDe('SPXW').spot, 6054, 'si alguna vez hubiera cotización propia de «SPXW», manda la propia');
+    igual([SP.spotDe('TSLA').spot, SP.spotDe('TSLA').fuente, SP.spotDe('SPX').spot], [438.5, 'worker', 6055], 'control: TSLA y SPX, igual que antes');
+    igual(SP.spotDe('NDXP'), { spot: null, fuente: null, txt: 'sin dato' }, 'otros símbolos sin fila siguen diciendo «sin dato» (NDXP no se traduce)');
+
+    // ---- 11e. barrido del fuente ----
+    if (V77.length) {
+      const vc = extraer('vistaCopiloto'), np = extraer('nivelesPosicionesChart'), sg = extraer('seccionGrafico');
+      assert(/await cargarVelas\(gchSymbolosPos\(abiertas\), 'm15'\)/.test(vc), 'el Copiloto precarga la fila m15 de los subyacentes NORMALIZADOS (SPXW → SPX) para spotDe');
+      assert(/!mismoSimbolo\(p\.symbol, sym\)/.test(np) && !/toUpperCase\(\) !== String\(sym/.test(np), 'nivelesPosicionesChart compara por subyacente (mismoSimbolo), no con el símbolo crudo');
+      assert(/const conPos = gchSymbolosPos\(abiertas\)/.test(sg), 'los chips del gráfico salen de los subyacentes normalizados');
+    }
+  }
+
+  // ════════════════ 9. el módulo entero carga · la versión v77 ════════════════
+  {
+    const W = C.cargarModuloEntero({ src: './app/main.js?v=77' });
     assert(W.cargo, 'app/main.js entero se evalúa en el DOM de juguete', W.error);
     const fs = require('fs'), raiz = path.join(path.dirname(process.argv[2]), '..');
     let INDEX = '', SW = '';
     try { INDEX = fs.readFileSync(path.join(raiz, 'index.html'), 'utf8'); SW = fs.readFileSync(path.join(raiz, 'sw.js'), 'utf8'); } catch (_) {}
-    assert(/config\.js\?v=76"/.test(INDEX) && /app\/main\.js\?v=76"/.test(INDEX) && /const VER = 'mesa2-v65';/.test(SW), 'la versión es la v76 (index ?v=76 en config.js y app/main.js, sw mesa2-v65)');
+    assert(/config\.js\?v=77"/.test(INDEX) && /app\/main\.js\?v=77"/.test(INDEX) && /const VER = 'mesa2-v66';/.test(SW), 'la versión es la v77 (index ?v=77 en config.js y app/main.js, sw mesa2-v66)');
   }
   C.resumen();
 })().catch(e => { C.falla('excepción inesperada', String(e && e.stack || e)); C.resumen(); });

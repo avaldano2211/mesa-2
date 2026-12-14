@@ -479,7 +479,7 @@ const TSLA = { id: 9, estado: 'abierta', broker: 'etrade', symbol: 'TSLA', direc
     igual(CHV.gchTfDef('raro')[0], 'm5', 'un tf desconocido cae a 5 min');
   }
   {
-    const L = construir(['nivelesPosicionesChart', 'reglaGestor', 'acotarGestor', 'nivelGestor', 'markGestor', 'gtcDePosicion', 'gtcLimite', 'planDePct', 'corteDe', 'fmtPrima'], { PLAN_PCT: 35, PLANES: { PLAN_35: { gtcPct: 35 }, PLAN_10: { gtcPct: 10 } } }, { consts: ['GESTOR_DEF', 'GESTOR_RANGOS', 'GCH_COLORES', 'CHART_COL'] });
+    const L = construir(['nivelesPosicionesChart', 'mismoSimbolo', 'normSimboloSenal', 'reglaGestor', 'acotarGestor', 'nivelGestor', 'markGestor', 'gtcDePosicion', 'gtcLimite', 'planDePct', 'corteDe', 'fmtPrima'], { PLAN_PCT: 35, PLANES: { PLAN_35: { gtcPct: 35 }, PLAN_10: { gtcPct: 10 } } }, { consts: ['GESTOR_DEF', 'GESTOR_RANGOS', 'GCH_COLORES', 'CHART_COL'] });
     const r = L.nivelesPosicionesChart([{ ...SPY, _br: { mark: 4.20 } }, META, NVDA], 'SPY', 2);
     // v67: el strike con el color de la paleta del lienzo (CALL verde menta, PUT naranja) y en raya-punto: en el gestor el blanco
     // liso es edge line y var(--verde) del tema claro se leía mal sobre el lienzo oscuro
@@ -506,7 +506,7 @@ const TSLA = { id: 9, estado: 'abierta', broker: 'etrade', symbol: 'TSLA', direc
     const nodes = {};
     const _gch = { sym: 'SPY', symManual: false, tf: 'm5', rango: 240, bb: true, view: { count: null, end: null }, pos: [], gen: 0, fila: null, tfReal: null, niveles15: null, pintado: null };
     const fila15 = { symbol: 'SPY', tf: 'm15', payload: { ticker: 'SPY', tf: 'm15', velas: velas(130, 900, 770), niveles: { spot: 770.3, cierre_ayer: 766.2 } }, actualizado_at: new Date().toISOString() };
-    const P = construir(['cargarChartGestor', 'pintarChartGestor', 'gchVentana', 'nivelesPosicionesChart', 'reglaGestor', 'acotarGestor', 'nivelGestor', 'markGestor', 'gtcDePosicion', 'gtcLimite', 'planDePct', 'corteDe', 'fmtPrima', 'techoPisoProximos',
+    const P = construir(['cargarChartGestor', 'pintarChartGestor', 'gchVentana', 'nivelesPosicionesChart', 'mismoSimbolo', 'normSimboloSenal', 'reglaGestor', 'acotarGestor', 'nivelGestor', 'markGestor', 'gtcDePosicion', 'gtcLimite', 'planDePct', 'corteDe', 'fmtPrima', 'techoPisoProximos',
       'itemLeyendaGestor', 'muestraLinea', 'nivelesChart', 'rangoValido', 'leyendaGestorHtml', 'nivelesDibujados'],   // v67: la leyenda con las muestras y nombres del gráfico (rev69: y lo que no dibujó)
       { esc, _gch, _targets: { por: {} }, PLAN_PCT: 35, PLANES: { PLAN_35: { gtcPct: 35 }, PLAN_10: { gtcPct: 10 } }, decDe: () => 2, anchoVista: () => 1200, chartFrescoTxt: () => 'última vela hace 1 min',
         cargarVelasGestor: async (sym, tf) => (tf === 'm15' ? fila15 : null), cargarTargets: async () => ({}), chartSvg: (pk, op) => `<svg data-tf="${op.tf}" data-w="${op.w}" data-h="${op.h}" data-extra="${(op.extra || []).length}"></svg>`,
@@ -521,7 +521,7 @@ const TSLA = { id: 9, estado: 'abierta', broker: 'etrade', symbol: 'TSLA', direc
     igual(nodes['#gchZoomTxt'].textContent, '', 'en reposo (sin zoom ni arrastre) el pie del zoom NO dice «⤢ para volver al presente» aunque el rango recorte las velas');
     assert(_gch.pintado && _gch.pintado.sym === 'SPY' && /<svg/.test(_gch.pintado.svg) && /770\.00 CALL/.test(_gch.pintado.leg), 'lo pintado se guarda (svg, leyenda, pie) para el siguiente redibujo');
     // el HTML inicial del siguiente redibujo lleva el svg anterior, no «cargando velas…» (sin salto de 69 px cada minuto)
-    const SG = construir(['seccionGrafico', 'gchSimbolo'], { esc, _gch, gchPrefs: () => {}, focoDeHoy: () => null, planFilaCache: () => null, TICKERS: ['SPY', 'AAPL'], anchoVista: () => 1200, gchTfDef: () => ['m5', '5m', 5] }, { consts: ['GCH_TFS', 'GCH_RANGOS', 'GESTOR_ANCHO_TABLA'] });
+    const SG = construir(['seccionGrafico', 'gchSimbolo', 'gchSymbolosPos', 'normSimboloSenal'], { esc, _gch, gchPrefs: () => {}, focoDeHoy: () => null, planFilaCache: () => null, TICKERS: ['SPY', 'AAPL'], anchoVista: () => 1200, gchTfDef: () => ['m5', '5m', 5] }, { consts: ['GCH_TFS', 'GCH_RANGOS', 'GESTOR_ANCHO_TABLA'] });
     const hg = SG.seccionGrafico([SPY], HOY);
     assert(/<div class="gchart" id="gchSvg"><svg/.test(hg) && !/cargando velas/.test(hg) && /770\.00 CALL/.test(hg), 'seccionGrafico reutiliza el svg y la leyenda del tick anterior (mismo símbolo)');
     _gch.pintado.sym = 'AAPL';

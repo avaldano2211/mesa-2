@@ -2620,7 +2620,7 @@ async function vistaCopiloto(hb) {
   // el peldaño (2) de spotDe («acción $X · strike a …» con el spot del worker) fuera de la ventana en vivo —pre-apertura,
   // después de las 16:00, pausa por DELAYED—. Sin esta carga solo entraba el símbolo del chart, y la línea afirmaba
   // «ni spot del worker» de algo que no había comprobado. Una sola consulta .in('symbol', …), caché de 50 s.
-  await cargarVelas([...new Set(abiertas.map(p => String((p && p.symbol) || '').toUpperCase()).filter(Boolean))], 'm15');
+  await cargarVelas(gchSymbolosPos(abiertas), 'm15');   // v77: SPXW → SPX (la fila que publica el worker)
   h += seccionPosiciones(abiertas, _cart, plan, hoy);
   // v55: el gráfico del gestor («SPY · 5 min», strikes y líneas Sardiñas) debajo de la tabla
   h += seccionGrafico(abiertas, hoy);
@@ -10072,11 +10072,13 @@ function edadSpotWorker(pk, actualizadoAt) {
 // la fila m15 de ticker_velas si está en la caché _velas (el worker lo refresca cada minuto en sesión; la edad de SU
 // VELA va a la vista: edadSpotWorker); (3) nada, y se dice. Lee _vivo y _velas (no es pura); lo que pinta con ella sí
 // lo es (lineaDistanciaHtml).
+//   v77: el spot es del SUBYACENTE: para «SPXW» la cotización en vivo de «SPXW» si la hubiera, si no la de «SPX», y la fila
+// m15 del worker de «SPX» (normSimboloSenal; el worker no publica «SPXW»). Los demás símbolos, igual que antes.
 function spotDe(sym) {
-  const s = String(sym || '').toUpperCase();
-  const vivo = _vivo.spot(s);
+  const s = String(sym || '').toUpperCase(), sub = normSimboloSenal(sym);
+  const vivo = _vivo.spot(s) != null ? _vivo.spot(s) : (sub && sub !== s ? _vivo.spot(sub) : null);
   if (vivo != null) return { spot: vivo, fuente: 'vivo', txt: 'en vivo' };
-  const c = _velas.get(s + '|m15');
+  const c = _velas.get(sub + '|m15');
   const fila = c && c.fila, pk = fila && fila.payload, nv = pk && pk.niveles;
   if (nv && Number(nv.spot) > 0) return { spot: Number(nv.spot), fuente: 'worker', txt: `worker, ${edadSpotWorker(pk, fila.actualizado_at)}` };
   return { spot: null, fuente: null, txt: 'sin dato' };
@@ -10377,20 +10379,30 @@ function gchGuardarPrefs() { try { localStorage.setItem(GCH_K, JSON.stringify({ 
 const gchTfDef = (tf) => GCH_TFS.find(x => x[0] === tf) || GCH_TFS[1];
 // El ticker del gráfico: el de la primera posición abierta, si no la compañía del día, si no el primero.
 // Si Andrés eligió uno a mano, se respeta mientras siga en la lista.
+//   v77 (Andrés 2026-12-13: «arregla lo del gráfico»): el gráfico es del SUBYACENTE. Una posición «SPXW» (las semanales/0DTE
+// del índice) se grafica como «SPX», que es lo que publica el worker en ticker_velas (no hay fila «SPXW»): antes pedía velas
+// de «SPXW» y se quedaba en «Sin velas de SPXW». gchSymbolosPos da los símbolos de las posiciones ya normalizados
+// (normSimboloSenal: solo SPXW → SPX; los demás, en mayúsculas). El símbolo de la posición, la orden y el bróker no cambia.
+function gchSymbolosPos(abiertas) {
+  const out = [];
+  (abiertas || []).forEach(p => { const s = p && p.symbol ? normSimboloSenal(p.symbol) : ''; if (s && !out.includes(s)) out.push(s); });
+  return out;
+}
 function gchSimbolo(abiertas, foco, tickers) {
   const lista = (tickers || []).slice();
-  (abiertas || []).forEach(p => { if (p && p.symbol && !lista.includes(p.symbol)) lista.push(p.symbol); });
+  const conPos = gchSymbolosPos(abiertas);
+  conPos.forEach(s => { if (!lista.includes(s)) lista.push(s); });
   if (_gch.symManual && _gch.sym && lista.includes(_gch.sym)) return _gch.sym;
-  const primera = (abiertas || []).find(p => p && p.symbol);
-  return (primera && primera.symbol) || (foco && lista.includes(foco) ? foco : null) || lista[0] || 'SPY';
+  return conPos[0] || (foco && lista.includes(foco) ? foco : null) || lista[0] || 'SPY';
 }
 // Líneas de STRIKES (precio del subyacente) y leyenda de primas (GTC, corte, trailing) de las
 // posiciones abiertas de ese ticker. PURA.
+//   v77: «de ese ticker» = del mismo SUBYACENTE (mismoSimbolo): en el gráfico de SPX entran las posiciones SPXW.
 function nivelesPosicionesChart(abiertas, sym, dec) {
   const lineas = [], leyenda = [];
   const f = (v) => Number(v).toFixed(dec == null ? 2 : dec);
   (abiertas || []).forEach(p => {
-    if (!p || String(p.symbol || '').toUpperCase() !== String(sym || '').toUpperCase()) return;
+    if (!p || !mismoSimbolo(p.symbol, sym)) return;
     const k = Number(p.strike); if (!(k > 0)) return;
     const call = String(p.direccion || '').toUpperCase() !== 'PUT';
     const r = reglaGestor(p, (typeof _gestor !== 'undefined' && _gestor.pend[String(p.id)]) || null);
@@ -10426,7 +10438,7 @@ function seccionGrafico(abiertas, hoy) {
   _gch.hoy = hoy || null;
   const sym = gchSimbolo(abiertas, focoDeHoy(planFilaCache(), hoy), TICKERS);
   if (sym !== _gch.sym) { _gch.sym = sym; _gch.fila = null; _gch.view = { count: null, end: null }; }
-  const conPos = (abiertas || []).map(p => p.symbol).filter((s, i, a) => s && a.indexOf(s) === i);
+  const conPos = gchSymbolosPos(abiertas);   // v77: una posición SPXW marca el chip SPX («SPX •»), no uno «SPXW» sin velas
   const lista = TICKERS.slice(); conPos.forEach(s => { if (!lista.includes(s)) lista.push(s); });
   const chip = (on, txt, onclick, title) => `<button type="button" class="gchip${on ? ' on' : ''}" onclick="${onclick}"${title ? ` title="${esc(title)}"` : ''}>${txt}</button>`;
   // el svg del tick anterior se conserva en el HTML inicial (mismo símbolo): sin él, cada ruta() con la caché

@@ -18,7 +18,7 @@ const PUROS = ['claveContrato', 'claveCartera', 'itemsCartera', 'simboloOpcionEt
   'celdaPnlHtml', 'lineaValorBroker', 'cifrasFila', 'markGestor', 'brokerCuadraConFicha', 'fmtPrima', 'totalesGestor', 'carteraToca',
   'etError', 'swMensajeError', 'haceCuantoSeg', 'esVivo', 'itemSinVivo', 'fotoFilaDe', 'casarCarteraLibro', 'brokersLeidos',
   'carteraLeidaAt', 'gananciaTotalesHtml', 'comisionesTotalesHtml', 'sublineaTotalesHtml',
-  'distanciaStrike', 'pctEsp', 'usdSigno', 'spotDe', 'lineaDistanciaHtml', 'celdaDistHtml'];   // v60: la acción detrás del contrato (se prueba en test_spot.js)
+  'distanciaStrike', 'pctEsp', 'usdSigno', 'spotDe', 'normSimboloSenal', 'lineaDistanciaHtml', 'celdaDistHtml'];   // v60: la acción detrás del contrato (se prueba en test_spot.js)
 const VIVOS = ['aplicarVivoLista', 'aplicarVivo', 'vivoToca', 'vivoFuente', 'cotizarVivo', 'tickVivo', 'fotoBrokerCambio', 'pintarVivoEnSitio',
   'textoVivoEstado', 'pintarVivoEstado', 'armarFilasGestor', 'carteraParaCache'];
 const CONSTS = ['VIVO_MS', 'VIVO_CARTERA_MS', 'VIVO_FRESCA_MS', 'VIVO_MAX_SIMBOLOS', 'VIVO_FALLOS_PAUSA', 'ETIQUETA_DEL_BROKER', '_vivo',

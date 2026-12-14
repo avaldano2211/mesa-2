@@ -244,7 +244,7 @@ const bb = CH.chartSvg({ ...pkD, tf: 'm15', velas: velas(90) }, { vista: 'bb', h
 {
   const SPY = { id: 1, estado: 'abierta', broker: 'etrade', symbol: 'SPY', direccion: 'CALL', strike: 770, expiracion: '2026-10-02', contratos: 2, prima_fill: 3.30, gtc_limite: 3.65, plan_pct: 10, stop_pct: 20,
     mark: 4.18, mark_at: new Date().toISOString(), mfe: 5.00, mae: 3.10, modo_salida: 'trailing', trail_pct: 20, arm_pct: 0, protege_costo: false, target_pct: null, activo: true, nivel_trailing: 4.0 };
-  const L = construir(['nivelesPosicionesChart', 'reglaGestor', 'acotarGestor', 'nivelGestor', 'markGestor', 'gtcDePosicion', 'gtcLimite', 'planDePct', 'corteDe', 'fmtPrima'],
+  const L = construir(['nivelesPosicionesChart', 'mismoSimbolo', 'normSimboloSenal', 'reglaGestor', 'acotarGestor', 'nivelGestor', 'markGestor', 'gtcDePosicion', 'gtcLimite', 'planDePct', 'corteDe', 'fmtPrima'],
     { PLAN_PCT: 35, PLANES: { PLAN_35: { gtcPct: 35 }, PLAN_10: { gtcPct: 10 } } }, { consts: ['GESTOR_DEF', 'GESTOR_RANGOS', 'GCH_COLORES'].concat(CONST_V67) });
   const call = L.nivelesPosicionesChart([SPY], 'SPY', 2).lineas[0] || {};
   const put = L.nivelesPosicionesChart([{ ...SPY, direccion: 'PUT' }], 'SPY', 2).lineas[0] || {};

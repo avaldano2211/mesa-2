@@ -148,7 +148,7 @@ const HOY = '2026-10-03';
     'celdaPnlHtml', 'lineaValorBroker', 'cifrasFila', 'markGestor', 'brokerCuadraConFicha', 'fmtPrima', 'totalesGestor', 'carteraToca',
     'etError', 'swMensajeError', 'haceCuantoSeg', 'esVivo', 'itemSinVivo', 'fotoFilaDe', 'casarCarteraLibro', 'brokersLeidos',
     'carteraLeidaAt', 'gananciaTotalesHtml', 'comisionesTotalesHtml', 'sublineaTotalesHtml',
-    'distanciaStrike', 'pctEsp', 'usdSigno', 'spotDe', 'lineaDistanciaHtml', 'celdaDistHtml', 'edadSpotWorker', 'horaNY'];
+    'distanciaStrike', 'pctEsp', 'usdSigno', 'spotDe', 'normSimboloSenal', 'lineaDistanciaHtml', 'celdaDistHtml', 'edadSpotWorker', 'horaNY'];
   const VIVOS = ['aplicarVivoLista', 'aplicarVivo', 'vivoToca', 'vivoFuente', 'cotizarVivo', 'tickVivo', 'fotoBrokerCambio', 'pintarVivoEnSitio',
     'textoVivoEstado', 'pintarVivoEstado', 'armarFilasGestor', 'carteraParaCache'];
   const CONSTS = ['VIVO_MS', 'VIVO_CARTERA_MS', 'VIVO_FRESCA_MS', 'VIVO_MAX_SIMBOLOS', 'VIVO_FALLOS_PAUSA', 'ETIQUETA_DEL_BROKER', '_vivo',
@@ -333,14 +333,14 @@ const HOY = '2026-10-03';
     assert(!/por_accion\[[^\]]*\]\s*=.*(user_id|posicion_id)/.test(FUENTE), 'muralla: nada personal viaja con la cotización de una acción');
     const raiz = path.join(path.dirname(process.argv[2]), '..');
     const html = fs.readFileSync(path.join(raiz, 'index.html'), 'utf8'), sw = fs.readFileSync(path.join(raiz, 'sw.js'), 'utf8');
-    assert(/config\.js\?v=76/.test(html) && /app\/main\.js\?v=76/.test(html), 'index.html carga config.js?v=76 y app/main.js?v=76');
-    assert(/const VER = 'mesa2-v65';/.test(sw), 'sw.js VER mesa2-v65');
+    assert(/config\.js\?v=77/.test(html) && /app\/main\.js\?v=77/.test(html), 'index.html carga config.js?v=77 y app/main.js?v=77');
+    assert(/const VER = 'mesa2-v66';/.test(sw), 'sw.js VER mesa2-v66');
     const mod = C.cargarModuloEntero({ src: './app/main.js?v=65' });
     assert(mod.cargo, 'main.js entero carga en el DOM de juguete', mod.error);
     if (mod.cargo) igual(mod.ev('typeof distanciaStrike + typeof filaAccionDiario + typeof celdaDistHtml + typeof _vivo.spot + typeof edadSpotWorker'), 'functionfunctionfunctionfunctionfunction', 'dentro del módulo REAL están las funciones nuevas, _vivo.spot y edadSpotWorker');
     // rev60: el Copiloto carga la fila m15 de cada subyacente abierto ANTES de pintar las posiciones (peldaño 2 de spotDe)
     const vc = extraer('vistaCopiloto');
-    assert(vc.indexOf("await cargarVelas([...new Set(abiertas.map(") > 0 && vc.indexOf("await cargarVelas(") < vc.indexOf('seccionPosiciones(abiertas, _cart, plan, hoy)'), 'vistaCopiloto pide a ticker_velas la fila m15 de los subyacentes abiertos antes de seccionPosiciones');
+    assert(vc.indexOf("await cargarVelas(gchSymbolosPos(abiertas), 'm15')") > 0 && vc.indexOf("await cargarVelas(") < vc.indexOf('seccionPosiciones(abiertas, _cart, plan, hoy)'), 'vistaCopiloto pide a ticker_velas la fila m15 de los subyacentes abiertos (v77: normalizados, SPXW → SPX) antes de seccionPosiciones');
   }
   // ════════════════ 6. el Copiloto REAL en el DOM de juguete: la fila m15 de las posiciones llega antes de pintar ════════════════
   {
