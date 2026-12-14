@@ -668,6 +668,9 @@ const RANGOS = RC.rangosContextoOrden(EST);   // _ord.ctx.rangos tal como lo arm
       { expirationDate: '2026-12-15', expirationType: 'W', daysToExpiration: 1, optionRoots: 'SPXW' },
       { expirationDate: '2026-12-18', expirationType: 'S', daysToExpiration: 4, settlementType: 'A', optionRoots: 'SPX' },
       { expirationDate: '2026-12-18', expirationType: 'W', daysToExpiration: 4, settlementType: 'P', optionRoots: 'SPXW' }] } };
+    const vencs2 = { status: 200, data: { expirationList: [
+      { expirationDate: '2026-12-14', expirationType: 'W', optionRoots: 'SPXW' }, { expirationDate: '2026-12-16', expirationType: 'W', optionRoots: 'SPXW' },
+      { expirationDate: '2026-12-18', expirationType: 'S', settlementType: 'A', optionRoots: 'SPX' }, { expirationDate: '2026-12-18', expirationType: 'W', settlementType: 'P', optionRoots: 'SPXW' }] } };
     const M = construir(['parsearCadenaSchwab', 'parsearVencimientosSchwab', 'parsearCotizacionSchwab'].concat(BASE, V79_F), {}, { consts: ['num2'].concat(V79_C) });
 
     // ---- 12a. puras ----
@@ -731,13 +734,51 @@ const RANGOS = RC.rangosContextoOrden(EST);   // _ord.ctx.rangos tal como lo arm
       igual(o.cadenaClave, 'SPXW|2026-12-14', 'la cadena sigue rotulada con el símbolo del formulario');
     }
     {
-      const { K, reg, o, contestar } = armarSw('SPX');
+      // rev 3: SIN fecha, «SPX» por Schwab elige como antes de v79 (entre las fechas de las DOS raíces), nunca el mensual AM solo
+      // por ser de la raíz SPX: la primera desde hoy es la diaria 12-14 (SPXW) → cadena vacía con «es de SPXW» y el enlace
+      const { K, reg, o, contestar } = armarSw('SPX', { strike: '6060' });
       const p = K.cargarCadena(false);
       await contestar(0, quoteSPX); await contestar(1, vencsSPX);
-      igual(reg.sw[2] && [reg.sw[2].query.symbol, reg.sw[2].query.fromDate], ['$SPX', '2026-12-18'], 'formulario SPX: «$SPX» y el único vencimiento de SPX (el mensual del 12-18)');
+      igual(reg.sw[2] && [reg.sw[2].query.symbol, reg.sw[2].query.fromDate], ['$SPX', '2026-12-14'], 'formulario SPX sin fecha: «$SPX» y la primera fecha desde hoy de CUALQUIER raíz (12-14), no el mensual 12-18');
+      if (reg.sw[2]) await contestar(2, { status: 200, data: { status: 'SUCCESS', callExpDateMap: { '2026-12-14:0': { '6060.0': [cto('SPXW', 'C', 6060, 2.1, 2.3)] } }, putExpDateMap: {} } });
+      await p;
+      igual([reg.exp.value, o.vencs.map(x => x.ymd), o.vencsOtraRaiz, o.cadena && o.cadena.filas.length, o.cadena && o.cadena.otraRaiz], ['2026-12-14', ['2026-12-18'], 3, 0, ['SPXW']],
+        'la cadena del 12-14 sale vacía diciendo que es de SPXW; el selector sigue ofreciendo el mensual 12-18');
+    }
+    {
+      // el mensual elegido a propósito: «SPX» con fecha 12-18 ve los precios del SPX AM
+      const { K, reg, o, contestar } = armarSw('SPX', { expiracion: '2026-12-18' });
+      const p = K.cargarCadena(false);
+      await contestar(0, quoteSPX); await contestar(1, vencsSPX);
+      igual(reg.sw[2] && reg.sw[2].query.fromDate, '2026-12-18', '«SPX» con el mensual 12-18 en el formulario: la cadena de ese día');
       if (reg.sw[2]) await contestar(2, cadena3V());
       await p;
-      igual([o.vencs.map(x => x.ymd), o.vencsOtraRaiz, o.cadena && o.cadena.filas[0].call.bid], [['2026-12-18'], 3, 11.1], 'con los precios del SPX AM y 3 vencimientos de SPXW ocultos');
+      igual(o.cadena && o.cadena.filas[0].call.bid, 11.1, 'con los precios del SPX AM');
+    }
+    {
+      // contexto tarde (o sin fila del worker): sin fecha tampoco cae al mensual
+      const { K, reg, contestar } = armarSw('SPX', { strike: '6060' }, { ctx: null });
+      const p = K.cargarCadena(false);
+      await contestar(0, quoteSPX); await contestar(1, vencs2);
+      igual(reg.sw[2] && reg.sw[2].query.fromDate, '2026-12-14', '«SPX» sin fecha y sin contexto del worker todavía: la primera fecha de cualquier raíz (12-14), no el mensual');
+      if (reg.sw[2]) await contestar(2, { status: 200, data: {} }); await p;
+    }
+    {
+      // M1: SPXW también es el índice: su fecha vencida se respeta (no salta a otra diaria con el strike y el límite de la vieja)
+      const { K, reg, contestar } = armarSw('SPXW', { expiracion: '2026-12-11', strike: '6060' });
+      const p = K.cargarCadena(false);
+      await contestar(0, quoteSPX); await contestar(1, vencs2);
+      igual(reg.sw[2] && reg.sw[2].query.fromDate, '2026-12-11', '«SPXW» por Schwab con fecha vencida: se respeta');
+      if (reg.sw[2]) await contestar(2, { status: 200, data: {} }); await p;
+    }
+    {
+      // M13: Schwab SIN optionRoots (lista entera): el índice igual respeta su fecha
+      const sinRaices = { status: 200, data: { expirationList: vencs2.data.expirationList.map(e => ({ expirationDate: e.expirationDate, expirationType: e.expirationType })) } };
+      const { K, reg, o, contestar } = armarSw('SPX', { expiracion: '2026-12-11', strike: '6060' });
+      const p = K.cargarCadena(false);
+      await contestar(0, quoteSPX); await contestar(1, sinRaices);
+      igual([reg.sw[2] && reg.sw[2].query.fromDate, o.vencsOtraRaiz], ['2026-12-11', 0], 'Schwab sin optionRoots: «SPX» con fecha vencida se respeta igual (nada filtrado)');
+      if (reg.sw[2]) await contestar(2, { status: 200, data: {} }); await p;
     }
     {
       const { K, reg, contestar } = armarSw('TSLA');
@@ -748,9 +789,6 @@ const RANGOS = RC.rangosContextoOrden(EST);   // _ord.ctx.rangos tal como lo arm
     }
 
     // ---- 12b'. (rev v79) la fecha del formulario que en Schwab es de la OTRA raíz se RESPETA (nunca se cambia en silencio a otro contrato) ----
-    const vencs2 = { status: 200, data: { expirationList: [
-      { expirationDate: '2026-12-14', expirationType: 'W', optionRoots: 'SPXW' }, { expirationDate: '2026-12-16', expirationType: 'W', optionRoots: 'SPXW' },
-      { expirationDate: '2026-12-18', expirationType: 'S', settlementType: 'A', optionRoots: 'SPX' }, { expirationDate: '2026-12-18', expirationType: 'W', settlementType: 'P', optionRoots: 'SPXW' }] } };
     const diaria16 = { status: 200, data: { status: 'SUCCESS', underlyingPrice: 6052, callExpDateMap: { '2026-12-16:2': { '6060.0': [cto('SPXW', 'C', 6060, 4.1, 4.2)] } }, putExpDateMap: { '2026-12-16:2': { '6060.0': [cto('SPXW', 'P', 6060, 9.1, 9.3)] } } } };
     {
       // la señal «SPX» del worker trae la diaria 12-16 (SPXW), strike 6060 y límite 4.20: Andrés la abre en Schwab
@@ -846,6 +884,15 @@ const RANGOS = RC.rangosContextoOrden(EST);   // _ord.ctx.rangos tal como lo arm
       // rev 2: el selector marca la fecha de la cadena aunque no esté en la lista de la raíz (la diaria SPXW de una señal «SPX»)
       const hs = pint('SPX', 'schwab', { cadenaExp: '2026-12-16', vencs: [{ ymd: '2026-12-18', tipo: 'S' }], cadena: { estado: 'REALTIME', filas: [], otraRaiz: ['SPXW'] } });
       assert(/<select id="oCadExp"[^>]*><option value="2026-12-16" selected>12-16 · SPXW<\/option><option value="2026-12-18" >12-18<\/option><\/select>/.test(hs), 'el selector pone la fecha de la cadena (12-16 · SPXW) primera y marcada; el mensual 12-18 se puede elegir', hs);
+      // como queda _ord en la app (cargarCadena deja vencsTodos): el selector usa la lista de la RAÍZ, no la entera
+      const hs2 = pint('SPX', 'schwab', { cadenaExp: '2026-12-16', vencs: [{ ymd: '2026-12-18', tipo: 'S' }], vencsTodos: [{ ymd: '2026-12-14', tipo: 'WEEKLY' }, { ymd: '2026-12-16', tipo: 'WEEKLY' }, { ymd: '2026-12-18', tipo: 'S' }], cadena: { estado: 'REALTIME', filas: [], otraRaiz: ['SPXW'] } });
+      assert(/<select id="oCadExp"[^>]*><option value="2026-12-16" selected>12-16 · SPXW<\/option><option value="2026-12-18" >12-18<\/option><\/select>/.test(hs2), 'con vencsTodos puesto el selector sigue siendo el de la raíz SPX (no ofrece las diarias de SPXW)', hs2);
+      const hv = pint('SPX', 'schwab', { cadenaExp: '2026-12-11', vencs: [{ ymd: '2026-12-18', tipo: 'S' }], cadena: { estado: 'REALTIME', filas: [], otraRaiz: [] } });
+      assert(/<select id="oCadExp"[^>]*><option value="2026-12-11" selected>12-11 · sin lista<\/option><option value="2026-12-18" >12-18<\/option>/.test(hv), 'una fecha respetada que no existe (vencida): «12-11 · sin lista» primera y marcada', hv);
+      const h0 = pint('SPXW', 'etrade', { cadenaExp: '2026-12-16', vencs: [], cadena: null, cadenaErr: 'The symbol SPXW is invalid' });
+      assert(!/<select id="oCadExp"/.test(h0), 'sin lista de vencimientos (p. ej. tras cambiar de bróker) no hay selector, como antes', h0);
+      const hr = pint('SPX', 'schwab', { orden: { x: 1 }, cadenaExp: '2026-12-16', cadena: { estado: 'REALTIME', filas: [], otraRaiz: ['SPXW'] } });
+      assert(/es de «SPXW», no de «SPX» \(otro contrato\)\. Para cambiar el símbolo a SPXW, edita la orden\./.test(hr) && !/cadenaRaiz/.test(hr), 'con la orden ya revisada no se ofrece el enlace: dice que hay que editar la orden', hr);
       const hl = pint('TSLA', 'schwab', { cadenaExp: '2026-12-18', vencs: [{ ymd: '2026-12-18', tipo: 'WEEKLY' }] });
       assert(/<option value="2026-12-18" selected>12-18 s<\/option><\/select>/.test(hl) && !/sin lista/.test(hl), 'control: con la fecha en la lista, el selector como siempre', hl);
     }
@@ -878,6 +925,7 @@ const RANGOS = RC.rangosContextoOrden(EST);   // _ord.ctx.rangos tal como lo arm
         'sin cadena': armarRaiz('SPX', null, { cadena: null }),
         'cadena sin otraRaiz': armarRaiz('SPX', null, { cadena: { filas: [], otraRaiz: [] } }),
         'otro vencimiento en el formulario': armarRaiz('SPX', null, null, '2026-12-18'),
+        'otra fecha elegida en el selector con el refresco en vuelo': armarRaiz('SPX', 'SPX|2026-12-16', { cadenaExp: '2026-12-18' }, '2026-12-18'),
       };
       const dis = armarRaiz('SPX'); dis.oSym.disabled = true; casos['campo deshabilitado'] = dis;
       Object.keys(casos).forEach(k => { const X = casos[k]; X.R.cadenaRaiz('SPXW'); igual([X.oSym.value, X.ev.length, X.repintes() > 0], ['SPX', 0, true], `cadenaRaiz no hace nada (solo repinta) con: ${k}`); });

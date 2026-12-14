@@ -11488,15 +11488,15 @@ async function cargarCadena(forzar) {
     // v79 (rev): una fecha del formulario que en Schwab es de la OTRA raíz (la diaria de una señal «SPX» = SPXW) se RESPETA:
     // cambiarla por el mensual AM dejaba el strike y el límite de la diaria sobre otro contrato, y la orden pasaba a ser válida.
     // La cadena de esa fecha sale vacía y pintarCadena ofrece cambiar el símbolo a la raíz que sí la tiene.
-    // v79 (rev 2): con el índice por Schwab (lista filtrada por raíz) la fecha del formulario NUNCA se cambia, esté o no en la
-    // lista (una diaria vencida o no listada caía al mensual AM con el strike y el límite de la diaria); sin fecha, el rango del
-    // worker se busca en la lista entera (su diaria es SPXW) antes de caer al primero de la raíz del formulario.
-    const todos = Array.isArray(o.vencsTodos) ? o.vencsTodos : vs;
+    // v79 (rev 2-3): con el índice por Schwab (lista filtrada por raíz) la fecha del formulario NUNCA se cambia, esté o no en la
+    // lista (una diaria vencida o no listada caía al mensual AM con el strike y el límite de la diaria); y SIN fecha se elige
+    // como antes de v79, entre las fechas de las DOS raíces (el rango del worker, o la primera desde hoy): nunca el mensual AM
+    // solo por ser de la raíz «SPX». Si sale una fecha de SPXW, la cadena lo dice y ofrece cambiar el símbolo.
     const raizFiltrada = brk === 'schwab' && Array.isArray(o.vencsTodos) && INDICES_VIVO.includes(normSimboloSenal(sym));
-    const exp = (f.expiracion && vs.some(v => v.ymd === f.expiracion)) ? f.expiracion
-      : (f.expiracion && (raizFiltrada || todos.some(v => v.ymd === f.expiracion))) ? f.expiracion
-      : (rango && rango.exp && (raizFiltrada ? todos : vs).some(v => v.ymd === rango.exp)) ? rango.exp
-      : ((vs.find(v => v.ymd >= hoy) || vs[0] || {}).ymd || f.expiracion || null);
+    const lista = raizFiltrada ? o.vencsTodos : vs;
+    const exp = (f.expiracion && (raizFiltrada || vs.some(v => v.ymd === f.expiracion))) ? f.expiracion
+      : (rango && rango.exp && lista.some(v => v.ymd === rango.exp)) ? rango.exp
+      : ((lista.find(v => v.ymd >= hoy) || lista[0] || {}).ymd || f.expiracion || null);
     const ex = $('#oExp'); if (exp && ex && ex.value !== exp) ex.value = exp;
     let cadena = null;
     if (exp) {
@@ -11540,7 +11540,7 @@ function pintarCadena() {
     : /CLOS|EH_/i.test(est) ? '<span class="mut">mercado cerrado · último precio</span>' : '';
   // v79 (rev 2): si la cadena es de una fecha que no está en la lista (la diaria SPXW de una señal «SPX» en Schwab), esa fecha
   // va primera y marcada: antes el selector mostraba otra (la primera de la lista) y elegirla no disparaba onchange.
-  const vsL = _ord.vencs || [], expFuera = _ord.cadenaExp && /^\d{4}-\d{2}-\d{2}$/.test(_ord.cadenaExp) && !vsL.some(v => v.ymd === _ord.cadenaExp);
+  const vsL = _ord.vencs || [], expFuera = vsL.length > 0 && _ord.cadenaExp && /^\d{4}-\d{2}-\d{2}$/.test(_ord.cadenaExp) && !vsL.some(v => v.ymd === _ord.cadenaExp);   // rev 3: sin lista, sin selector (como antes)
   const otraSel = (c && Array.isArray(c.otraRaiz) && c.otraRaiz.length === 1) ? c.otraRaiz[0] : '';
   const vs = expFuera ? [{ ymd: _ord.cadenaExp, tipo: '', nota: otraSel ? ' · ' + otraSel : ' · sin lista' }].concat(vsL) : vsL;
   const sel = vs.length ? `<select id="oCadExp" onchange="MZ.cadenaExp(this.value)" style="width:auto;padding:5px 7px;font-size:12px">${
@@ -11562,7 +11562,7 @@ function pintarCadena() {
   else if (!c.filas.length && _ord.broker === 'schwab' && Array.isArray(c.otraRaiz) && c.otraRaiz.length === 1) {
     // v79 (rev): esa fecha en Schwab es de la otra raíz (SPX ⇄ SPXW): se dice y se ofrece cambiar el símbolo (mismo vencimiento, strike y límite)
     const otra = c.otraRaiz[0];
-    h += `<div class="mut" style="font-size:11.5px">En Charles Schwab el vencimiento ${esc(_ord.cadenaExp || '')} es de «${esc(otra)}», no de «${esc(f.symbol)}» (otro contrato). <a href="#" onclick="MZ.cadenaRaiz('${esc(otra)}');return false">Cambiar el símbolo a ${esc(otra)}</a></div>`;
+    h += `<div class="mut" style="font-size:11.5px">En Charles Schwab el vencimiento ${esc(_ord.cadenaExp || '')} es de «${esc(otra)}», no de «${esc(f.symbol)}» (otro contrato). ${_ord.orden ? `Para cambiar el símbolo a ${esc(otra)}, edita la orden.` : `<a href="#" onclick="MZ.cadenaRaiz('${esc(otra)}');return false">Cambiar el símbolo a ${esc(otra)}</a>`}</div>`;   // rev 3: con la orden revisada, sin enlace
   }
   else if (!c.filas.length) h += `<div class="mut" style="font-size:11.5px">${esc(BROKER_NOMBRE[_ord.broker || 'etrade'] || _ord.broker)} no devolvió strikes ${_ord.broker === 'schwab' && normSimboloSenal(f.symbol) === 'SPX' ? 'de ' + esc(f.symbol) + ' ' : ''}para ese vencimiento.</div>`;
   else {
