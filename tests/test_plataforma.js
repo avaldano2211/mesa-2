@@ -756,7 +756,7 @@ const WORKER = [process.env.MESA2_WORKER, path.join(RAIZ, '..', 'wt-w018'), path
       && css.indexOf(':is(#avisoBrk,#avisoPush,#platDia):not(:empty)~') > css.indexOf('body.con-vernueva #avisoPush:not(:empty){'),
       '…y las que van debajo de la primera visible, pegadas (2 px, el de siempre): sin el hueco repetido bajo una franja');
     assert(/\.ordlista\{[^}]*overflow-wrap:anywhere/.test(css) && /\.platbtn\{[^}]*overflow-wrap:anywhere/.test(css) && /\.platdia\{[^}]*overflow-wrap:anywhere/.test(css), 'a 375 px nada desborda de lado');
-    assert(/config\.js\?v=78"/.test(INDEX) && /app\/main\.js\?v=78"/.test(INDEX) && /const VER = 'mesa2-v67';/.test(SW), 'la versión es la v78 (index ?v=78, sw mesa2-v67)');
+    assert(/config\.js\?v=79"/.test(INDEX) && /app\/main\.js\?v=79"/.test(INDEX) && /const VER = 'mesa2-v68';/.test(SW), 'la versión es la v79 (index ?v=79, sw mesa2-v68)');
     const corr = fs.readFileSync(path.join(__dirname, 'correr_suites.sh'), 'utf8');
     assert(/ test_plataforma\.js[ ;]/.test(corr), 'correr_suites.sh corre esta suite');
   }

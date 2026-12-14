@@ -11,6 +11,9 @@ const path = require('path');
 const C = require(path.join(__dirname, 'casa_pruebas.js'))(process.argv[2], 'test_cadena_carrera.js');
 const { FUENTE, assert, igual, construir, esc, BROKER_NOMBRE, nodo, diferido, respirar } = C;
 
+// v79 (spec81): helpers de la cadena de Schwab (condicionales: la suite corre también contra un fuente anterior)
+const V79_F = ['subyacenteSchwab', 'raizContratoSchwab', 'simboloAccionBroker', 'desOsi'].filter(n => new RegExp('\\nfunction ' + n + '\\(').test(C.FUENTE));
+const V79_C = /\nconst INDICES_VIVO = /.test(C.FUENTE) ? ['INDICES_VIVO'] : [];
 const HOY = '2026-09-24';
 // respuestas de E*TRADE de juguete (la forma real de /v1/market)
 const RESP = {
@@ -25,14 +28,14 @@ function armar(E) {
   const reg = { lecturas: [], swLecturas: [], pintadas: 0, avisos: 0, timers: [], box: nodo(), exp: nodo() };
   const nodos = { '#oCadena': reg.box, '#oExp': reg.exp, '#modalOrden': E.modal ? nodo() : null };
   const M = construir(['cargarCadena', 'parsearCotizacion', 'parsearVencimientos', 'parsearCadena', 'etError', 'errorCadena401', 'textoErrorCadena',
-    'swMensajeError', 'parsearCotizacionSchwab', 'parsearVencimientosSchwab', 'parsearCadenaSchwab', 'rangoDeCtx', 'normSimboloSenal'], {   // v76: rangoDeCtx (SPXW = SPX)
+    'swMensajeError', 'parsearCotizacionSchwab', 'parsearVencimientosSchwab', 'parsearCadenaSchwab', 'rangoDeCtx', 'normSimboloSenal'].concat(V79_F), {   // v76: rangoDeCtx (SPXW = SPX)
     $: (s) => nodos[s] || null, leerFormOrden: () => Object.assign({}, form), swCreds: () => E.sw, etCreds: () => E.creds, swVencido: () => E.swVencido, etDiaVencido: () => E.vencido,
     BROKER_NOMBRE, esc, hoyNY: () => HOY, pintarCadena: () => reg.pintadas++, pintarAvisosOrden: () => reg.avisos++,
     setInterval: (fn, ms) => { reg.timers.push({ fn, ms }); return reg.timers.length; },
     // cada lectura queda diferida: la prueba decide cuándo y con qué contesta E*TRADE
     etRead: (cr, p, query) => { const d = diferido(); reg.lecturas.push({ path: p, query, d }); return d.promesa; },
     swRead: (p, query) => { const d = diferido(); reg.swLecturas.push({ path: p, query, d }); return d.promesa; },
-  }, { consts: ['CADENA_STRIKES', 'num2'], extras: ['CADENA_REFRESCO_MS', '__setOrd'], prefijo: 'let _ord = null; function __setOrd(v) { _ord = v; }' });
+  }, { consts: ['CADENA_STRIKES', 'num2'].concat(V79_C), extras: ['CADENA_REFRESCO_MS', '__setOrd'], prefijo: 'let _ord = null; function __setOrd(v) { _ord = v; }' });
   const nuevoOrd = (x) => Object.assign({ pre: {}, broker: 'etrade', ctx: null, orden: null, cadena: null, cadenaSym: null, cadenaExp: null, cadenaClave: '', cadenaTs: 0, cadenaTimer: null, cadenaErr: null, cadenaCargando: false, cadenaGen: 0, cotiz: null, cotizTs: 0, vencs: [] }, x || {});
   // contesta la lectura número i con la respuesta que toque por su path
   const contestar = async (i, resp) => { const l = reg.lecturas[i]; l.d.resolver(resp || (/quote/.test(l.path) ? RESP.quote(230.5) : /expiredate/.test(l.path) ? RESP.vencs() : RESP.cadena(l.query.expiryYear + '-' + String(l.query.expiryMonth).padStart(2, '0') + '-' + String(l.query.expiryDay).padStart(2, '0'), 230))); await respirar(); await respirar(); };

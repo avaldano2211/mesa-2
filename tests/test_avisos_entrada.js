@@ -323,7 +323,7 @@ const P = construir(PURAS, { esc }, { consts: ['VALIDEZ_SENAL_MIN', 'ESTRATEGIAS
       clients: { matchAll: () => Promise.resolve(clientes), openWindow: (u) => { abiertas.push(u); return Promise.resolve(null); } } },
       location: { origin: 'https://avaldano2211.github.io' }, URL, Promise, console, caches: {}, fetch: () => Promise.reject(new Error('x')) };
     vm.createContext(ctx); vm.runInContext(SW, ctx, { filename: 'sw.js' });
-    igual(/const VER = '(mesa2-v\d+)'/.exec(SW)[1], 'mesa2-v67', 'sw.js VER mesa2-v67 (la caché vieja se borra al activarse)');
+    igual(/const VER = '(mesa2-v\d+)'/.exec(SW)[1], 'mesa2-v68', 'sw.js VER mesa2-v68 (la caché vieja se borra al activarse)');
     const push = async (d) => { let p = null; oy.push({ data: { json: () => d, text: () => JSON.stringify(d) }, waitUntil: (x) => { p = x; } }); await p; return mostradas[mostradas.length - 1]; };
     const CL = '2026-12-14|TSLA|E8';
     const a = await push({ titulo: '🐟 CT15A · COMPRAR CALL · TSLA', cuerpo: 'TSLA 355C 12-dic · ask 1.85 · vale hasta 9:47 ET · tu plan: GTC +10 %', tag: 'senal-' + CL, url: '#/copiloto', tipo: 'senal', senal: CL, vale_hasta: '2026-12-14T09:47:10-05:00' });
@@ -517,7 +517,7 @@ const P = construir(PURAS, { esc }, { consts: ['VALIDEZ_SENAL_MIN', 'ESTRATEGIAS
     assert(/\.avsen\{[^}]*width:min\(440px,calc\(100vw - 24px\)\)/.test(css) && /\.avsent\{[^}]*overflow-wrap:anywhere/.test(css) && /\.senrow\{[^}]*overflow-wrap:anywhere/.test(css), 'a 375 px nada desborda de lado');
     assert(/body\.con-vernueva \.avsen\{/.test(css), 'con la franja de versión nueva, las tarjetas bajan');
     assert(/\.card\.sencad\{opacity:\.72\}/.test(css) && /\.senval\.cad\{/.test(css), 'la caducada, atenuada');
-    assert(/config\.js\?v=78"/.test(INDEX) && /app\/main\.js\?v=78"/.test(INDEX), 'index.html carga config.js?v=78 y app/main.js?v=78');
+    assert(/config\.js\?v=79"/.test(INDEX) && /app\/main\.js\?v=79"/.test(INDEX), 'index.html carga config.js?v=79 y app/main.js?v=79');
     const M = C.cargarModuloEntero({ src: './app/main.js?v=74' });
     assert(M.cargo, 'el módulo entero carga en el DOM de juguete de la casa', M.error);
     if (M.cargo) {
