@@ -9729,6 +9729,10 @@ function simboloOpcionEtrade(x) {
 // los que no caben se cuentan (se dicen, no se callan). v60: también la ACCIÓN de cada subyacente (para
 // la distancia al strike), DETRÁS de los contratos y solo hasta completar el tope: una acción jamás
 // desplaza a un contrato; las que no caben se cuentan (accionesFuera) y la barra lo dice. PURA.
+//   v78 (Andrés 2026-12-13: «arregla lo del precio en vivo»): la ACCIÓN es la del SUBYACENTE (normSimboloSenal): un contrato
+// «SPXW» pide «SPX». E*TRADE contesta «SPXW is an invalid symbol» (comprobado el 13-dic con la sesión de Andrés) y la línea
+// «acción $X · strike a …» de una SPXW nunca tenía precio en vivo; «SPX» lo da como índice (Product.securityType INDX). Una
+// SPX y una SPXW abiertas piden «SPX» UNA vez. El símbolo de cada CONTRATO (lista, claves, OSI) no cambia.
 function contratosVivo(abiertas, cart) {
   const vistos = new Set(), lista = [];
   const meter = (x) => {
@@ -9739,7 +9743,7 @@ function contratosVivo(abiertas, cart) {
   };
   (abiertas || []).forEach(meter);
   itemsCartera(cart).forEach(meter);
-  const subyacentes = [...new Set(lista.map(x => x.symbol))];
+  const subyacentes = [...new Set(lista.map(x => normSimboloSenal(x.symbol)).filter(Boolean))];
   const contratos = lista.slice(0, VIVO_MAX_SIMBOLOS);
   const hueco = Math.max(0, VIVO_MAX_SIMBOLOS - contratos.length);
   return { lista: contratos, recortados: Math.max(0, lista.length - VIVO_MAX_SIMBOLOS),
@@ -9812,10 +9816,20 @@ function parsearCotizacionesEtrade(resp, pedidos) {
     : estados.every(e => VIVAS.includes(e)) ? 'REALTIME' : (estados.find(e => !VIVAS.includes(e)) || '');
   return { por, estado, n: Object.keys(por).length, por_accion };
 }
+// v78: el símbolo con el que se pide a un bróker la cotización de la ACCIÓN (el subyacente de contratosVivo). Schwab escribe los
+// ÍNDICES con «$» («$SPX»; «SPX» a secas no es el índice); E*TRADE los escribe sin nada («SPX», tipo INDX; «$SPX is an invalid
+// symbol», comprobado el 13-dic). Solo los índices que la Mesa opera. PURA.
+const INDICES_VIVO = ['SPX'];
+function simboloAccionBroker(sym, fuente) {
+  const s = String(sym || '').trim().toUpperCase();
+  return fuente === 'schwab' && INDICES_VIVO.includes(s) ? '$' + s : s;
+}
 // Respuesta de Schwab (/marketdata/v1/quotes): { 'SPY   260928P00660000': { quote: { bidPrice, askPrice, lastPrice, mark }, realtime } }. PURA.
 //   v60: una clave que no es OSI (sin fecha ni C/P: «TSLA») es la ACCIÓN y va a por_accion por su símbolo, con su
 //   propio estado (realtime) y sin entrar en el estado del lote de contratos (mismo criterio que en E*TRADE). La raíz
 //   admite la barra («BRK/B»): es la notación de Schwab para las clases de acción.
+//   v78: un ÍNDICE vuelve con su «$» («$SPX», simboloAccionBroker) y se guarda SIN él («SPX»): por_accion va por el símbolo del
+// subyacente, que es el que busca spotDe.
 function parsearCotizacionesSchwab(resp) {
   const d = (resp && resp.data) || {};
   const por = {}, por_accion = {}, estados = [];
@@ -9824,7 +9838,7 @@ function parsearCotizacionesSchwab(resp) {
     const c = desOsi(osi);
     if (!c) {
       const sym = String(osi || '').trim().toUpperCase(), last = num2(info.quote.lastPrice);
-      if (/^[A-Z.$\/-]{1,7}$/.test(sym) && last != null && last > 0) por_accion[sym] = { last, bid: num2(info.quote.bidPrice), ask: num2(info.quote.askPrice), estado: info.realtime === true ? 'REALTIME' : 'DELAYED' };
+      if (/^[A-Z.$\/-]{1,7}$/.test(sym) && last != null && last > 0) por_accion[sym.replace(/^\$/, '')] = { last, bid: num2(info.quote.bidPrice), ask: num2(info.quote.askPrice), estado: info.realtime === true ? 'REALTIME' : 'DELAYED' };
       return;
     }
     const clave = claveContrato(c); if (!clave) return;
@@ -9926,13 +9940,13 @@ async function cotizarVivo() {
   try {
     let res;
     if (f.fuente === 'etrade') {
-      const simbolos = lista.map(simboloOpcionEtrade).filter(Boolean).concat(acciones || []);   // v60: los contratos y, detrás, las acciones
+      const simbolos = lista.map(simboloOpcionEtrade).filter(Boolean).concat((acciones || []).map(a => simboloAccionBroker(a, 'etrade')));   // v60: los contratos y, detrás, las acciones (v78: «SPX», no «SPXW»)
       r = await etRead(f.cr, `/v1/market/quote/${simbolos.join(',')}.json`, { detailFlag: 'OPTIONS' });   // bloque Option: bid/ask/lastTrade + osiKey
       const e = etError(r);
       if (!r || r.status >= 400 || e) throw new Error(e || ('E*TRADE contestó ' + (r && r.status)));
       res = parsearCotizacionesEtrade(r, lista);
     } else {
-      r = await swRead('/marketdata/v1/quotes', { symbols: lista.map(x => osiDe(x.symbol, x.expiracion, x.strike, x.direccion)).concat(acciones || []).join(',') });
+      r = await swRead('/marketdata/v1/quotes', { symbols: lista.map(x => osiDe(x.symbol, x.expiracion, x.strike, x.direccion)).concat((acciones || []).map(a => simboloAccionBroker(a, 'schwab'))).join(',') });   // v78: «$SPX»
       const e = swMensajeError(r);
       if (!r || r.status >= 400 || e) throw new Error(e || ('Schwab contestó ' + (r && r.status)));
       res = parsearCotizacionesSchwab(r);

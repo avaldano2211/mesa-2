@@ -12,6 +12,9 @@
 const path = require('path');
 const C = require(path.join(__dirname, 'casa_pruebas.js'))(process.argv[2], 'test_vivo.js');
 const { FUENTE, assert, igual, cerca, construir, esc, usd, colUtil, BROKER_NOMBRE, nodo, respirar, haceCuanto } = C;
+// v78 (spec80): la acción de cada bróker (simboloAccionBroker / INDICES_VIVO); sin ellas (v77) la suite se construye igual y falla por lo que hace
+const V78_F = /\nfunction simboloAccionBroker\(/.test(C.FUENTE) ? ['simboloAccionBroker'] : [];
+const V78_C = /\nconst INDICES_VIVO = /.test(C.FUENTE) ? ['INDICES_VIVO'] : [];
 
 const PUROS = ['claveContrato', 'claveCartera', 'itemsCartera', 'simboloOpcionEtrade', 'contratosVivo', 'markDeCotizacion',
   'parsearCotizacionesEtrade', 'parsearCotizacionesSchwab', 'desOsi', 'osiDe', 'aplicarCotizacion', 'claveSlug', 'celdaMarkHtml',
@@ -23,7 +26,7 @@ const VIVOS = ['aplicarVivoLista', 'aplicarVivo', 'vivoToca', 'vivoFuente', 'cot
   'textoVivoEstado', 'pintarVivoEstado', 'armarFilasGestor', 'carteraParaCache'];
 const CONSTS = ['VIVO_MS', 'VIVO_CARTERA_MS', 'VIVO_FRESCA_MS', 'VIVO_MAX_SIMBOLOS', 'VIVO_FALLOS_PAUSA', 'ETIQUETA_DEL_BROKER', '_vivo',
   'CART_BROKERS', 'BROKERS_WORKER', 'CART_TTL_ABIERTO', 'CART_MIN_MS', 'CART_MIN_FORZAR_MS', 'CART_TTL_EXTENDIDO', 'CART_FRESCO_MS',
-  'num2', 'dineroD', 'enCopilotoAhora', '_velas', 'LADO_DINERO', 'VIVAS_ACCION'];
+  'num2', 'dineroD', 'enCopilotoAhora', '_velas', 'LADO_DINERO', 'VIVAS_ACCION'].concat(V78_C);
 
 // Un módulo con TODO lo de EN VIVO y un mundo de juguete controlable (E = escenario).
 function armar(E) {
@@ -32,7 +35,7 @@ function armar(E) {
   const $ = (s) => reg.nodos[s] || null;
   const _gestor = { filas: [], pend: {}, sinColumnas: false };
   const _cart = { etrade: null, schwab: null, tasty: null, moomoo: null, enVuelo: {}, firma: '', releer: {} };
-  const M = construir(PUROS.concat(VIVOS), {
+  const M = construir(PUROS.concat(VIVOS, V78_F), {
     $, esc, usd, colUtil, BROKER_NOMBRE, haceCuanto, _gestor, _cart, hoyNY: () => '2026-09-28',
     location: { hash: E.hash }, document: { get visibilityState() { return E.visible; }, querySelector: () => (E.modal ? {} : null) },
     sesionActiva: E.sesion === undefined ? { user: { id: 'u' } } : E.sesion, _hbUltimo: null,

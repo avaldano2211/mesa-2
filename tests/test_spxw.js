@@ -628,7 +628,7 @@ const RANGOS = RC.rangosContextoOrden(EST);   // _ord.ctx.rangos tal como lo arm
         return { data: [], error: null };
       });
       const canal = (nombre) => { const c = { nombre, on() { return c; }, subscribe() { return c; } }; return c; };
-      const mod = C.cargarModuloEntero({ src: './app/main.js?v=77', supabase: { createClient: () => ({ from: sbM.from, channel: canal, auth: { onAuthStateChange() {}, getSession: () => Promise.resolve({ data: { session: null } }) } }) } });
+      const mod = C.cargarModuloEntero({ src: './app/main.js?v=78', supabase: { createClient: () => ({ from: sbM.from, channel: canal, auth: { onAuthStateChange() {}, getSession: () => Promise.resolve({ data: { session: null } }) } }) } });
       assert(mod.cargo, 'main.js carga con el supabase de juguete', mod.error);
       if (mod.cargo) {
         mod.ev("sesionActiva = { user: { id: 'u' } }; _hbUltimo = null;");
@@ -653,14 +653,14 @@ const RANGOS = RC.rangosContextoOrden(EST);   // _ord.ctx.rangos tal como lo arm
     }
   }
 
-  // ════════════════ 9. el módulo entero carga · la versión v77 ════════════════
+  // ════════════════ 9. el módulo entero carga · la versión v78 ════════════════
   {
-    const W = C.cargarModuloEntero({ src: './app/main.js?v=77' });
+    const W = C.cargarModuloEntero({ src: './app/main.js?v=78' });
     assert(W.cargo, 'app/main.js entero se evalúa en el DOM de juguete', W.error);
     const fs = require('fs'), raiz = path.join(path.dirname(process.argv[2]), '..');
     let INDEX = '', SW = '';
     try { INDEX = fs.readFileSync(path.join(raiz, 'index.html'), 'utf8'); SW = fs.readFileSync(path.join(raiz, 'sw.js'), 'utf8'); } catch (_) {}
-    assert(/config\.js\?v=77"/.test(INDEX) && /app\/main\.js\?v=77"/.test(INDEX) && /const VER = 'mesa2-v66';/.test(SW), 'la versión es la v77 (index ?v=77 en config.js y app/main.js, sw mesa2-v66)');
+    assert(/config\.js\?v=78"/.test(INDEX) && /app\/main\.js\?v=78"/.test(INDEX) && /const VER = 'mesa2-v67';/.test(SW), 'la versión es la v78 (index ?v=78 en config.js y app/main.js, sw mesa2-v67)');
   }
   C.resumen();
 })().catch(e => { C.falla('excepción inesperada', String(e && e.stack || e)); C.resumen(); });
