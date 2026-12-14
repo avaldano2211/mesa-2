@@ -10837,13 +10837,14 @@ function rangoDeCtx(rangos, sym) {
 // del contrato, de fills/posiciones y el que nombra el aviso NO cambian. PURAS.
 // v76: spec78 7.2 (auditoría) · la única que JUZGA el símbolo contra el catálogo o la compañía de hoy es avisosOrden. Quedan
 // crudas a propósito las que eligen qué abrir o pintar y solo reciben símbolos del catálogo: abrirChart y elegirFoco (botones
-// de las tarjetas y del Copiloto), el «on» de tarjetaPlanDia y gchSimbolo. Disciplina (reglasRotas, vistaDisciplina) no juzga
+// de las tarjetas y del Copiloto) y el «on» de tarjetaPlanDia (v77: gchSimbolo ya normaliza, ver abajo). Disciplina (reglasRotas, vistaDisciplina) no juzga
 // catálogo ni compañía ni lee ordenes.overrides; la plataforma del día no mira símbolos. Para Andrés, aparte (cambian lo que se
 // guarda, el gráfico o Cuentas): el registro del fill solo ofrece el catálogo (una SPXW solo puede anotarse «SPX») y
-// unirOperaciones / casarCarteraLibro no casan esa SPX a mano con la SPXW del bróker; el gráfico del gestor pide velas de «SPXW».
+// unirOperaciones / casarCarteraLibro no casan esa SPX a mano con la SPXW del bróker; el gráfico del gestor pedía velas de «SPXW»
+// (v77, spec79: ya no — gchSymbolosPos/gchSimbolo/nivelesPosicionesChart/spotDe usan el subyacente SPX).
 // v76: (rev jueces) unirOperaciones SÍ casa ya esa SPX a mano con la SPXW del bróker (2ª pasada con mismoSimbolo, solo si no
 // hubo pareja exacta): era la misma operación contada dos veces en el cupo del día (Disciplina, Copiloto, la orden siguiente)
-// y en Cuentas. Siguen para Andrés: abrirFill (guardar «SPXW» a mano), casarCarteraLibro (cartera vs libro) y el gráfico.
+// y en Cuentas. Siguen para Andrés: abrirFill (guardar «SPXW» a mano) y casarCarteraLibro (cartera vs libro). El gráfico, v77.
 // v76: ¿el símbolo está en la lista (TICKERS)? false sin símbolo o sin lista.
 function simboloEnLista(sym, lista) {
   const s = normSimboloSenal(sym);
