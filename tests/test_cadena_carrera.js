@@ -12,7 +12,7 @@ const C = require(path.join(__dirname, 'casa_pruebas.js'))(process.argv[2], 'tes
 const { FUENTE, assert, igual, construir, esc, BROKER_NOMBRE, nodo, diferido, respirar } = C;
 
 // v79 (spec81): helpers de la cadena de Schwab (condicionales: la suite corre también contra un fuente anterior)
-const V79_F = ['subyacenteSchwab', 'raizContratoSchwab', 'simboloAccionBroker', 'desOsi'].filter(n => new RegExp('\\nfunction ' + n + '\\(').test(C.FUENTE));
+const V79_F = ['subyacenteSchwab', 'raizContratoSchwab', 'simboloAccionBroker', 'desOsi', 'subyacenteEtrade', 'raizContratoEtrade'].filter(n => new RegExp('\\nfunction ' + n + '\\(').test(C.FUENTE));
 const V79_C = /\nconst INDICES_VIVO = /.test(C.FUENTE) ? ['INDICES_VIVO'] : [];
 const HOY = '2026-09-24';
 // respuestas de E*TRADE de juguete (la forma real de /v1/market)

@@ -37,7 +37,7 @@ const V76 = tiene('filaTablaRango') ? ['filaTablaRango', 'rangoDeCtx'] : [];   /
 // v76 (spec78 7): el catálogo y la compañía de hoy se comparan normalizados (sin ellas, 456557f, la suite corre igual y falla)
 const V76S = ['simboloEnLista', 'mismoSimbolo'].filter(tiene);
 const BASE = ['normSimboloSenal', 'rangoValido', 'componerRango'];
-const V79_F = ['subyacenteSchwab', 'raizContratoSchwab', 'simboloAccionBroker', 'desOsi'].filter(tiene);   // v79: spec81 (cadena de Schwab)
+const V79_F = ['subyacenteSchwab', 'raizContratoSchwab', 'simboloAccionBroker', 'desOsi', 'subyacenteEtrade', 'raizContratoEtrade', 'simboloOpcionEtrade', 'claveContrato', 'parsearCotizacionesEtrade', 'markDeCotizacion'].filter(tiene);   // v80: spec82   // v79: spec81 (cadena de Schwab)
 const V79_C = /\nconst INDICES_VIVO = /.test(C.FUENTE) ? ['INDICES_VIVO'] : [];
 const fmtFechaNY = (iso) => new Intl.DateTimeFormat('es-ES', { timeZone: 'America/New_York', day: 'numeric', month: 'short' }).format(new Date(iso));
 const FILA_SPX = [400, 600, 380, 620, '2026-05-19'];
@@ -224,8 +224,8 @@ const RANGOS = RC.rangosContextoOrden(EST);   // _ord.ctx.rangos tal como lo arm
     await contestar(0, { status: 200, data: { QuoteResponse: { QuoteData: [{ All: { lastTrade: 6050, bid: 6049.5, ask: 6050.5 }, quoteStatus: 'REALTIME' }] } } });
     await contestar(1, { status: 200, data: { OptionExpireDateResponse: { ExpirationDate: [{ year: 2026, month: 12, day: 15, expiryType: 'DAILY' }, { year: 2026, month: 12, day: 16, expiryType: 'DAILY' }, { year: 2026, month: 12, day: 18, expiryType: 'WEEKLY' }] } } });
     const q = reg.lecturas[2] && reg.lecturas[2].query;
-    igual([reg.lecturas.slice(0, 2).map(l => /quote\/(\w+)\.json/.exec(l.path) ? /quote\/(\w+)\.json/.exec(l.path)[1] : l.query.symbol), q && q.symbol], [['SPXW', 'SPXW'], 'SPXW'],
-      'la cotización, los vencimientos y la cadena se piden a E*TRADE con «SPXW» (el símbolo de la cadena no cambia)');
+    igual([reg.lecturas.slice(0, 2).map(l => /quote\/(\w+)\.json/.exec(l.path) ? /quote\/(\w+)\.json/.exec(l.path)[1] : l.query.symbol), q && q.symbol], [['SPX', 'SPX'], 'SPX'],
+      'v80 (spec82): la cotización, los vencimientos y la cadena de «SPXW» se piden a E*TRADE con «SPX» (con «SPXW» E*TRADE dice «invalid symbol»)');
     igual(q && [q.expiryYear, q.expiryMonth, q.expiryDay], [2026, 12, 16], 'sin vencimiento en el formulario, el del rango de SPX (exp 12-16 del worker), no el más cercano (12-15)');
     igual(reg.exp.value, '2026-12-16', 'y #oExp lo muestra');
     if (reg.lecturas[2]) await contestar(2, { status: 200, data: { OptionChainResponse: { OptionPair: [], SelectedED: { year: 2026, month: 12, day: 16 }, quoteType: 'REALTIME' } } });
@@ -871,8 +871,8 @@ const RANGOS = RC.rangosContextoOrden(EST);   // _ord.ctx.rangos tal como lo arm
       const h = pint('SPX', 'schwab', { cadenaExp: '2026-12-16', cadena: { estado: 'REALTIME', filas: [], otraRaiz: ['SPXW'] } });
       assert(/En Charles Schwab el vencimiento 2026-12-16 es de «SPXW», no de «SPX» \(otro contrato\)\. <a href="#" onclick="MZ\.cadenaRaiz\('SPXW'\);return false">Cambiar el símbolo a SPXW<\/a>/.test(h),
         'cadena vacía porque la fecha es de SPXW: lo dice y ofrece «Cambiar el símbolo a SPXW»', h);
-      assert(!/cadenaRaiz/.test(pint('SPX', 'etrade', { cadena: { estado: 'REALTIME', filas: [], otraRaiz: ['SPXW'] } })) && !/cadenaRaiz/.test(pint('SPX', 'schwab', { cadena: { estado: 'REALTIME', filas: [], otraRaiz: [] } })),
-        'sin el cambio con E*TRADE o si no hubo otra raíz');
+      assert(/MZ\.cadenaRaiz\('SPXW'\)/.test(pint('SPX', 'etrade', { cadena: { estado: 'REALTIME', filas: [], otraRaiz: ['SPXW'] } })), 'v80 (spec82): el cambio de símbolo también con E*TRADE');
+      assert(!/cadenaRaiz/.test(pint('SPX', 'schwab', { cadena: { estado: 'REALTIME', filas: [], otraRaiz: [] } })), 'sin el cambio si no hubo otra raíz');
       assert(/retrasado — activa cotizaciones en tiempo real en Charles Schwab/.test(pint('SPXW', 'schwab', { cotiz: { last: 6052, estado: 'DELAYED' }, cadena: { estado: 'DELAYED', filas: [{ strike: 6060, call: { bid: 1, ask: 2 }, put: null }] } })),
         '«retrasado» con Schwab manda a activar el tiempo real en Charles Schwab (no en E*TRADE)');
       assert(/retrasado — activa cotizaciones en tiempo real en E\*TRADE/.test(pint('TSLA', 'etrade', { cotiz: { last: 400, estado: 'DELAYED' }, cadena: { estado: 'DELAYED', filas: [{ strike: 400, call: { bid: 1, ask: 2 }, put: null }] } })),

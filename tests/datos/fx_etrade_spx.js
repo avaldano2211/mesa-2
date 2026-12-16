@@ -1,0 +1,69 @@
+// Fixtures que imitan lo comprobado en vivo el 14-dic (hechos 1-4). Cadena de E*TRADE pedida con symbol=SPX.
+'use strict';
+const osi = (root, ymd, t, k) => { const [y, m, d] = ymd.split('-'); return root.padEnd(6, '-') + y.slice(2) + m + d + t + String(Math.round(k * 1000)).padStart(8, '0'); };
+const mes = ['', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+function lado(root, ymd, t, k, bid, sinRaiz) {
+  const [y, m, d] = ymd.split('-').map(Number);
+  const o = { symbol: 'SPX', strikePrice: k, bid, ask: Math.round((bid + 0.8) * 100) / 100, lastPrice: bid, volume: 10, openInterest: 100,
+    displaySymbol: `${root} ${mes[m]} ${d} '${String(y).slice(2)} $${k} ${t === 'C' ? 'Call' : 'Put'}`, OptionGreeks: { delta: t === 'C' ? 0.3 : -0.3 } };
+  if (sinRaiz !== 'sinRoot' && sinRaiz !== 'nada') o.optionRootSymbol = root;
+  if (sinRaiz !== 'nada') o.osiKey = osi(root, ymd, t, k);
+  return o;
+}
+function par(root, ymd, k, bidC, bidP, sinRaiz) { return { Call: lado(root, ymd, 'C', k, bidC, sinRaiz), Put: lado(root, ymd, 'P', k, bidP, sinRaiz) }; }
+// 12-15: 14 pares, todos SPXW. 12-18: 7 strikes × 2 raíces (orden: 'AM' primero o 'PM' primero)
+function cadena(ymd, orden, sinRaiz, conSel) {
+  const [y, m, d] = ymd.split('-').map(Number);
+  const pares = [];
+  if (ymd === '2026-12-18') {
+    for (let i = 0; i < 7; i++) {
+      const k = 6970 + 5 * i;
+      const am = par('SPX', ymd, k, Math.round((82.1 - (k - 6985) * 0.6) * 100) / 100, 60, sinRaiz), pm = par('SPXW', ymd, k, Math.round((87.8 - (k - 6985) * 0.6) * 100) / 100, 64, sinRaiz);
+      if (orden === 'PM') pares.push(pm, am); else pares.push(am, pm);
+    }
+  } else if (ymd === '2028-12-15') {
+    for (let i = 0; i < 14; i++) { const k = 6955 + 5 * i; pares.push(par('SPX', ymd, k, 900 - i, 500, sinRaiz)); }
+  } else {
+    for (let i = 0; i < 14; i++) { const k = 6955 + 5 * i; pares.push(par('SPXW', ymd, k, Math.max(0.05, Math.round((24 - (k - 6990) * 0.5) * 100) / 100), 10, sinRaiz)); }
+  }
+  const R = { OptionPair: pares, quoteType: 'CLOSING', nearPrice: 6990 };
+  if (conSel !== false) R.SelectedED = { year: conSel && conSel.y || y, month: conSel && conSel.m || m, day: conSel && conSel.d || d };
+  return { status: 200, data: { OptionChainResponse: R } };
+}
+const quoteSPX = { status: 200, data: { QuoteResponse: { QuoteData: [{ All: { lastTrade: 6990.12, bid: 0, ask: 0 }, quoteStatus: 'CLOSING', Product: { symbol: 'SPX', securityType: 'INDX' } }] } } };
+const invalido200 = (s) => ({ status: 200, data: { QuoteResponse: { Messages: { Message: [{ description: `${s} is an invalid symbol`, code: 1002, type: 'WARNING' }] } } } });
+const invalido400 = { status: 400, data: { Error: { code: 10033, message: 'The symbol entered is invalid' } } };
+const vencsSPX = { status: 200, data: { OptionExpireDateResponse: { ExpirationDate: [
+  { year: 2026, month: 12, day: 14, expiryType: 'WEEKLY' }, { year: 2026, month: 12, day: 15, expiryType: 'WEEKLY' }, { year: 2026, month: 12, day: 16, expiryType: 'WEEKLY' },
+  { year: 2026, month: 12, day: 17, expiryType: 'WEEKLY' }, { year: 2026, month: 12, day: 18, expiryType: 'MONTHLY' }, { year: 2026, month: 12, day: 21, expiryType: 'WEEKLY' },
+  { year: 2026, month: 12, day: 31, expiryType: 'MONTHEND' }, { year: 2028, month: 12, day: 15, expiryType: 'MONTHLY' }] } } };
+// cotización de UNA opción (detailFlag OPTIONS), formato simboloOpcionEtrade: la RAÍZ va en el primer campo (hecho 4)
+function quoteOpcion(simbolo) {
+  const [root, y, m, d, cp, k] = simbolo.split(':');
+  const ymd = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  const diaria = ymd !== '2026-12-18' && ymd !== '2028-12-15';
+  if (root === 'SPX' && diaria) return invalido200(simbolo);
+  if (root !== 'SPX' && root !== 'SPXW') return invalido200(simbolo);
+  const bid = ymd === '2026-12-18' ? (root === 'SPX' ? 82.1 : 87.8) : 24;
+  return { status: 200, data: { QuoteResponse: { QuoteData: [{ Option: { bid, ask: bid + 0.8, lastTrade: bid, osiKey: osi(root, ymd, cp === 'PUT' ? 'P' : 'C', Number(k)) }, quoteStatus: 'CLOSING', dateTimeUTC: 1797282000,
+    Product: { symbol: root, securityType: 'OPTN', callPut: cp, strikePrice: Number(k), expiryYear: Number(y), expiryMonth: Number(m), expiryDay: Number(d) } }] } } };
+}
+// etRead falso: SPXW es inválido en quote (200 + Messages), optionexpiredate y optionchains (400)
+function etReadFalso(reg, opc) {
+  opc = opc || {};
+  return (cr, p, q) => {
+    reg.push({ path: p, query: q });
+    const mq = /\/v1\/market\/quote\/([^/]+)\.json/.exec(p);
+    if (mq) { const s = decodeURIComponent(mq[1]); if (s.includes(':')) return Promise.resolve(quoteOpcion(s)); return Promise.resolve(s === 'SPX' ? quoteSPX : invalido200(s)); }
+    if (/optionexpiredate/.test(p)) return Promise.resolve(q.symbol === 'SPX' ? vencsSPX : invalido400);
+    if (/optionchains/.test(p)) {
+      if (q.symbol !== 'SPX') return Promise.resolve(invalido400);
+      const ymd = `${q.expiryYear}-${String(q.expiryMonth).padStart(2, '0')}-${String(q.expiryDay).padStart(2, '0')}`;
+      if (opc.vencida === 'error' && ymd < '2026-12-14') return Promise.resolve({ status: 400, data: { Error: { message: 'Invalid expiry date' } } });
+      if (opc.vencida === 'otra' && ymd < '2026-12-14') return Promise.resolve(cadena('2026-12-15', opc.orden, opc.sinRaiz));
+      return Promise.resolve(cadena(ymd, opc.orden, opc.sinRaiz, opc.conSel));
+    }
+    return Promise.resolve({ status: 404, data: {} });
+  };
+}
+module.exports = { osi, par, cadena, quoteSPX, invalido200, invalido400, vencsSPX, quoteOpcion, etReadFalso };
