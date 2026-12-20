@@ -393,7 +393,7 @@ function armarBusqueda(E) {
         'cortarPosicion', 'abrirGtcAutomatico', 'gtcAutoYaAbierto', 'gtcAutoMarcar'], {
         document: doc, sb, $: () => null, localStorage: ls, toast: (m) => reg.toasts.push(m), alert: () => {}, confirm: () => true, ruta: () => {},
         BROKER_NOMBRE: { etrade: 'E*TRADE' }, brokersOperables: () => ['etrade'],
-        cancelarVentasVivas: async () => cancel.promesa, bidDeContrato: async () => 1.2, preSalida: () => ({ limitPrice: 1.5 }),
+        cancelarVentasVivas: async () => cancel.promesa, bidDeContrato: async () => ({ bid: 1.2, estado: 'REALTIME' }), preSalida: () => ({ limitPrice: 1.5 }),   // v80 (spec82 C6): { bid, estado }
         abrirOrden: () => { modal = true; reg.ordenesAbiertas++; }, ordenPreview: async () => {}, ordenPlace: async () => {}, gtcAutoEnviaSola: () => ({ enviar: true }),
         location: { reload: () => reg.reloads++ },
         setTimeout: (f, ms) => { reg.timers.push({ f, ms }); return reg.timers.length; },

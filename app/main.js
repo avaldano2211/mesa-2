@@ -11294,11 +11294,13 @@ function abrirOrden(pre) {
   // operable en este equipo, el formulario lo dice y no deja enviar nada (ni el GTC automático)
   const fijo = !!(pre.posicion_id && pre.broker);
   const broker = fijo ? pre.broker : (pre.broker && ops.includes(pre.broker)) ? pre.broker : ops.includes(ultimo) ? ultimo : (ops[0] || pre.broker || 'etrade');
+  // v80 (spec82 C6): el corte con un bid que no es en vivo (DELAYED, cierre…) lo dice en su cuadro (pre.bidEstado, de cortarPosicion)
+  const avisoBid = (pre.proposito === 'salida_corte' && Number(pre.limitPrice) > 0 && pre.bidEstado != null) ? avisoBidCorte(pre.bidEstado, broker) : '';
   const m = document.createElement('div'); m.className = 'modal'; m.id = 'modalOrden';
   m.innerHTML = `<div class="hoja">
     <div class="fila"><h3 style="margin:0" id="oTitulo">Orden ${esc(BROKER_NOMBRE[broker] || broker)}</h3><span class="fresco" id="oArm"></span></div>
     <div class="mut" id="oSub" style="margin-bottom:4px">${esc(subtituloBroker(broker))}</div>
-    ${pre.proposito === 'salida_corte' ? `<div class="aviso" style="margin-top:2px;background:rgba(242,109,95,.12);border-color:rgba(242,109,95,.45);color:var(--rojo)"><b>Corte</b>: venta de cierre LIMIT DAY al bid${Number(pre.limitPrice) > 0 ? ' ($' + esc(Number(pre.limitPrice).toFixed(2)) + ')' : ': no leí el bid, tócalo en la cadena'}. Tus ventas vivas de esta posición ya están canceladas. Revisa y envía (pide PIN).</div>` : ''}
+    ${pre.proposito === 'salida_corte' ? `<div class="aviso" style="margin-top:2px;background:rgba(242,109,95,.12);border-color:rgba(242,109,95,.45);color:var(--rojo)"><b>Corte</b>: venta de cierre LIMIT DAY al bid${Number(pre.limitPrice) > 0 ? ' ($' + esc(Number(pre.limitPrice).toFixed(2)) + ')' : ': no leí el bid, tócalo en la cadena'}. Tus ventas vivas de esta posición ya están canceladas. Revisa y envía (pide PIN).${avisoBid ? `<div style="margin-top:5px;font-weight:700">⚠ ${esc(avisoBid)}</div>` : ''}</div>` : ''}
     ${pre.proposito === 'venta_gestor' ? `<div class="aviso" style="margin-top:2px"><b>Vender</b> (gestor): venta de cierre LIMIT DAY al mark${Number(pre.limitPrice) > 0 ? ' ($' + esc(Number(pre.limitPrice).toFixed(2)) + ')' : ' (sin mark: tócalo en la cadena)'}, ${esc(Number(pre.cantidad) || 1)} contrato(s). ${pre.canceladas ? 'Tus ventas vivas de esta posición ya están canceladas.' : 'No había ninguna venta viva de esta posición según la Mesa; si la pusiste por fuera, cancélala antes.'} Nada sale sin tu toque y tu PIN.</div>` : ''}
     ${!fijo && ops.length > 1 ? `<label>Bróker</label><select id="oBroker">${ops.map(b => `<option value="${b}" ${b === broker ? 'selected' : ''}>${esc(BROKER_NOMBRE[b] || b)}</option>`).join('')}</select>` : ''}
     <label>Ticker</label>
@@ -12310,13 +12312,14 @@ async function cortarPosicion(posId) {
     if (!confirm(`¿Cortar ${contrato}?\n\nSe cancelan tus ventas vivas de esta posición en ${nombre}, se espera a que ${nombre} confirme la cancelación y se abre la venta al bid (DAY). Nada se envía sin tu toque y tu PIN.`)) return 'cancelado';
     const c = await cancelarVentasVivas(p, contrato, nombre);
     if (c !== 'ok') return c;
-    const bid = await bidDeContrato(p);
+    const lb = await bidDeContrato(p);   // v80 (spec82 C6): { bid, estado } o null
     // jamás encima de otro cuadro (p. ej. una orden abierta mientras se esperaba la cancelación)
     if (document.querySelector('.modal')) {
       alert(`Tus ventas vivas de ${contrato} ya no están activas, pero hay otro cuadro abierto: ciérralo y vuelve a tocar Cortar para abrir la venta al bid.`);
       ruta(); return 'modal_abierto';
     }
-    const pre = preSalida(p, 'salida_corte', bid);
+    const pre = preSalida(p, 'salida_corte', lb ? lb.bid : null);
+    if (lb && pre.limitPrice) pre.bidEstado = String(lb.estado || '');   // v80 (spec82 C6): el formulario avisa si el bid no es en vivo
     abrirOrden(pre);
     toast(pre.limitPrice ? `Corte: venta al bid $${pre.limitPrice.toFixed(2)} — revisa y envía` : 'Corte: no leí el bid — tócalo en la cadena y envía');
     if (pre.limitPrice) {
@@ -12391,16 +12394,20 @@ async function cancelarVentasVivas(p, contrato, nombre) {
   }
 }
 // bid vivo de UN contrato (para la venta del corte) con la sesión del bróker de la posición.
+// v80 (spec82 C6): devuelve { bid, estado } o null sin bid. estado = el quoteStatus de E*TRADE (REALTIME, DELAYED, CLOSING…) o el
+// de la cadena de Schwab (REALTIME / DELAYED; '' si no lo dice). Un bid que no es en vivo NO se tira: el corte lo usa y su
+// formulario lo avisa (avisoBidCorte).
 async function bidDeContrato(p) {
   const brk = p.broker || 'etrade', sym = String(p.symbol || '').toUpperCase(), exp = String(p.expiracion || ''), k = Number(p.strike);
   if (!sym || !/^\d{4}-\d{2}-\d{2}$/.test(exp) || !(k > 0)) return null;
   try {
-    let cad = null;
     if (brk === 'schwab') {
       // v79: spec81 · el índice se pide como «$SPX» y del strike se toma el contrato de la raíz de la posición (SPXW ≠ SPX AM)
       const rc = await conTope(swRead('/marketdata/v1/chains', { symbol: subyacenteSchwab(sym), contractType: p.direccion === 'PUT' ? 'PUT' : 'CALL', strike: k, fromDate: exp, toDate: exp }), 8000, 'sin bid');
       if (rc.status >= 400 || swMensajeError(rc)) return null;
-      cad = parsearCadenaSchwab(rc, sym);
+      const cad = parsearCadenaSchwab(rc, sym);
+      const b = bidDeCadena(cad, k, p.direccion);
+      return b == null ? null : { bid: b, estado: String((cad && cad.estado) || '') };   // v80 (spec82 C6)
     } else {
       // v80 (spec82): el bid del CONTRATO exacto (cotización de opción «raíz:año:mes:día:CALL|PUT:strike», detailFlag OPTIONS, la de
       // cotizarVivo): la raíz va en el primer campo (SPXW ≠ SPX AM, comprobado el 14-dic). Antes: la cadena con la raíz cruda («SPXW»
@@ -12410,10 +12417,19 @@ async function bidDeContrato(p) {
       const r = await conTope(etRead(cr, `/v1/market/quote/${s}.json`, { detailFlag: 'OPTIONS' }), 8000, 'sin bid');
       if (r.status >= 400 || etError(r)) return null;
       const q = parsearCotizacionesEtrade(r, [{ clave }]).por[clave];
-      return (q && q.bid != null && Number(q.bid) > 0) ? Number(q.bid) : null;
+      return (q && q.bid != null && Number(q.bid) > 0) ? { bid: Number(q.bid), estado: String(q.estado || '') } : null;   // v80 (spec82 C6)
     }
-    return bidDeCadena(cad, k, p.direccion);
   } catch (_) { return null; }
+}
+// v80 (spec82 C6): PURA · el aviso del formulario del corte cuando el bid que se leyó NO es en vivo ('' si lo es). estado = el de
+// bidDeContrato. En vivo = cualquier «…REALTIME» (como el «en vivo» de pintarCadena); DELAYED = retrasado; CLOSING / EH_* = mercado
+// cerrado o fuera de horario; sin estado, se dice que el bróker no lo dijo. El bid se usa igual: lo decide Andrés al revisar.
+function avisoBidCorte(estado, broker) {
+  const e = String(estado == null ? '' : estado).trim().toUpperCase(), n = BROKER_NOMBRE[broker || 'etrade'] || String(broker || '');
+  if (/REALTIME/.test(e)) return '';
+  if (/DELAY/.test(e)) return `El bid de ${n} es RETRASADO (DELAYED), no en vivo: míralo en la cadena antes de enviar.`;
+  if (!e) return `${n} no dijo si el bid es en vivo: míralo en la cadena antes de enviar.`;
+  return `El bid de ${n} no es en vivo (${e}: mercado cerrado o fuera de horario): míralo en la cadena antes de enviar.`;
 }
 function bidDeCadena(cad, strike, lado) {
   const fila = (cad && Array.isArray(cad.filas)) ? cad.filas.find(r => Number(r.strike) === Number(strike)) : null;

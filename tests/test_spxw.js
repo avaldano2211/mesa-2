@@ -943,10 +943,11 @@ const RANGOS = RC.rangosContextoOrden(EST);   // _ord.ctx.rangos tal como lo arm
     };
     {
       const { B, reg } = armarBid(cadena3V());
+      // v80 (spec82 C6): bidDeContrato devuelve { bid, estado } (antes el número): mismo bid, y el estado de la cadena de Schwab
       const bid = await B.bidDeContrato({ broker: 'schwab', symbol: 'SPXW', direccion: 'CALL', strike: 6060, expiracion: '2026-12-18' });
-      igual([reg.sw[0] && reg.sw[0].query.symbol, bid], ['$SPX', 20.1], 'el bid del corte de una SPXW por Schwab: pide «$SPX» y usa el bid de la SPXW (20.10), no el del SPX AM (11.10)');
+      igual([reg.sw[0] && reg.sw[0].query.symbol, bid], ['$SPX', { bid: 20.1, estado: 'REALTIME' }], 'el bid del corte de una SPXW por Schwab: pide «$SPX» y usa el bid de la SPXW (20.10), no el del SPX AM (11.10)');
       const { B: B2 } = armarBid(cadena3V());
-      igual(await B2.bidDeContrato({ broker: 'schwab', symbol: 'SPX', direccion: 'PUT', strike: 6060, expiracion: '2026-12-18' }), 25.1, 'y el de un SPX AM, el suyo (PUT 25.10)');
+      igual(await B2.bidDeContrato({ broker: 'schwab', symbol: 'SPX', direccion: 'PUT', strike: 6060, expiracion: '2026-12-18' }), { bid: 25.1, estado: 'REALTIME' }, 'y el de un SPX AM, el suyo (PUT 25.10)');
     }
   }
 

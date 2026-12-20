@@ -260,7 +260,7 @@ function armarCorte(E) {
     document, sb: sb, BROKER_NOMBRE, brokersOperables: () => E.operables, gtcAutoMarcar: (id) => reg.marcados.push(id),
     cancelarOrden: async (id, ext, br, op) => { reg.cancelados.push([br, id, ext, op]); return true; },
     cancelarOrdenSchwab: async (id, ext, op) => { reg.cancelados.push(['schwab', id, ext, op]); return true; },
-    ordenesActualizar: async () => { reg.sync++; }, bidDeContrato: async () => E.bid,
+    ordenesActualizar: async () => { reg.sync++; }, bidDeContrato: async () => (E.bid == null ? null : { bid: E.bid, estado: E.bidEstado == null ? 'REALTIME' : E.bidEstado }),   // v80 (spec82 C6): { bid, estado }
     abrirOrden: (pre) => reg.abiertos.push(pre), ruta: () => reg.rutas++,
     ordenPreview: async () => reg.previews++, ordenPlace: async () => reg.places++, $: () => nodo(),
     // la vista previa automática (900 ms) se captura para dispararla a mano; la pausa entre
@@ -335,6 +335,11 @@ function armarCorte(E) {
     igual(await M.cortarPosicion(5), 'abierta', 'una posición de Schwab se corta igual'); igual(reg.cancelados[0].slice(0, 3), ['schwab', 3, '999'], 'la cancelación va por Schwab'); igual(reg.abiertos[0].broker, 'schwab', 'y la venta al bid sale por Schwab'); }
   { const { M, reg } = armarCorte({ bid: null }); igual(await M.cortarPosicion(5), 'abierta', 'sin ventas vivas se abre la venta directo'); igual(reg.sync, 0, 'sin nada que cancelar no se sincroniza');
     assert(reg.abiertos[0].limitPrice === undefined && /no leí el bid/.test(reg.toasts[reg.toasts.length - 1]), 'sin bid: la venta se abre sin precio y se dice'); igual(reg.timers.length, 0, 'y sin bid no hay vista previa automática'); }
+  // v80 (spec82 C6): un bid que no es en vivo NO se tira: la venta se abre al bid y el formulario recibe su estado (avisoBidCorte)
+  { const { M, reg } = armarCorte({ bidEstado: 'DELAYED' }); igual(await M.cortarPosicion(5), 'abierta', 'bid DELAYED: el corte sigue');
+    igual([reg.abiertos[0].limitPrice, reg.abiertos[0].bidEstado, reg.timers.length], [2.5, 'DELAYED', 1], '(v80) la venta se abre AL BID igual, con su estado para el aviso del formulario, y la vista previa automática sigue (no coloca nada)'); }
+  { const { M, reg } = armarCorte({}); await M.cortarPosicion(5); igual(reg.abiertos[0].bidEstado, 'REALTIME', '(v80) en vivo: el estado viaja igual (el formulario no avisa)'); }
+  { const { M, reg } = armarCorte({ bid: null }); await M.cortarPosicion(5); igual(Object.prototype.hasOwnProperty.call(reg.abiertos[0], 'bidEstado'), false, '(v80) sin bid: sin estado (el formulario ya dice «no leí el bid»)'); }
   // el código del corte jamás coloca una orden
   const cuerpo = C.extraer('cortarPosicion');
   ['ordenPlace(', 'etPost(', 'swPost(', '/etrade/orden/place', '/schwab/orden/place'].forEach(t => assert(!cuerpo.includes(t), 'cortarPosicion no toca «' + t + '»'));

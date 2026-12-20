@@ -154,7 +154,9 @@ const RANGOS = { SPX: { lo: 400, hi: 600, exp: '2026-12-15', fuente: 'tabla' } }
     const casos = [['SPXW', '2026-12-15', 6990, 24], ['SPXW', '2026-12-18', 6985, 87.8], ['SPX', '2026-12-18', 6985, 82.1], ['SPX', '2026-12-15', 6990, null]];
     const out = [];
     for (const [s, e, k] of casos) { reg.length = 0; out.push([await B.bidDeContrato({ broker: 'etrade', symbol: s, expiracion: e, strike: k, direccion: 'CALL' }), reg.map(r => r.path + '|' + r.query.detailFlag).join()]); }
-    igual(out.map(x => x[0]), casos.map(c => c[3]), 'bid del corte: SPXW diaria 24 · SPXW 12-18 PM 87.80 · SPX 12-18 AM 82.10 · «SPX» en una diaria: null (no existe)');
+    // v80 (spec82 C6): { bid, estado } (el fixture contesta CLOSING, como un sábado)
+    igual(out.map(x => x[0] && x[0].bid), casos.map(c => c[3]), 'bid del corte: SPXW diaria 24 · SPXW 12-18 PM 87.80 · SPX 12-18 AM 82.10 · «SPX» en una diaria: null (no existe)');
+    igual(out.map(x => x[0] && x[0].estado), ['CLOSING', 'CLOSING', 'CLOSING', null], '…con el estado de la cotización de E*TRADE (quoteStatus)');
     igual(out[0][1], '/v1/market/quote/SPXW:2026:12:15:CALL:6990.json|OPTIONS', 'se cotiza el contrato exacto con su raíz en el primer campo (detailFlag OPTIONS)');
     const B0 = construir(['bidDeContrato', 'bidDeCadena', 'parsearCadena', 'parsearCadenaSchwab', 'etError', 'swMensajeError', 'simboloOpcionEtrade', 'claveContrato', 'parsearCotizacionesEtrade', 'markDeCotizacion'].concat(BASE),
       { etCreds: () => ({ token: 't' }), etRead: () => Promise.resolve({ status: 200, data: { QuoteResponse: { QuoteData: [{ Option: { bid: 0, ask: 0.05, osiKey: 'SPXW--261215C06990000' }, quoteStatus: 'REALTIME' }] } } }), swRead: () => Promise.reject(new Error('x')), conTope: (p) => p }, { consts: ['num2', 'INDICES_VIVO'] });
@@ -353,5 +355,51 @@ const RANGOS = { SPX: { lo: 400, hi: 600, exp: '2026-12-15', fuente: 'tabla' } }
     const d = armar('SPX', '2026-12-15', { sinRaiz: 'sinOsi' }); await d.M.cargarCadena(false);
     igual([d.o.cadena && d.o.cadena.filas.length, d.o.cadena && d.o.cadena.otraRaiz], [0, ['SPXW']], 'control: la fecha correcta sin osiKey sigue diciendo que es de SPXW (otraRaiz intacta)');
   }
+
+  // ════════ 12. v80 (spec82 C6): el bid del corte por E*TRADE, TSLA de control, y un bid que no es en vivo se usa pero se avisa ════════
+  if (tiene('avisoBidCorte')) {
+    const reg = [];
+    const quoteTsla = (estado, sinIdent) => ({ status: 200, data: { QuoteResponse: { QuoteData: [Object.assign({ Option: Object.assign({ bid: 3.4, ask: 3.6, lastTrade: 3.5 }, sinIdent ? {} : { osiKey: 'TSLA--261218C00452500' }), quoteStatus: estado, dateTimeUTC: 1797282000 },
+      sinIdent ? {} : { Product: { symbol: 'TSLA', securityType: 'OPTN', callPut: 'CALL', strikePrice: 452.5, expiryYear: 2026, expiryMonth: 12, expiryDay: 18 } })] } } });
+    let resp = quoteTsla('REALTIME');
+    const B = construir(['bidDeContrato', 'bidDeCadena', 'parsearCadenaSchwab', 'etError', 'swMensajeError', 'simboloOpcionEtrade', 'claveContrato', 'parsearCotizacionesEtrade', 'markDeCotizacion'].concat(BASE),
+      { etCreds: () => ({ token: 't' }), etRead: (cr, p, q) => { reg.push({ path: p, query: q }); return Promise.resolve(resp); }, swRead: () => Promise.reject(new Error('x')), conTope: (p) => p }, { consts: ['num2', 'INDICES_VIVO'] });
+    const pTsla = { broker: 'etrade', symbol: 'TSLA', expiracion: '2026-12-18', strike: 452.5, direccion: 'CALL' };
+    const r1 = await B.bidDeContrato(pTsla);
+    igual([reg.map(r => r.path + '|' + r.query.detailFlag), r1], [['/v1/market/quote/TSLA:2026:12:18:CALL:452.5.json|OPTIONS'], { bid: 3.4, estado: 'REALTIME' }],
+      'control TSLA: el corte de TODA posición de E*TRADE cotiza su contrato exacto («TSLA:2026:12:18:CALL:452.5», detailFlag OPTIONS) y usa su bid');
+    resp = quoteTsla('DELAYED');
+    igual(await B.bidDeContrato(pTsla), { bid: 3.4, estado: 'DELAYED' }, 'una cotización DELAYED NO se tira: el bid se conserva con su estado (el formulario avisa)');
+    resp = quoteTsla('REALTIME', true);
+    igual(await B.bidDeContrato(pTsla), { bid: 3.4, estado: 'REALTIME' }, 'sin osiKey ni Product en la respuesta: se casa por posición con el contrato pedido (pedidos)');
+    resp = { status: 200, data: { QuoteResponse: { Messages: { Message: [{ description: 'TSLA:2026:12:18:CALL:452.5 is an invalid symbol' }] } } } };
+    igual(await B.bidDeContrato(pTsla), null, 'un símbolo inválido (200 + Messages): sin bid (null)');
+    // el aviso del formulario
+    const AB = construir(['avisoBidCorte'], { BROKER_NOMBRE });
+    igual(['REALTIME', 'INDICATIVE_REALTIME', 'EH_REALTIME', 'realtime'].map(e => AB.avisoBidCorte(e, 'etrade')), ['', '', '', ''], 'en vivo (cualquier …REALTIME): sin aviso');
+    igual([AB.avisoBidCorte('DELAYED', 'etrade'), AB.avisoBidCorte('CLOSING', 'etrade'), AB.avisoBidCorte('', 'etrade'), AB.avisoBidCorte('DELAYED', 'schwab')],
+      ['El bid de E*TRADE es RETRASADO (DELAYED), no en vivo: míralo en la cadena antes de enviar.', 'El bid de E*TRADE no es en vivo (CLOSING: mercado cerrado o fuera de horario): míralo en la cadena antes de enviar.',
+        'E*TRADE no dijo si el bid es en vivo: míralo en la cadena antes de enviar.', 'El bid de Charles Schwab es RETRASADO (DELAYED), no en vivo: míralo en la cadena antes de enviar.'],
+    'DELAYED: «RETRASADO»; CLOSING/EH_*: no es en vivo (mercado cerrado); sin estado: el bróker no lo dijo; Schwab con su nombre');
+    // el formulario REAL del corte (módulo entero): el aviso va dentro del cuadro rojo del corte, y solo cuando hace falta
+    const W = C.cargarModuloEntero({ src: './app/main.js?v=80' });
+    if (W.cargo) {
+      const hoja = (pre) => {
+        const creados = [];
+        W.win.document.createElement = () => { const n = nodo(); creados.push(n); return n; };
+        W.win.document.querySelector = () => nodo({ options: [] });
+        W.ev(`abrirOrden(${JSON.stringify(pre)})`);
+        const m = creados.find(n => n.id === 'modalOrden'); return m ? m.innerHTML : '';
+      };
+      const corte = (x) => Object.assign({ proposito: 'salida_corte', posicion_id: 5, broker: 'etrade', symbol: 'TSLA', direccion: 'CALL', strike: 452.5, expiracion: '2026-12-18', accion: 'venta', cantidad: 1,
+        orderTerm: 'DAY', priceType: 'LIMIT', limitPrice: 3.4 }, x || {});
+      const hD = hoja(corte({ bidEstado: 'DELAYED' }));
+      assert(/<b>Corte<\/b>: venta de cierre LIMIT DAY al bid \(\$3\.40\)\.[^<]*<div style="margin-top:5px;font-weight:700">⚠ El bid de E\*TRADE es RETRASADO \(DELAYED\), no en vivo: míralo en la cadena antes de enviar\.<\/div><\/div>/.test(hD),
+        'formulario del corte con bid DELAYED: «⚠ El bid de E*TRADE es RETRASADO (DELAYED)…» dentro del cuadro del corte', hD.slice(0, 900));
+      const hR = hoja(corte({ bidEstado: 'REALTIME' })), hN = hoja(corte({})), hG = hoja(corte({ proposito: 'salida_gtc', bidEstado: 'DELAYED' })), hS = hoja(corte({ limitPrice: undefined, bidEstado: 'DELAYED' }));
+      assert(/<b>Corte<\/b>/.test(hR) && ![hR, hN, hG, hS].some(h => /⚠ El bid|no dijo si el bid/.test(h)), 'sin aviso: bid en vivo, sin estado (otras rutas), una GTC o un corte sin bid');
+      W.ev('cerrarOrden()');
+    } else C.falla('el módulo entero no cargó', W.error);
+  } else C.falla('avisoBidCorte no existe', 'falta C6 (spec82)');
   C.resumen();
 })().catch(e => { C.falla('excepción inesperada', String(e && e.stack || e)); C.resumen(); });
