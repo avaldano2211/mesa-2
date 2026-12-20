@@ -1,0 +1,606 @@
+#!/usr/bin/env node
+/* Pruebas de la v81 · spec83 F1 · la APP del motor de la Mac (diseño §9.1, contrato motor/CONTRATO.md versión 1):
+   el ticket y lo que va bajo el botón (P36), COMPRAR en gris con su motivo (P7, P26, sesión de E*TRADE, operación abierta,
+   horario, sin latido), el panel de la operación (niveles en centavos, % y $ sobre el bid), los ajustes con «Aplicar» y
+   «esto vende ya» (segundo toque con confirmo_venta y un comando_id NUEVO), el registro en vivo, la barra del motor con
+   «MOTOR SIN LATIDO, VENDE TÚ» a los 10 s, la sesión de E*TRADE al motor (al entrar o renovar) y «borrar sesión del servidor»,
+   la app sin consultar E*TRADE con una operación del motor abierta, HUÉRFANA (retoma / ya vendí), el registro del equipo con
+   PIN y firma ECDSA P-256 (P32), «ya desbloqueé moomoo» con los días de OpenD (P26), las posiciones del motor sin GTC
+   automática ni «Orden lista» ni adopción, y MOTOR_ACTIVO = false = la app de la v80 (salvo P33, la regla de las 10:30).
+   El motor NO existe aquí: todo va con dobles (ni red, ni OpenD, ni E*TRADE, ni Supabase). Funciones REALES del fuente.
+   Uso: node test_motor.js ../app/main.js */
+'use strict';
+const path = require('path');
+const fs = require('fs');
+const nodeCrypto = require('crypto');
+const { execFileSync } = require('child_process');
+const C = require(path.join(__dirname, 'casa_pruebas.js'))(process.argv[2], 'test_motor.js');
+const { FUENTE, assert, igual, construir, extraer, esc, localStorageFalso, nodo, respirar } = C;
+const RAIZ = path.resolve(path.dirname(path.resolve(process.argv[2] || '../app/main.js')), '..');
+const wc = globalThis.crypto;
+
+const CONSTS = ['MOTOR_BASE', 'MOTOR_ORIGEN', 'MOTOR_CONTRATO', 'MOTOR_PREAMBULO', 'MOTOR_SIN_LATIDO_MS', 'MOTOR_FLUJO_MUDO_MS', 'MOTOR_SALUD_TOPE_MS',
+  'MOTOR_TOPE_MS', 'MOTOR_RESERVA_ESPERA_MS', 'MOTOR_EVENTOS_MAX', 'MOTOR_ESTADOS', 'MOTOR_TERMINALES', 'MOTOR_TEXTO_ESTADO', 'MOTOR_CON_SALIR', 'MOTOR_BROKERS',
+  'MOTOR_BROKER_TXT', 'MOTOR_MODOS', 'MOTOR_ENTORNO_TXT', 'MOTOR_AJUSTES_FABRICA', 'MOTOR_LIMITES', 'MOTOR_MOTIVOS', 'MOTOR_CIERRE', 'MOTOR_HUERFANA',
+  'MOTOR_ALARMAS', 'MOTOR_ERRORES', 'MOTOR_TXT_APP', 'MOTOR_K', 'MOTOR_IDB', 'MOTOR_TXT_DEL_MOTOR', 'TAB_MOTOR', 'TABS'];
+const PURAS = ['motorActivo', 'motorNoTerminal', 'motorFmtC', 'motorFmtPrima', 'motorFmtMc', 'motorFmtPbs', 'motorMontoC', 'motorStrikeTxt', 'motorOcc',
+  'motorOccDe', 'motorContratoTxt', 'motorTextoFirma', 'motorB64url', 'motorCodigoNorm', 'motorValidarAjustes', 'motorTextoRespuesta', 'motorParsearNdjson',
+  'motorAplicarLinea', 'motorPonAlarma', 'motorAlarmasVigentes', 'motorContratosVivos', 'motorPoseeContrato', 'motorLatidoMs', 'motorSinLatido', 'motorOpVista',
+  'motorDesbloqueoTxt', 'motorTickersTabla', 'motorComprarEstado', 'motorSaltadoTxt', 'motorBajoBotonHtml', 'motorBotonComprarHtml', 'motorTicketHtml',
+  'motorSobreBid', 'motorNivelesHtml', 'motorPanelHtml', 'motorAjustesHtml', 'motorHoraMs', 'motorRegistroHtml', 'motorHuerfanaHtml', 'motorAlarmasHtml',
+  'motorBarraHtml', 'motorAccesosHtml', 'motorTarjetaDelMotor', 'motorNotaOrdenLista', 'tabsNav', 'motorEsDelMotor', 'motorFiltrarPosiciones',
+  'motorSenalDelMotor', 'motorBloqueaEtradeApp', 'motorRespuestaBloqueoEt', 'motorPruebaEquipo', 'motorFirmar', 'motorJwkPublica', 'motorUuid'];
+const estadoVacio = () => ({ alcanzable: null, estado: null, accesos: null, arranqueId: null, seq: 0, op: null, precio: null, preparadoId: null, candidato: null,
+  saltados: [], prepMotivo: null, prepTexto: null, eventos: [], alarmas: [], ultimoLatidoMs: null, flujo: null, sb: { latido: null, op: null, dia: null, ts: 0 },
+  equipo: null, ticket: null, ajEdit: null, ajErr: '', aplicarPend: null, huErr: '', enVuelo: {}, etArranque: null, sonadas: {}, estadoMs: 0 });
+// Las puras con su interruptor (activo = window.MESA2.MOTOR_ACTIVO) y su estado en memoria
+function mk(activo, m) {
+  const win = { MESA2: activo === undefined ? {} : { MOTOR_ACTIVO: activo } };
+  const _motor = m || estadoVacio();
+  const P = construir(PURAS, { esc, window: win, _motor }, { consts: CONSTS });
+  P.win = win; P._motor = _motor;
+  return P;
+}
+const P = mk(true);
+const OCC = 'TSLA  261221C00500000';
+const opAbierta = (x) => Object.assign({ id: 'op1', broker: 'moomoo', simbolo: 'TSLA', raiz: 'TSLA', lado: 'CALL', vencimiento: '2026-12-21', strike_c: 50000, occ: OCC,
+  contratos_llenos: 2, contratos_pedidos: 2, suma_compra_c: 284, precio_compra_mc: 142000, modo: 'TRAILING', sl_pct: 50, act_pct: 40, trail_pct: 30, esc_bajo: 40, esc_alto: 50,
+  max_bid_c: 300, armado: true, sl_c: 71, piso_c: 199, nivel_c: 210, tp_c: 213, estado: 'ABIERTA', version: 3 }, x || {});
+
+// ════════════════ 1. los textos y números del contrato: copia fiel de motor/mesa2motor/contrato.py ════════════════
+{
+  igual([P.MOTOR_BASE, P.MOTOR_ORIGEN, P.MOTOR_CONTRATO, P.MOTOR_PREAMBULO, P.MOTOR_SIN_LATIDO_MS, P.MOTOR_FLUJO_MUDO_MS, P.MOTOR_RESERVA_ESPERA_MS],
+    ['http://127.0.0.1:8790', 'https://avaldano2211.github.io', 1, 'MESA2-MOTOR-V1', 10000, 6000, 10000], 'base 127.0.0.1:8790, Origin exacto, contrato 1, preámbulo, 10 s sin latido, 6 s de flujo mudo, 10 s de reserva');
+  igual(P.MOTOR_ESTADOS, ['ELIGIENDO', 'COMPRANDO', 'CANCELANDO_COMPRA', 'ABIERTA', 'VENDIENDO', 'CERRADA', 'ERROR', 'HUERFANA'], 'los 8 estados');
+  igual(P.MOTOR_AJUSTES_FABRICA, { modo: 'TRAILING', sl_pct: 50, act_pct: 40, trail_pct: 30, esc_bajo: 40, esc_alto: 50 }, 'ajustes de fábrica (spec83 (9), P24, P25)');
+  const PY = path.resolve(RAIZ, '..', 'wt-motor', 'motor', 'mesa2motor', 'contrato.py');
+  if (fs.existsSync(PY)) {
+    const py = fs.readFileSync(PY, 'utf8');
+    const dic = (nombre) => {
+      const i = py.indexOf('\n' + nombre + ' = {'); if (i < 0) return null;
+      const f = py.indexOf('\n}', i); const cuerpo = py.slice(i, f);
+      const out = {}; const re = /"(\w+)":\s*\(?(?:\d+,\s*)?"((?:[^"\\]|\\.)*)"/g; let m;
+      while ((m = re.exec(cuerpo))) out[m[1]] = m[2];
+      return out;
+    };
+    const motivos = Object.assign({}, dic('MOTIVOS_NO_COMPRA'), dic('MOTIVOS_OTROS'));
+    igual(P.MOTOR_MOTIVOS, motivos, 'MOTIVOS (no compra + otros) = contrato.py, texto por texto');
+    igual(P.MOTOR_CIERRE, dic('MOTIVOS_CIERRE'), 'MOTIVOS_CIERRE = contrato.py');
+    igual(P.MOTOR_HUERFANA, dic('MOTIVOS_HUERFANA'), 'MOTIVOS_HUERFANA = contrato.py');
+    igual(P.MOTOR_ALARMAS, dic('ALARMAS'), 'ALARMAS = contrato.py');
+    igual(P.MOTOR_ERRORES, dic('ERRORES_HTTP'), 'ERRORES_HTTP (textos) = contrato.py');
+    igual(P.MOTOR_TEXTO_ESTADO, dic('TEXTO_ESTADO'), 'TEXTO_ESTADO = contrato.py');
+    assert(/PUERTO = 8790/.test(py) && /ORIGEN_APP = "https:\/\/avaldano2211\.github\.io"/.test(py) && /PREAMBULO_FIRMA = "MESA2-MOTOR-V1"/.test(py), 'puerto, origen y preámbulo iguales que el motor');
+  } else console.log('nota: sin ../wt-motor/motor/mesa2motor/contrato.py: se omite la comparación texto por texto');
+}
+
+// ════════════════ 2. formatos ENTEROS (centavos, milésimas de centavo, puntos básicos) y el OCC ════════════════
+{
+  igual([P.motorFmtC(142), P.motorFmtC(-5), P.motorFmtC(123456), P.motorFmtC(0), P.motorFmtC(1.5), P.motorFmtC(null)], ['$1.42', '-$0.05', '$1,234.56', '$0.00', '—', '—'], 'motorFmtC: centavos enteros → $ (no enteros: —)');
+  igual([P.motorFmtPrima(142), P.motorFmtPrima(7), P.motorFmtMc(142000), P.motorFmtMc(142333), P.motorFmtMc(100), P.motorFmtMc(1.2)], ['1.42', '0.07', '1.42', '1.4233', '0.0010', '—'], 'prima y milésimas de centavo (4 decimales, truncado)');
+  igual([P.motorFmtPbs(1234), P.motorFmtPbs(-500), P.motorFmtPbs(0), P.motorFmtPbs(1200, true), P.motorFmtPbs(1250, true), P.motorFmtPbs(5)], ['+12.34 %', '-5 %', '0 %', '12 %', '12.5 %', '+0.05 %'], 'puntos básicos → %');
+  igual(['500', '500.5', '$1,250.00', '1250,50', ' 75 ', 'abc', '0', '1.234', '-5', '', '12345678'].map(P.motorMontoC),
+    [50000, 50050, 125000, 125050, 7500, null, null, null, null, null, null], 'motorMontoC: el monto tecleado → centavos enteros (sin parseFloat)');
+  assert(['500', '500.5', '1250,50'].map(P.motorMontoC).every(Number.isInteger), 'motorMontoC siempre entero');
+  igual(['0.29', '1.15', '4.35', '1,000.07'].map(P.motorMontoC), [29, 115, 435, 100007], 'centavos exactos donde la coma flotante falla (0.29 × 100 = 28.999…)');
+  igual([P.motorStrikeTxt(50000), P.motorStrikeTxt(50250), P.motorStrikeTxt(50025), P.motorStrikeTxt(0)], ['500', '502.5', '500.25', '—'], 'strike en centavos → texto');
+  igual(P.motorOcc('TSLA', '2026-12-21', 'CALL', 50000), OCC, 'OCC: raíz a 6 + AAMMDD + C + strike × 1000 a 8 dígitos');
+  igual([P.motorOcc('SPX', '2026-12-21', 'PUT', 585000), P.motorOcc('spxw', '2026-12-21', 'P', 585000), P.motorOcc('TSLA', '2026-12-21', 'PUT', 50250)],
+    ['SPXW  261221P05850000', 'SPXW  261221P05850000', 'TSLA  261221P00502500'], 'OCC: SPX y SPXW → SPXW; PUT con medio dólar');
+  igual(P.motorOcc('TSLA', '2026-12-21', 'CALL', 50000).length, 21, 'OCC de 21 caracteres');
+  igual([P.motorOcc('TSLA', 'mañana', 'CALL', 50000), P.motorOcc('TSLA', '2026-12-21', 'X', 50000), P.motorOcc('TSLA', '2026-12-21', 'CALL', 0)], [null, null, null], 'OCC inválido → null');
+  igual(P.motorOccDe({ symbol: 'TSLA', expiracion: '2026-12-21', direccion: 'CALL', strike: 500 }), OCC, 'motorOccDe: la posición de la app (strike en dólares) → el mismo OCC');
+  igual(P.motorOccDe({ symbol: 'SPXW', exp: '2026-12-21', direccion: 'put', strike: '5850' }), 'SPXW  261221P05850000', 'motorOccDe con exp y strike en texto');
+  igual(P.motorContratoTxt({ simbolo: 'TSLA', raiz: 'TSLA', lado: 'CALL', strike_c: 50000, vencimiento: '2026-12-21', es_0dte: true }), 'TSLA 500 C · 21-dic (0DTE)', 'contrato en texto');
+}
+
+// ════════════════ 3. firma del equipo (P32): texto firmado, ECDSA P-256 IEEE P1363 en base64url, cabeceras, prueba HMAC ════════════════
+(async () => {
+  igual(P.motorTextoFirma('POST', '/motor/comprar', 1766300000000, 'c-1', 'ab12'), 'MESA2-MOTOR-V1\nPOST\n/motor/comprar\n1766300000000\nc-1\nab12', 'texto firmado: 6 líneas, sin salto final');
+  igual(P.motorTextoFirma('GET', '/motor/registro?operacion_id=x&desde_seq=0', 5, null, 'e3'), 'MESA2-MOTOR-V1\nGET\n/motor/registro?operacion_id=x&desde_seq=0\n5\n\ne3', 'GET: la ruta con la query y comando_id vacío');
+  igual([P.motorB64url(new Uint8Array([251, 255, 0])), P.motorB64url(new Uint8Array([1]))], ['-_8A', 'AQ'], 'base64url sin relleno');
+  const par = await wc.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']);
+  const txt = P.motorTextoFirma('POST', '/motor/salir_ya', 123, 'c-9', 'ff');
+  const f = await P.motorFirmar(par.privateKey, txt);
+  assert(/^[A-Za-z0-9_-]{86}$/.test(f), 'firma: 64 bytes (r‖s) en base64url = 86 caracteres sin relleno', f);
+  const bytes = Buffer.from(f.replace(/-/g, '+').replace(/_/g, '/'), 'base64');
+  igual(bytes.length, 64, 'IEEE P1363: 64 bytes');
+  assert(await wc.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, par.publicKey, bytes, new TextEncoder().encode(txt)), 'la firma se verifica con la clave pública');
+  const jwk = await P.motorJwkPublica(par.publicKey);
+  igual(Object.keys(jwk).sort(), ['crv', 'kty', 'x', 'y'], 'la clave pública que se registra: solo kty, crv, x, y (sin d)');
+  igual([jwk.kty, jwk.crv], ['EC', 'P-256'], 'EC P-256');
+  // cabeceras: motorCabeceras con el equipo en memoria y la sesión de la Mesa
+  const m = estadoVacio(); m.equipo = { id: 'eq-1', nombre: 'Mac', par };
+  const S = construir(['motorCabeceras', 'motorTextoFirma', 'motorFirmar', 'motorB64url', 'sha256Hex'], { _motor: m, sesionActiva: { access_token: 'JWT' }, window: { crypto: wc } }, { consts: ['MOTOR_PREAMBULO', 'MOTOR_TXT_APP'] });
+  const cuerpo = JSON.stringify({ comando_id: 'c-77', operacion_id: 'op1' });
+  const h = await S.motorCabeceras('POST', '/motor/salir_ya', cuerpo, 'firma');
+  igual([h.Authorization, h['X-Mesa-Equipo'], h['Content-Type'], /^\d{13}$/.test(h['X-Mesa-Ts'])], ['Bearer JWT', 'eq-1', 'application/json', true], 'cabeceras: Bearer, X-Mesa-Equipo, X-Mesa-Ts en ms');
+  const sha = nodeCrypto.createHash('sha256').update(cuerpo).digest('hex');
+  const esperado = `MESA2-MOTOR-V1\nPOST\n/motor/salir_ya\n${h['X-Mesa-Ts']}\nc-77\n${sha}`;
+  assert(await wc.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, par.publicKey, Buffer.from(h['X-Mesa-Firma'].replace(/-/g, '+').replace(/_/g, '/'), 'base64'), new TextEncoder().encode(esperado)),
+    'X-Mesa-Firma firma el texto del contrato con el comando_id del cuerpo y el sha256 hex del cuerpo');
+  const hj = await S.motorCabeceras('POST', '/motor/equipos/codigo', '{}', 'jwt');
+  igual([hj.Authorization, 'X-Mesa-Firma' in hj], ['Bearer JWT', false], 'nivel jwt: sin firma');
+  const hp = await S.motorCabeceras('GET', '/motor/salud', '', 'publica');
+  igual('Authorization' in hp, false, 'salud: pública, sin datos');
+  m.equipo = null;
+  let lanzo = false; try { await S.motorCabeceras('POST', '/motor/comprar', '{}', 'firma'); } catch (e) { lanzo = /Registra este equipo/.test(e.message); }
+  assert(lanzo, 'sin equipo registrado no se firma (y no sale la petición)');
+  // código de emparejamiento y prueba HMAC (CONTRATO §2.4)
+  igual([P.motorCodigoNorm('abcd-efgh'), P.motorCodigoNorm(' 2345 6789 '), P.motorCodigoNorm('ABCD-EFGI'), P.motorCodigoNorm('ABCDEFG'), P.motorCodigoNorm('ABCDEFGU')],
+    ['ABCDEFGH', '23456789', null, null, null], 'código: 8 de Crockford (sin I L O U), con o sin guion');
+  const pr = await P.motorPruebaEquipo('abcd-efgh', 'XX', 'YY');
+  const prN = nodeCrypto.createHmac('sha256', 'ABCDEFGH').update('MESA2-EQUIPO-V1\nXX\nYY').digest('base64url');
+  igual(pr, prN, 'prueba = base64url(HMAC-SHA256(código en mayúsculas sin guion, "MESA2-EQUIPO-V1\\n"+x+"\\n"+y))');
+})().then(seguir).catch(e => { C.falla('excepción en §3: ' + (e && e.stack)); seguir(); });
+
+async function seguir() {
+// ════════════════ 4. ajustes: límites del contrato (§3.4, P25) ════════════════
+{
+  const F = P.MOTOR_AJUSTES_FABRICA;
+  igual(P.motorValidarAjustes(F), { ok: true, ajustes: F }, 'de fábrica: válidos');
+  const mal = (cambio) => P.motorValidarAjustes(Object.assign({}, F, cambio));
+  igual([mal({ sl_pct: 0 }).campo, mal({ sl_pct: 100 }).campo, mal({ act_pct: 39 }).campo, mal({ trail_pct: 96 }).campo, mal({ trail_pct: 0 }).campo,
+    mal({ esc_bajo: 39 }).campo, mal({ esc_alto: 40 }).campo, mal({ esc_alto: 45, esc_bajo: 45 }).campo, mal({ modo: 'OTRO' }).campo, mal({ sl_pct: 50.5 }).campo],
+    ['sl_pct', 'sl_pct', 'act_pct', 'trail_pct', 'trail_pct', 'esc_bajo', 'esc_alto', 'esc_alto', 'modo', 'sl_pct'], 'fuera de rango: el campo que falla');
+  igual(mal({ sl_pct: '45', modo: 'ESCALON' }).ajustes, Object.assign({}, F, { sl_pct: 45, modo: 'ESCALON' }), 'texto «45» → entero 45');
+  assert(/Activación y piso: 40 % o más/.test(mal({ act_pct: 30 }).texto), 'el texto del límite (P25: activación ≥ 40)');
+}
+
+// ════════════════ 5. el flujo NDJSON y el reductor ════════════════
+{
+  const r = P.motorParsearNdjson('{"tipo":"latido","seq":1}\n{"tipo":"hola"}\nbasura\n{"tipo":"prec');
+  igual([r.lineas.map(l => l.tipo), r.resto], [['latido', 'hola'], '{"tipo":"prec'], 'NDJSON: líneas completas, la basura se ignora, el trozo sin terminar queda en resto');
+  const m = estadoVacio();
+  P.motorAplicarLinea(m, { tipo: 'hola', seq: 1, arranque_id: 'A1', estado: { motor: { listo: true }, accesos: { opend: 'CONECTADO' }, operacion: opAbierta() } }, 1000);
+  igual([m.arranqueId, m.seq, m.op.id, m.accesos.opend, m.ultimoLatidoMs], ['A1', 1, 'op1', 'CONECTADO', 1000], 'hola: arranque, estado, accesos y operación');
+  P.motorAplicarLinea(m, { tipo: 'operacion', seq: 2, operacion: opAbierta({ version: 2, nivel_c: 1 }) }, 1100);
+  igual(m.op.nivel_c, 210, 'una OPERACION de versión vieja no pisa la nueva');
+  P.motorAplicarLinea(m, { tipo: 'operacion', seq: 3, operacion: opAbierta({ version: 4, nivel_c: 220 }) }, 1200);
+  igual(m.op.nivel_c, 220, 'la versión nueva sí');
+  P.motorAplicarLinea(m, { tipo: 'evento', seq: 4, evento: { seq: 4, ts: '2026-12-21T14:31:02.123Z', tipo: 'NIVEL', texto: 'nivel 2.20' } }, 1300);
+  P.motorAplicarLinea(m, { tipo: 'evento', seq: 4, evento: { seq: 4, ts: '2026-12-21T14:31:02.123Z', tipo: 'NIVEL', texto: 'nivel 2.20' } }, 1300);
+  igual(m.eventos.length, 1, 'evento repetido (reconexión con desde_seq): una vez');
+  P.motorAplicarLinea(m, { tipo: 'precio', operacion_id: 'otra', bid_c: 1 }, 1400);
+  igual(m.precio, null, 'precio de otra operación: no se pinta');
+  P.motorAplicarLinea(m, { tipo: 'precio', operacion_id: 'op1', occ: OCC, bid_c: 150, ask_c: 155, valido: true, edad_ms: 300, fuente: 'opend', pct_bid_pbs: 563, ganancia_bid_c: 1600 }, 1500);
+  igual(m.precio.bid_c, 150, 'precio de la operación: sí');
+  m.preparadoId = 'P1';
+  P.motorAplicarLinea(m, { tipo: 'candidato', preparado_id: 'P0', candidato: { occ: 'X' }, saltados: [] }, 1600);
+  igual(m.candidato, null, 'candidato de otro preparado: no');
+  P.motorAplicarLinea(m, { tipo: 'candidato', preparado_id: 'P1', candidato: null, saltados: [{ strike_c: 50000, motivo: 'spread', spread_pbs: 1200 }], motivo: 'spread_alto', texto: 'Todos…' }, 1700);
+  igual([m.candidato, m.saltados.length, m.prepMotivo], [null, 1, 'spread_alto'], 'candidato del preparado vigente (con motivo y saltados)');
+  P.motorAplicarLinea(m, { tipo: 'alarma', codigo: 'VENTA_EN_ESPERA', texto: 'Venta en espera por el límite de moomoo (3 s).', urgente: false, operacion_id: 'op1' }, 1800);
+  P.motorAplicarLinea(m, { tipo: 'mac_a_dormir', operacion_id: 'op1', estado: 'ABIERTA' }, 1900);
+  igual(P.motorAlarmasVigentes(m).map(a => [a.codigo, a.urgente]), [['VENTA_EN_ESPERA', false], ['MAC_A_DORMIR', true]], 'alarmas: venta en espera y LA MAC SE VA A DORMIR (urgente)');
+  igual(P.motorAlarmasHtml(P.motorAlarmasVigentes(m)).includes('LA MAC SE VA A DORMIR CON UNA OPERACIÓN ABIERTA'), true, 'MAC_A_DORMIR en grande');
+  P.motorAplicarLinea(m, { tipo: 'mac_a_dormir', operacion_id: null, estado: null }, 1950);
+  igual(P.motorAlarmasVigentes(m).length, 2, 'mac_a_dormir sin operación: sin alarma');
+  P.motorAplicarLinea(m, { tipo: 'operacion', operacion: opAbierta({ version: 9, estado: 'CERRADA', motivo_cierre: 'TRAILING' }) }, 2000);
+  igual(P.motorAlarmasVigentes(m).length, 0, 'operación cerrada: sus alarmas ya no se enseñan');
+  P.motorAplicarLinea(m, { tipo: 'hola', arranque_id: 'A2', estado: { operacion: null } }, 2100);
+  igual([m.arranqueId, m.eventos.length], ['A2', 0], 'arranque nuevo del motor: el registro empieza de cero');
+  // registro en vivo: lo más nuevo arriba, hora NY con milisegundos
+  const html = P.motorRegistroHtml([{ ts: '2026-12-21T14:31:02.123Z', tipo: 'COMPRA', texto: 'primero' }, { ts: '2026-12-21T14:31:05.000Z', tipo: 'ALARMA', texto: 'segundo' }]);
+  assert(html.indexOf('segundo') < html.indexOf('primero') && html.includes('09:31:02.123') && html.includes('mtrojo'), 'registro: nuevo arriba, hora NY con ms, ALARMA en rojo');
+}
+
+// ════════════════ 6. «MOTOR SIN LATIDO, VENDE TÚ» a los 10 s con una operación abierta ════════════════
+{
+  const t = 1766300000000, op = opAbierta();
+  igual([P.motorSinLatido(op, t - 10000, t), P.motorSinLatido(op, t - 10001, t), P.motorSinLatido(op, null, t), P.motorSinLatido(opAbierta({ estado: 'CERRADA' }), t - 60000, t),
+    P.motorSinLatido(null, null, t), P.motorSinLatido(opAbierta({ estado: 'HUERFANA' }), t - 20000, t)], [false, true, true, false, false, true], 'banner: > 10 s y operación no terminal');
+  const b = (x) => P.motorBarraHtml(Object.assign({ activo: true, alcanzable: true, conFlujo: true, latidoMs: t - 11000, ahoraMs: t, op }, x));
+  assert(b({}).includes('MOTOR SIN LATIDO, VENDE TÚ') && b({}).includes('11 s') && b({}).includes('moomoo'), 'barra: el banner con los segundos y el bróker');
+  assert(!b({ latidoMs: t - 2000 }).includes('MOTOR SIN LATIDO'), 'con latido: sin banner');
+  assert(!b({ op: null }).includes('MOTOR SIN LATIDO'), 'sin operación: sin banner (aunque no haya latido)');
+  igual(b({ activo: false }), '', 'interruptor apagado: ni barra');
+  const m = estadoVacio(); m.ultimoLatidoMs = t - 9000; m.sb.latido = { ts: new Date(t - 3000).toISOString() };
+  igual(P.motorLatidoMs(m), t - 3000, 'el latido más reciente: el del flujo o el de motor_latido (iPhone)');
+  assert(b({ alcanzable: false, conFlujo: false, deSupabase: true, latidoMs: t - 3000 }).includes('visto por Supabase'), 'iPhone: vivo visto por Supabase');
+}
+
+// ════════════════ 7. COMPRAR en gris, cada caso con su motivo (diseño §9.1) ════════════════
+{
+  const pcOk = { moomoo: { ok: true }, etrade: { ok: true } };
+  const base = { activo: true, alcanzable: true, equipoId: 'eq', latidoOk: true, estado: { motor: { listo: true }, puede_comprar: pcOk }, op: null, broker: 'moomoo',
+    simbolo: 'TSLA', montoC: 50000, candidato: { occ: OCC }, enVuelo: false };
+  const g = (x) => P.motorComprarEstado(Object.assign({}, base, x));
+  const conPc = (br, pc) => ({ estado: { motor: { listo: true }, puede_comprar: Object.assign({}, pcOk, { [br]: pc }) } });
+  const casos = [
+    [{ activo: false }, 'apagado'], [{ alcanzable: false }, 'no_responde'], [{ equipoId: null }, 'sin_equipo'], [{ latidoOk: false }, 'sin_latido'],
+    [{ estado: null }, 'sin_estado'], [{ estado: { motor: { listo: false }, puede_comprar: pcOk } }, 'motor_reconciliando'],
+    [{ op: opAbierta() }, 'operacion_abierta'], [{ op: opAbierta({ estado: 'HUERFANA' }) }, 'huerfana_pendiente'],
+    [conPc('moomoo', { ok: false, motivo: 'moomoo_sin_desbloqueo', texto: P.MOTOR_MOTIVOS.moomoo_sin_desbloqueo }), 'moomoo_sin_desbloqueo'],
+    [conPc('moomoo', { ok: false, motivo: 'sin_fuente_disparo' }), 'sin_fuente_disparo'],
+    [Object.assign({ broker: 'etrade' }, conPc('etrade', { ok: false, motivo: 'etrade_sin_sesion' })), 'etrade_sin_sesion'],
+    [conPc('moomoo', { ok: false, motivo: 'fuera_de_horario' }), 'fuera_de_horario'],
+    [{ simbolo: '' }, 'sin_simbolo'], [{ montoC: null }, 'sin_monto'], [{ enVuelo: true }, 'comprando'], [{ candidato: null }, 'preparando'],
+    [{ candidato: null, prepMotivo: 'spread_alto', prepTexto: 'Todos los strikes…' }, 'spread_alto'],
+  ];
+  igual(casos.map(([x]) => g(x).motivo), casos.map(c => c[1]), 'cada caso gris con su motivo, en orden');
+  igual(casos.every(([x]) => g(x).ok === false && g(x).texto), true, '…todos con texto para enseñar');
+  igual(g({}).ok, true, 'todo listo: COMPRAR activo');
+  igual(g(conPc('moomoo', { ok: false, motivo: 'moomoo_sin_desbloqueo' })).texto, P.MOTOR_MOTIVOS.moomoo_sin_desbloqueo, 'P26: el texto del desbloqueo');
+  igual(g(conPc('moomoo', { ok: false, motivo: 'sin_fuente_disparo' })).texto, P.MOTOR_MOTIVOS.sin_fuente_disparo, 'P7: sin fuente de disparo');
+  igual(g(Object.assign({ broker: 'etrade' }, conPc('moomoo', { ok: false, motivo: 'moomoo_sin_desbloqueo' }))).ok, true, 'el gris es del bróker del ticket (moomoo sin desbloqueo no frena E*TRADE)');
+  const btn = P.motorBotonComprarHtml(g({ alcanzable: false }), { lado: 'CALL', simbolo: 'TSLA' }, 'REAL');
+  assert(/disabled/.test(btn) && /mtgris/.test(btn) && btn.includes('COMPRAR solo funciona en la Mac'), 'botón gris (disabled) con el motivo debajo');
+  const ok = P.motorBotonComprarHtml(g({}), { lado: 'PUT', simbolo: 'SPX' }, 'SOMBRA');
+  assert(!/disabled/.test(ok) && ok.includes('COMPRAR PUT SPX · SOMBRA') && ok.includes('MZ.motorComprar()'), 'botón activo con el entorno a la vista');
+}
+
+// ════════════════ 8. bajo el botón: el contrato vivo o el motivo, y los saltados (P36) ════════════════
+{
+  const cand = { broker: 'moomoo', simbolo: 'TSLA', raiz: 'TSLA', lado: 'CALL', vencimiento: '2026-12-21', es_0dte: true, strike_c: 50500, occ: 'TSLA  261221C00505000',
+    bid_c: 140, ask_c: 145, spread_pbs: 344, rango: { lo_c: 100, hi_c: 200 }, subyacente_c: 50312, tope_c: 160, costo_contrato_c: 16100, contratos: 3, costo_max_c: 48300,
+    limitado_por_tope: false, fuente: 'opend', edad_ms: 400 };
+  const sal = [{ occ: OCC, strike_c: 50000, motivo: 'spread', spread_pbs: 1200 }, { occ: 'x', strike_c: 49500, motivo: 'no_alcanza', costo_contrato_c: 25300 }];
+  igual([P.motorSaltadoTxt(sal[0], 'CALL'), P.motorSaltadoTxt(sal[1], 'CALL'), P.motorSaltadoTxt(sal[0], 'PUT')],
+    ['500C saltado: spread 12 %', '495C saltado: no alcanza ($253.00 por contrato)', '500P saltado: spread 12 %'], 'P36: «500C saltado: spread 12 %»');
+  const h = P.motorBajoBotonHtml({ candidato: cand, saltados: sal, lado: 'CALL' });
+  assert(h.includes('TSLA 505 C · 21-dic (0DTE)') && h.includes('bid 1.40 / ask 1.45') && h.includes('<b>3</b> contratos') && h.includes('$483.00') && h.includes('500C saltado: spread 12 %'),
+    'contrato vivo: strike, 0DTE, bid/ask, contratos, costo máximo y los saltados');
+  const n = P.motorBajoBotonHtml({ candidato: null, saltados: sal, lado: 'CALL', texto: 'Todos los strikes en rango tienen spread de más del 10 %' });
+  assert(n.includes('data-mt="no"') && n.includes('spread de más del 10 %') && n.includes('500C saltado'), 'sin contrato: el motivo de «no compra» y los saltados');
+}
+
+// ════════════════ 9. el panel de la operación: niveles en centavos, % y $ sobre el bid, fuente, venta en espera, SALIR YA ════════════════
+{
+  const op = opAbierta();
+  igual(P.motorSobreBid(op, { bid_c: 150 }), { pbs: 563, c: 1600 }, '% y $ sobre el bid con la fórmula ENTERA (2 × 1.50 − 2.84 = 0.16 → +5.63 % · $16.00)');
+  igual(P.motorSobreBid(op, { bid_c: 150, pct_bid_pbs: 600, ganancia_bid_c: 1700 }), { pbs: 600, c: 1700 }, 'si el flujo los trae, manda el motor');
+  const pr = { operacion_id: 'op1', bid_c: 150, ask_c: 155, valido: true, edad_ms: 300, fuente: 'opend' };
+  const h = P.motorPanelHtml(op, pr, 0, []);
+  assert(['SL <b>$0.71</b> (−50 %)', 'Activación y piso <b>$1.99</b> (+40 %)', 'activado', 'Máximo <b>$3.00</b>', 'Nivel <b>$2.10</b> (−30 % del máximo)', '+5.63 %', '$16.00',
+    'Precio: opend', 'válido', 'SALIR YA', '1.42'].every(x => h.includes(x)), 'TRAILING (ejemplo 1.42): SL 0.71, activación/piso 1.99, máximo, nivel 2.10, % y $, fuente y SALIR YA');
+  const he = P.motorPanelHtml(opAbierta({ modo: 'ESCALON' }), pr, 0, []);
+  assert(he.includes('ESCALÓN') && he.includes('Piso <b>$1.99</b> (+40 %)') && he.includes('TP <b>$2.13</b> (+50 %)') && !he.includes('Máximo'), 'ESCALÓN: piso 1.99 y TP 2.13');
+  const hi = P.motorPanelHtml(op, Object.assign({}, pr, { valido: false }), 0, [{ codigo: 'VENTA_EN_ESPERA', operacion_id: 'op1', texto: 'Venta en espera por el límite de moomoo (3 s).' }]);
+  assert(hi.includes('NO válido') && hi.includes('Venta en espera por el límite de moomoo') && hi.includes('MZ.motorSalirYa(true)'), 'precio no válido, «venta en espera por límite» y el botón de vender sin bid');
+  assert(!h.includes('MZ.motorSalirYa(true)'), 'con bid válido: sin el botón de $0.01');
+  const hc = P.motorPanelHtml(opAbierta({ estado: 'CERRADA', motivo_cierre: 'TRAILING', ganancia_c: 3000, precio_venta_mc: 215000 }), null, 0, []);
+  assert(hc.includes('Vendida por el trailing.') && hc.includes('$30.00') && !hc.includes('SALIR YA'), 'cerrada: motivo y resultado, sin SALIR YA');
+  igual(['COMPRANDO', 'CANCELANDO_COMPRA', 'ABIERTA', 'VENDIENDO', 'HUERFANA', 'ERROR'].map(e => P.motorPanelHtml(opAbierta({ estado: e }), null, 0, []).includes('>SALIR YA<')),
+    [true, true, true, true, false, false], 'SALIR YA en compra, abierta y vendiendo (no en HUÉRFANA: ahí vende Andrés)');
+}
+
+// ════════════════ 10. ajustes en la pantalla: «Aplicar» y «esto vende ya» ════════════════
+{
+  const a = P.motorAjustesHtml(P.MOTOR_AJUSTES_FABRICA, opAbierta(), null, '');
+  assert(a.includes('>Aplicar<') && a.includes('de la operación abierta') && !a.includes('ESTO VENDE YA'), 'con operación ABIERTA: «Aplicar»');
+  const s = P.motorAjustesHtml(P.MOTOR_AJUSTES_FABRICA, null, null, '');
+  assert(s.includes('Guardar para la próxima compra'), 'sin operación: se guardan para la próxima');
+  const v = P.motorAjustesHtml(P.MOTOR_AJUSTES_FABRICA, opAbierta(), { disparo: { tipo: 'SL', nivel_c: 100, bid_c: 90 } }, '');
+  assert(v.includes('ESTO VENDE YA: SL con nivel $1.00 y el bid en $0.90') && v.includes('MZ.motorAplicar(true)'), '409 aplicar_dispararia: «esto vende ya» y el segundo toque');
+}
+
+// ════════════════ 11. comandos: comando_id único, reintento con el MISMO id, aplicar en dos toques, reserva ════════════════
+{
+  const IMP = ['motorComando', 'motorAplicar', 'motorSalirYa', 'motorRetoma', 'motorYaVendi', 'motorHuerfana', 'motorReserva', 'motorAjustesActuales', 'motorComprar',
+    'motorEstadoComprar', 'motorTicketActual', 'motorEnviarSesionEtrade', 'motorBorrarSesionEtrade', 'motorDesbloqueo', 'motorEtradeAuto'];
+  const montar = (op) => {
+    op = op || {};
+    const m = op.m || estadoVacio();
+    const llamadas = [], toasts = [], ins = [];
+    const fetchM = op.fetch || (async () => ({ status: 200, data: { ok: true } }));
+    const deps = { esc, window: { MESA2: { MOTOR_ACTIVO: op.activo !== false } }, _motor: m, toast: (t) => toasts.push(t), motorPintarVista() {}, motorRepintar() {},
+      motorGuardarAjustesSb() {}, localStorage: op.ls || localStorageFalso(), confirm: op.confirm || (() => true), prompt: op.prompt || (() => null),
+      sesionActiva: { access_token: 'JWT' }, planUid: () => 'u1', sha256Hex: async (t) => nodeCrypto.createHash('sha256').update(t).digest('hex'),
+      etCreds: op.etCreds || (() => ({ token: 'TOK', token_secret: 'SEC' })), etDiaVencido: () => false, plataformaDiaActual: op.dia || (() => ({ plataforma: 'moomoo' })),
+      TICKERS: ['TSLA'], RANGOS_TABLA: { TSLA: [1, 2], SPX: [4, 6] }, motorSalud: async () => { m.alcanzable = true; return true; },
+      sb: op.sb || { auth: { refreshSession: async () => ({ data: { session: { access_token: 'JWT2' } } }) }, from: () => ({ insert: async (f) => { ins.push(f); return { error: null }; } }) },
+      motorFetch: async (metodo, ruta, cuerpo, nivel, tope) => { llamadas.push({ metodo, ruta, cuerpo: cuerpo && JSON.parse(JSON.stringify(cuerpo)), nivel, tope }); return fetchM(metodo, ruta, cuerpo, llamadas.length); } };
+    if (op.setTimeout) deps.setTimeout = op.setTimeout;
+    if (op.Date) deps.Date = op.Date;
+    const X = construir(IMP.concat(PURAS.filter(n => !IMP.includes(n))), deps, { consts: CONSTS });
+    return { X, m, llamadas, toasts, ins };
+  };
+  (async () => {
+    // aplicar: 1er toque → 409 aplicar_dispararia → «esto vende ya»; 2º toque → confirmo_venta y comando_id NUEVO
+    {
+      const m = estadoVacio(); m.op = opAbierta(); m.alcanzable = true; m.equipo = { id: 'eq', par: {} };
+      const A = montar({ m, fetch: async (_me, _ru, c) => c.confirmo_venta ? { status: 200, data: { ok: true, operacion: opAbierta({ version: 5, estado: 'VENDIENDO' }) } }
+        : { status: 409, data: { ok: false, error: 'aplicar_dispararia', disparo: { tipo: 'SL', nivel_c: 100, bid_c: 90 } } } });
+      m.ajEdit = Object.assign({}, P.MOTOR_AJUSTES_FABRICA, { sl_pct: 30 });
+      await A.X.motorAplicar(false);
+      igual([A.llamadas.length, A.llamadas[0].ruta, A.llamadas[0].cuerpo.version, A.llamadas[0].cuerpo.confirmo_venta, A.llamadas[0].cuerpo.ajustes.sl_pct, !!m.aplicarPend],
+        [1, '/motor/aplicar', 3, false, 30, true], 'Aplicar: la versión de la operación, los ajustes y confirmo_venta=false; 409 → «esto vende ya»');
+      await A.X.motorAplicar(true);
+      igual([A.llamadas.length, A.llamadas[1].cuerpo.confirmo_venta, A.llamadas[1].cuerpo.comando_id !== A.llamadas[0].cuerpo.comando_id, m.aplicarPend, m.op.estado],
+        [2, true, true, null, 'VENDIENDO'], '2º toque: confirmo_venta=true con un comando_id NUEVO; aplicado');
+      assert(/^[0-9a-f-]{36}$/.test(A.llamadas[0].cuerpo.comando_id), 'comando_id = UUID');
+    }
+    // aplicar sin operación: se guardan, sin llamar al motor
+    {
+      const ls = localStorageFalso(); const A = montar({ ls }); A.m.ajEdit = Object.assign({}, P.MOTOR_AJUSTES_FABRICA, { trail_pct: 25 });
+      await A.X.motorAplicar(false);
+      igual([A.llamadas.length, JSON.parse(ls.almacen.mz_motor_ajustes).trail_pct], [0, 25], 'sin operación: ajustes guardados para la próxima compra (sin llamar al motor)');
+      A.m.ajEdit = Object.assign({}, P.MOTOR_AJUSTES_FABRICA, { act_pct: 20 });
+      await A.X.motorAplicar(false);
+      assert(/Activación y piso/.test(A.m.ajErr) && A.llamadas.length === 0, 'ajuste fuera de rango: error y nada sale');
+    }
+    // comprar: 5xx → GET estado; si no consta, reintenta con el MISMO comando_id; contrato_mostrado
+    {
+      const m = estadoVacio(); m.alcanzable = true; m.equipo = { id: 'eq', par: {} }; m.flujo = {}; m.ultimoLatidoMs = Date.now();
+      m.estado = { motor: { listo: true, modo_ordenes: 'SOMBRA' }, puede_comprar: { moomoo: { ok: true }, etrade: { ok: true } } };
+      m.ticket = { simbolo: 'TSLA', lado: 'CALL', montoTxt: '500', broker: 'moomoo' };
+      m.candidato = { occ: OCC, ask_c: 145, bid_c: 140, contratos: 3, tope_c: 160, simbolo: 'TSLA', raiz: 'TSLA', lado: 'CALL', strike_c: 50000 }; m.preparadoId = 'P9';
+      const ls = localStorageFalso();
+      const A = montar({ m, ls, fetch: async (me, ru, c, n) => {
+        if (ru === '/motor/comprar' && n === 1) return { status: 500, data: { error: 'error_interno' } };
+        if (ru === '/motor/estado') return { status: 200, data: { ok: true, ultimo_comando: { comando_id: 'otro', ok: true } } };
+        return { status: 200, data: { ok: true, operacion: opAbierta({ estado: 'COMPRANDO', version: 1 }) } };
+      } });
+      await A.X.motorComprar();
+      const c = A.llamadas.filter(l => l.ruta === '/motor/comprar');
+      igual([c.length, c[0].cuerpo.comando_id === c[1].cuerpo.comando_id, A.llamadas[1].ruta, c[0].tope], [2, true, '/motor/estado', null],
+        'compra con resultado desconocido (500): GET estado y reintento con el MISMO comando_id; la compra va sin tope de tiempo');
+      igual(c[0].cuerpo.contrato_mostrado, { preparado_id: 'P9', occ: OCC, ask_c: 145, bid_c: 140, contratos: 3, tope_c: 160 }, 'contrato_mostrado = lo que vio Andrés (P8)');
+      igual([c[0].cuerpo.entorno, c[0].cuerpo.monto_c, c[0].cuerpo.broker, c[0].cuerpo.ajustes.modo], ['SOMBRA', 50000, 'moomoo', 'TRAILING'], 'entorno del motor, monto en centavos, bróker y ajustes');
+      igual([m.op.estado, ls.almacen.mz_motor_monto], ['COMPRANDO', '500'], 'operación en COMPRANDO y el monto recordado');
+      // segunda: el estado dice que SÍ lo atendió → no se repite
+      const m2 = Object.assign(estadoVacio(), { alcanzable: true, equipo: { id: 'eq', par: {} }, flujo: {}, ultimoLatidoMs: Date.now(), estado: m.estado, ticket: m.ticket, candidato: m.candidato, preparadoId: 'P9' });
+      let cid = null;
+      const B = montar({ m: m2, fetch: async (me, ru, cu, n) => {
+        if (ru === '/motor/comprar') { cid = cu.comando_id; return { status: 502, data: {} }; }
+        return { status: 200, data: { ok: true, ultimo_comando: { comando_id: cid, ok: true }, operacion: opAbierta({ estado: 'COMPRANDO' }) } };
+      } });
+      await B.X.motorComprar();
+      igual(B.llamadas.filter(l => l.ruta === '/motor/comprar').length, 1, '…si GET estado dice que ya lo atendió, NO se vuelve a mandar');
+      // gris: no sale nada
+      const m3 = Object.assign(estadoVacio(), { alcanzable: false });
+      const G = montar({ m: m3 });
+      await G.X.motorComprar();
+      igual([G.llamadas.length, /COMPRAR solo funciona en la Mac/.test(G.toasts[0])], [0, true], 'COMPRAR en gris: no sale ninguna petición');
+    }
+    // 401 token_caducado → refresca la sesión y repite con el MISMO comando_id
+    {
+      const A = montar({ fetch: async (me, ru, c, n) => n === 1 ? { status: 401, data: { error: 'token_caducado' } } : { status: 200, data: { ok: true } } });
+      await A.X.motorComando('/motor/etrade/borrar', {});
+      igual([A.llamadas.length, A.llamadas[0].cuerpo.comando_id === A.llamadas[1].cuerpo.comando_id], [2, true], 'token caducado: refresca y repite con el mismo comando_id');
+    }
+    // SALIR YA sin motor local → canal de reserva (fila firmada en motor_comandos) y su resultado
+    {
+      const par = await wc.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']);
+      const m = estadoVacio(); m.sb.op = opAbierta(); m.equipo = { id: 'eq-9', par };
+      const ins = []; let sondeos = 0;
+      const sb = { from: (t) => ({ insert: async (f) => { ins.push([t, f]); return { error: null }; },
+        select: () => ({ eq: () => ({ maybeSingle: async () => { sondeos++; return { data: sondeos >= 2 ? { atendido_at: 'x', resultado: { status: 200, ok: true, operacion: opAbierta({ estado: 'VENDIENDO' }) } } : null }; } }) }) }) };
+      const A = montar({ m, sb, setTimeout: (f) => f(), fetch: async () => ({ status: 0, data: { ok: false }, red: true }) });
+      const r = await A.X.motorSalirYa(false);
+      igual([ins.length, ins[0][0], ins[0][1].tipo, ins[0][1].operacion_id, ins[0][1].version, ins[0][1].equipo_id, typeof ins[0][1].firmado_ms], [1, 'motor_comandos', 'SALIR_YA', 'op1', null, 'eq-9', 'number'],
+        'reserva: una fila en motor_comandos con tipo, operación, sin versión (SALIR YA), equipo y hora firmada');
+      const f = ins[0][1], sha = nodeCrypto.createHash('sha256').update(f.cuerpo).digest('hex');
+      const texto = `MESA2-MOTOR-V1\nRESERVA\n/motor/salir_ya\n${f.firmado_ms}\n${JSON.parse(f.cuerpo).comando_id}\n${sha}`;
+      assert(await wc.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, par.publicKey, Buffer.from(f.firma.replace(/-/g, '+').replace(/_/g, '/'), 'base64'), new TextEncoder().encode(texto)),
+        'reserva firmada con el método RESERVA y la ruta equivalente');
+      igual([r.reserva, m.op && m.op.estado], [true, 'VENDIENDO'], 'el resultado del motor llega por la reserva');
+      // sin respuesta en 10 s → «el motor no atendió: VENDE TÚ»
+      let reloj = 0; const FakeDate = { now: () => (reloj += 3000) };
+      const sb2 = { from: () => ({ insert: async () => ({ error: null }), select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null }) }) }) }) };
+      const B = montar({ m: Object.assign(estadoVacio(), { sb: { op: opAbierta() }, equipo: { id: 'eq-9', par } }), sb: sb2, setTimeout: (f) => f(), Date: FakeDate, fetch: async () => ({ status: 0, data: {}, red: true }) });
+      await B.X.motorSalirYa(false);
+      assert(/VENDE TÚ/.test(B.toasts.join(' ')), 'reserva sin respuesta: «VENDE TÚ en la app del bróker»');
+    }
+    // HUÉRFANA: retoma y ya vendí con la versión
+    {
+      const m = estadoVacio(); m.op = opAbierta({ estado: 'HUERFANA', huerfana_motivo: 'opend_reiniciado', version: 7 });
+      const A = montar({ m, fetch: async (me, ru) => ru === '/motor/ya_vendi' ? { status: 409, data: { ok: false, error: 'posicion_sigue', cantidad: 2 } } : { status: 200, data: { ok: true, operacion: opAbierta({ version: 8 }) } } });
+      await A.X.motorYaVendi();
+      igual([A.llamadas[0].ruta, A.llamadas[0].cuerpo.operacion_id, A.llamadas[0].cuerpo.version, /Todavía veo contratos.*\(2 contratos\)/.test(m.huErr)], ['/motor/ya_vendi', 'op1', 7, true], 'ya vendí: con la versión; si sigue la posición, lo dice');
+      await A.X.motorRetoma();
+      igual([A.llamadas[1].ruta, A.llamadas[1].cuerpo.version, m.op.estado], ['/motor/retoma', 7, 'ABIERTA'], 'retoma: con la versión; el motor vuelve a vigilar');
+      const h = P.motorHuerfanaHtml(opAbierta({ estado: 'HUERFANA', huerfana_motivo: 'opend_reiniciado' }));
+      assert(h.includes('HUÉRFANA: VENDE TÚ EN LA APP DE MOOMOO') && h.includes('OpenD se reinició o reconectó.') && h.includes('MZ.motorRetoma()') && h.includes('MZ.motorYaVendi()'), 'el bloque HUÉRFANA con su motivo y los dos botones');
+      assert(P.motorHuerfanaHtml(opAbierta({ estado: 'HUERFANA', broker: 'etrade' })).includes('EN E*TRADE'), 'HUÉRFANA de E*TRADE: «EN E*TRADE»');
+    }
+    // E*TRADE: la sesión al motor (cuerpo exacto), una vez por arranque; borrar sesión del servidor
+    {
+      const m = estadoVacio(); m.alcanzable = true; m.equipo = { id: 'eq', par: {} };
+      const A = montar({ m });
+      await A.X.motorEnviarSesionEtrade('login');
+      igual([A.llamadas[0].ruta, A.llamadas[0].cuerpo.token, A.llamadas[0].cuerpo.token_secret, Object.keys(A.llamadas[0].cuerpo).sort()], ['/motor/etrade/sesion', 'TOK', 'SEC', ['comando_id', 'token', 'token_secret']],
+        'POST /motor/etrade/sesion {comando_id, token, token_secret}');
+      m.accesos = { etrade: { sesion: false } }; m.arranqueId = 'A1';
+      A.X.motorEtradeAuto(); A.X.motorEtradeAuto(); await respirar(); await respirar();
+      igual(A.llamadas.filter(l => l.ruta === '/motor/etrade/sesion').length, 2, 'el motor arrancó sin sesión: se la manda sola UNA vez por arranque');
+      m.arranqueId = 'A2'; A.X.motorEtradeAuto(); await respirar(); await respirar();
+      igual(A.llamadas.filter(l => l.ruta === '/motor/etrade/sesion').length, 3, '…y otra vez tras otro arranque');
+      const sinSesion = montar({ m: Object.assign(estadoVacio(), { alcanzable: true, equipo: { id: 'eq' } }), etCreds: () => null });
+      await sinSesion.X.motorEnviarSesionEtrade('login');
+      igual(sinSesion.llamadas.length, 0, 'sin sesión de E*TRADE en este equipo: nada');
+      const apagado = montar({ activo: false, m: Object.assign(estadoVacio(), { alcanzable: true, equipo: { id: 'eq' } }) });
+      await apagado.X.motorEnviarSesionEtrade('login');
+      igual(apagado.llamadas.length, 0, 'motor apagado: la sesión no sale de este equipo');
+      const mb = Object.assign(estadoVacio(), { alcanzable: true, equipo: { id: 'eq' }, op: opAbierta({ broker: 'etrade' }) });
+      let preg = 0; const B = montar({ m: mb, confirm: () => { preg++; return false; } });
+      await B.X.motorBorrarSesionEtrade(false);
+      igual([preg, B.llamadas.length], [1, 0], 'borrar con una operación de E*TRADE abierta: pregunta (sin sesión no vende) y respeta el «no»');
+      const B2 = montar({ m: Object.assign(estadoVacio(), { alcanzable: true, equipo: { id: 'eq' } }) });
+      await B2.X.motorBorrarSesionEtrade(false);
+      igual(B2.llamadas.map(l => l.ruta), ['/motor/etrade/borrar'], '«borrar sesión del servidor»: POST /motor/etrade/borrar');
+    }
+    // «Ya desbloqueé moomoo» (P26 con los días de OpenD): 1 a 30, por defecto 30
+    {
+      let def = null;
+      const A = montar({ prompt: (_t, d) => { def = d; return '30'; }, fetch: async () => ({ status: 200, data: { ok: true, dias_restantes: 30 } }) });
+      await A.X.motorDesbloqueo();
+      igual([def, A.llamadas[0].ruta, A.llamadas[0].cuerpo.dias_restantes, /caduca en 30 días/.test(A.toasts[0])], ['30', '/motor/moomoo/desbloqueo', 30, true], 'desbloqueo: por defecto 30, manda dias_restantes');
+      for (const v of ['0', '31', 'treinta', '']) { const B = montar({ prompt: () => v }); await B.X.motorDesbloqueo(); igual(B.llamadas.length, 0, `desbloqueo «${v}»: rechazado`); }
+      const t = 1766300000000;
+      igual([P.motorDesbloqueoTxt({ desbloqueo: 'CONFIRMADO', caduca_ms: t + 30 * 86400000 }, t), P.motorDesbloqueoTxt({ desbloqueo: 'CONFIRMADO', caduca_ms: t + 86400000 + 5 }, t)],
+        ['moomoo desbloqueado (confirmado por Andrés, caduca en 30 días)', 'moomoo desbloqueado (confirmado por Andrés, caduca en 1 día)'], 'P26: «moomoo desbloqueado (confirmado por Andrés, caduca en N días)»');
+      assert(/caducó/.test(P.motorDesbloqueoTxt({ desbloqueo: 'CADUCADO' }, t)) && /perdió el desbloqueo \(kicked_out\)/.test(P.motorDesbloqueoTxt({ desbloqueo: 'INVALIDADO', motivo_invalidado: 'kicked_out' }, t))
+        && /sin desbloqueo confirmado/.test(P.motorDesbloqueoTxt({ desbloqueo: 'SIN_CONFIRMAR' }, t)), 'caducado, invalidado y sin confirmar');
+    }
+    // el ticket: plataforma del día (solo moomoo o E*TRADE) y el monto recordado
+    {
+      const A = montar({ dia: () => ({ plataforma: 'etrade' }), ls: localStorageFalso({ mz_motor_monto: '750' }) });
+      igual(A.X.motorTicketActual(), { simbolo: 'TSLA', lado: 'CALL', montoTxt: '750', broker: 'etrade', delDia: true }, 'ticket: la plataforma del día (E*TRADE) y el último monto');
+      const B = montar({ dia: () => ({ plataforma: 'schwab' }) });
+      igual([B.X.motorTicketActual().broker, B.X.motorTicketActual().delDia], ['moomoo', false], 'plataforma del día Schwab: el motor solo opera moomoo o E*TRADE');
+    }
+    tramo2();
+  })().catch(e => { C.falla('excepción en §11: ' + (e && e.stack)); tramo2(); });
+}
+}
+
+function tramo2() {
+// ════════════════ 12. ticket en pantalla y tickers de la tabla ════════════════
+{
+  igual(P.motorTickersTabla(['NVDA', 'spxw', 'XYZ', 'TSLA'], { TSLA: 1, SPX: 1, NVDA: 1, AAPL: 1, META: 1 }), ['NVDA', 'SPX', 'TSLA', 'AAPL', 'META'], 'tickers de la tabla: los tuyos primero (SPXW = SPX, fuera los que no están en la tabla), luego el resto');
+  const h = P.motorTicketHtml({ tickers: ['TSLA', 'SPX'], simbolo: 'SPX', lado: 'PUT', montoTxt: '500', broker: 'moomoo', delDia: true, est: { ok: false, texto: 'x' }, bajo: { texto: 'Buscando el contrato…' } });
+  assert(h.includes('<option value="SPX" selected>SPX (SPXW diario)</option>') && h.includes('class="mtlado on" onclick="MZ.motorTicket(\'lado\',\'PUT\')"') && h.includes('value="500"')
+    && h.includes('<b>moomoo</b> <small>(la del día)</small>') && h.includes("MZ.motorTicket('broker','etrade')") && h.includes('cambiar a E*TRADE'), 'ticket: ticker, CALL/PUT, monto, plataforma del día y cambiarla con un toque');
+}
+
+// ════════════════ 13. E*TRADE: con una operación del motor abierta, la app no consulta ni sincroniza por su cuenta (§8.4) ════════════════
+{
+  const conOp = (activo, op) => { const m = estadoVacio(); m.op = op; return mk(activo, m); };
+  igual([conOp(true, opAbierta({ broker: 'etrade' })).motorBloqueaEtradeApp(), conOp(true, opAbierta({ broker: 'moomoo' })).motorBloqueaEtradeApp(),
+    conOp(true, opAbierta({ broker: 'etrade', estado: 'CERRADA' })).motorBloqueaEtradeApp(), conOp(false, opAbierta({ broker: 'etrade' })).motorBloqueaEtradeApp(),
+    conOp(undefined, opAbierta({ broker: 'etrade' })).motorBloqueaEtradeApp()], [true, false, false, false, false], 'bloquea solo con el motor encendido y una operación de E*TRADE no terminal');
+  const m2 = estadoVacio(); m2.sb.op = opAbierta({ broker: 'etrade', estado: 'VENDIENDO' });
+  igual(mk(true, m2).motorBloqueaEtradeApp(), true, '…también si la operación solo se conoce por Supabase');
+  (async () => {
+    const leer = async (B) => {
+      const llam = [];
+      const R = construir(['etRead'], { etProxy: async (...a) => { llam.push(a); return { status: 200, data: { ok: 1 } }; }, etRenovar: async () => true, etMarcarMuerto() {}, ET_TOPE_MS: 1,
+        motorBloqueaEtradeApp: B.motorBloqueaEtradeApp, motorRespuestaBloqueoEt: B.motorRespuestaBloqueoEt });
+      return [await R.etRead({ token: 't' }, '/v1/accounts/list.json'), llam.length];
+    };
+    const [r1, n1] = await leer(conOp(true, opAbierta({ broker: 'etrade' })));
+    igual([r1.status, n1, /no consulta E\*TRADE por su cuenta/.test(r1.data.error)], [423, 0, true], 'etRead bloqueado: 423, sin llamar al proxy (no es un 401: el token no se da por muerto)');
+    const [r2, n2] = await leer(conOp(false, opAbierta({ broker: 'etrade' })));
+    igual([r2.status, n2], [200, 1], 'motor apagado: etRead como en la v80');
+    let impl = 0;
+    const S = construir(['etradeSincronizar'], { etradeSincronizarImpl: async () => { impl++; return { estado: 'ok' }; }, _etSyncEnVuelo: null, motorBloqueaEtradeApp: conOp(true, opAbierta({ broker: 'etrade' })).motorBloqueaEtradeApp });
+    igual([(await S.etradeSincronizar(true)).estado, impl], ['motor', 0], 'etradeSincronizar bloqueado: no sincroniza');
+    // renovar E*TRADE → la sesión al motor
+    const env = [];
+    const mkRen = (activo) => construir(['etRenovar'], { _etRenovando: null, ET_TOPE_MS: 1, etProxy: async () => ({ status: 200, data: { ok: true } }),
+      motorActivo: () => activo, motorEnviarSesionEtrade: async (mo) => { env.push(mo); } });
+    igual(await mkRen(true).etRenovar({ token: 't', token_secret: 's' }), true, 'renovada');
+    await mkRen(false).etRenovar({ token: 't', token_secret: 's' });
+    igual(env, ['renovar'], 'al renovar E*TRADE se manda la sesión al motor (apagado: no)');
+    tramo3().catch(e => { C.falla('excepción en tramo3: ' + (e && e.stack)); C.resumen(); });
+  })().catch(e => { C.falla('excepción en §13: ' + (e && e.stack)); tramo3(); });
+}
+}
+
+async function tramo3() {
+// ════════════════ 14. posiciones del motor: sin GTC automática, sin «Orden lista», sin adopción ════════════════
+{
+  const m = estadoVacio(); m.op = opAbierta();
+  const ON = mk(true, m), OFF = mk(false, m);
+  const pos = [{ id: 1, symbol: 'TSLA', expiracion: '2026-12-21', direccion: 'CALL', strike: 500, broker: 'moomoo' }, { id: 2, symbol: 'TSLA', expiracion: '2026-12-21', direccion: 'CALL', strike: 505, broker: 'moomoo' },
+    { id: 3, symbol: 'TSLA', expiracion: '2026-12-21', direccion: 'CALL', strike: 500, broker: 'etrade' }];
+  igual(ON.motorFiltrarPosiciones(pos).map(p => p.id), [2, 3], 'GTC automática: fuera la del motor (mismo OCC y bróker)');
+  igual(OFF.motorFiltrarPosiciones(pos) === pos, true, 'apagado: la MISMA lista');
+  igual([ON.motorEsDelMotor({ symbol: 'TSLA', expiracion: '2026-12-21', direccion: 'CALL', strike: 500, broker: 'moomoo' }), ON.motorEsDelMotor({ symbol: 'TSLA', expiracion: '2026-12-21', direccion: 'CALL', strike: 500, broker: 'schwab' }),
+    OFF.motorEsDelMotor({ symbol: 'TSLA', expiracion: '2026-12-21', direccion: 'CALL', strike: 500, broker: 'moomoo' })], [true, false, false], 'motorEsDelMotor: mismo bróker y OCC; apagado nunca');
+  const sen = { symbol: 'TSLA', direccion: 'CALL', payload: { ticket: { strike: 500, exp: '2026-12-21', ask: 1.45 } } };
+  igual([ON.motorSenalDelMotor(sen), ON.motorSenalDelMotor({ symbol: 'TSLA', direccion: 'PUT', payload: { ticket: { strike: 500, exp: '2026-12-21' } } }), OFF.motorSenalDelMotor(sen)], [true, false, false], 'señal con el contrato del motor');
+  // las funciones reales con su gancho
+  const deps = (B, extra) => Object.assign({ motorFiltrarPosiciones: B.motorFiltrarPosiciones, motorEsDelMotor: B.motorEsDelMotor, motorSenalDelMotor: B.motorSenalDelMotor,
+    motorTarjetaDelMotor: B.motorTarjetaDelMotor, motorNotaOrdenLista: B.motorNotaOrdenLista, MOTOR_TXT_DEL_MOTOR: B.MOTOR_TXT_DEL_MOTOR }, extra);
+  let qs = 0;
+  const gtc = (B) => { qs = 0; construir(['abrirGtcAutomatico'], deps(B, { _corte: { enCurso: false }, document: { querySelector: () => { qs++; return {}; } }, brokersOperables: () => ['moomoo'], gtcAutoYaAbierto: () => false })).abrirGtcAutomatico([pos[0]]); return qs; };
+  igual([gtc(ON), gtc(OFF)], [0, 1], 'abrirGtcAutomatico: con solo la posición del motor ni mira (apagado: sigue como en la v80)');
+  const ol = (B) => construir(['ordenListaHtml'], deps(B, { claveSenal: () => null, contratoOrdenTxt: () => '' })).ordenListaHtml(sen, 'informe');
+  igual([/sin «Orden lista»/.test(ol(ON)), ol(OFF)], [true, ''], 'ordenListaHtml: nota del motor en vez de la Orden lista (apagado: la v80)');
+  let pd = 0;
+  const olc = (B) => { pd = 0; const r = construir(['olCortaDeSenal'], deps(B, { claveSenal: () => 'k', contratoOrdenTxt: () => 'x', plataformaDiaActual: () => { pd++; return { plataforma: null }; } })).olCortaDeSenal(sen); return [r, pd]; };
+  igual([olc(ON), olc(OFF)], [['', 0], ['', 1]], 'olCortaDeSenal: nada para el contrato del motor, sin armar la orden (apagado: la v80)');
+  const br = { symbol: 'TSLA', direccion: 'CALL', strike: 500, expiracion: '2026-12-21', broker: 'moomoo', contratos: 2, clave: 'k1', prima_fill: 1.42 };
+  const tsr = (B) => construir(['tarjetaSinRegistrar'], deps(B, { esc, BROKER_NOMBRE: C.BROKER_NOMBRE, claveSlug: (k) => k, lineaValorBroker: () => '', textoVencimiento: () => '', durTxt: () => '', haceCuanto: () => ({ txt: '' }), insigniaGfvDe: undefined })).tarjetaSinRegistrar(br, null, '2026-12-21', null);
+  igual([/DEL MOTOR/.test(tsr(ON)), /MZ\.adoptar/.test(tsr(ON)), /MZ\.adoptar/.test(tsr(OFF)), /DEL MOTOR/.test(tsr(OFF))], [true, false, true, false], 'tarjeta sin registrar: «DEL MOTOR» sin «Crear la ficha» (apagado: la v80)');
+  const toasts = []; let leyoCart = false;
+  construir(['adoptar'], deps(ON, { buscarItemCartera: () => br, toast: (t) => toasts.push(t), ruta() {}, _cart: new Proxy({}, { get() { leyoCart = true; return undefined; } }) })).adoptar('k1');
+  igual([toasts[0] === ON.MOTOR_TXT_DEL_MOTOR, leyoCart], [true, false], 'adoptar: rechaza la posición del motor antes de nada');
+}
+
+// ════════════════ 15. MOTOR_ACTIVO = false: la app es la v80 ════════════════
+{
+  const cfg = fs.readFileSync(path.join(RAIZ, 'config.js'), 'utf8');
+  assert(/MOTOR_ACTIVO:\s*false/.test(cfg), 'config.js: MOTOR_ACTIVO: false por defecto');
+  const OFF = mk(false), SIN = mk(undefined);
+  igual([OFF.motorActivo(), SIN.motorActivo(), mk(true).motorActivo(), mk('true').motorActivo()], [false, false, true, false], 'motorActivo: solo con === true');
+  igual([OFF.tabsNav() === OFF.TABS, mk(true).tabsNav().map(t => t.id)], [true, ['informe', 'tickers', 'copiloto', 'cuentas', 'disciplina', 'motor']], 'pestañas: las de la v80; encendido, + «Motor»');
+  let F80 = null;
+  try { F80 = execFileSync('git', ['-C', RAIZ, 'show', '35ee0d5:app/main.js'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] }); }
+  catch (_) { console.log('nota: sin el main.js de la v80 (git show 35ee0d5): se omite la comparación con la v80'); }
+  if (F80) {
+    const casa = require(path.join(__dirname, 'casa_pruebas.js'))(process.argv[2], 'v80', { auxiliar: true, fuente: F80 });
+    // cada función con gancho: quitadas las líneas del gancho (todas empiezan por «if (typeof motor…» o llevan «typeof motor…» en un ||),
+    // byte a byte la de la v80. Así el interruptor apagado no cambia nada más.
+    const GANCHOS = ['arrancar', 'ruta', 'etRead', 'etradeSincronizar', 'abrirGtcAutomatico', 'ordenListaHtml', 'olCortaDeSenal', 'tarjetaSinRegistrar', 'adoptar', 'adoptarConfirmar'];
+    const sinGancho = (t) => t.split('\n').filter(l => !/^\s*if \((tab === 'motor' && )?typeof motor\w+ === 'function'/.test(l) && !/^\s*\/\/ (v81|\d+\.\d+.*Apagado el motor)|^\s*\/\/ .*Apagado el motor: nada cambia\.$/.test(l)).join('\n');
+    igual(GANCHOS.filter(n => sinGancho(extraer(n)) !== casa.extraer(n)), [], 'sin las líneas del gancho, byte a byte como en la v80: ' + GANCHOS.join(', '));
+    igual(extraer('dibujarNav').replace("(typeof tabsNav === 'function' ? tabsNav() : TABS).map(t =>   // v81: «Motor» solo con MOTOR_ACTIVO (apagado: las de la v80)", 'TABS.map(t =>'), casa.extraer('dibujarNav'), 'dibujarNav: la v80 salvo tabsNav()');
+    const sinRen = (t) => t.replace("if (d.ok) { if (typeof motorActivo === 'function' && motorActivo()) motorEnviarSesionEtrade('renovar').catch(() => {}); return true; }   // v81: renovada → al motor", 'if (d.ok) return true;');
+    igual(sinRen(extraer('etRenovar')), casa.extraer('etRenovar'), 'etRenovar: la v80 salvo mandar la sesión al motor');
+    const sinPin = (t) => t.split('\n').filter(l => !/typeof motorActivo === 'function' && motorActivo\(\)\) motorEnviarSesionEtrade\('login'\)/.test(l)).join('\n');
+    igual(sinPin(extraer('etradePinEnviar')), casa.extraer('etradePinEnviar'), 'etradePinEnviar: la v80 salvo mandar la sesión al motor');
+    const sinPlat = (t) => t.replace("(typeof motorActivo === 'function' && motorActivo() ? 'compra y vende el motor de la Mac' : 'la orden la pones tú en moomoo')", "'la orden la pones tú en moomoo'");
+    igual(sinPlat(extraer('plataformaBotonesHtml')), casa.extraer('plataformaBotonesHtml'), 'plataformaBotonesHtml: la v80 salvo el texto de moomoo con el motor');
+    // y lo que pintan apagadas, igual que la v80
+    const deps = { esc, plataformaDeHoy: () => true, OPCIONES_PLATAFORMA: [{ plataforma: 'moomoo', cuenta: null }, { plataforma: 'etrade', cuenta: null }], nombrePlataforma: (p) => p };
+    igual(construir(['plataformaBotonesHtml'], deps).plataformaBotonesHtml({ plataforma: 'moomoo' }, {}, 'x'), casa.construir(['plataformaBotonesHtml'], deps).plataformaBotonesHtml({ plataforma: 'moomoo' }, {}, 'x'), 'plataformaBotonesHtml apagado = v80');
+    assert(/compra y vende el motor/.test(construir(['plataformaBotonesHtml'], Object.assign({ motorActivo: () => true }, deps)).plataformaBotonesHtml({ plataforma: 'moomoo' }, {}, 'x')), '…encendido: «compra y vende el motor de la Mac»');
+    // P33 es lo único que cambia con el interruptor apagado fuera de los ganchos: PLANES sin avisoExpHoy
+    const P80 = casa.construir([], {}, { consts: ['PLANES'] }).PLANES, P81 = construir([], {}, { consts: ['PLANES'] }).PLANES;
+    const sinExp = (pl) => JSON.parse(JSON.stringify(pl, (k, v) => k === 'avisoExpHoy' ? undefined : v));
+    igual([sinExp(P80), P80.PLAN_10.avisoExpHoy, 'avisoExpHoy' in P81.PLAN_10], [P81, true, false], 'PLANES = los de la v80 sin avisoExpHoy (P33)');
+  }
+  // el módulo entero carga; apagado no hay pestaña ni barra ni reloj del motor
+  const M = C.cargarModuloEntero({ src: './app/main.js?v=80' });
+  assert(M.cargo, 'el módulo entero carga', M.error);
+  if (M.cargo) {
+    igual(['motorComprar', 'motorSalirYa', 'motorAplicar', 'motorRetoma', 'motorYaVendi', 'motorRegistrar', 'motorDesbloqueo', 'motorSesionEtrade', 'motorBorrarSesionEtrade', 'motorTicket'].map(k => typeof M.win.MZ[k]), Array(10).fill('function'), 'window.MZ: las acciones del motor');
+    igual(['abrirCuenta', 'adoptar', 'etOlvidar', 'olvidar'].map(k => typeof M.win.MZ[k]), Array(4).fill('function'), '…sin pisar lo de antes');
+    igual([M.ev('motorActivo()'), M.ev('tabsNav().length'), M.ev('pintarBarraMotor()'), M.ev('_motor.timer')], [false, 5, '', null], 'apagado: sin pestaña, sin barra, sin reloj');
+    M.ev("window.MESA2.MOTOR_ACTIVO = true; _motor.op = { id: 'o', broker: 'etrade', estado: 'ABIERTA', occ: 'TSLA  261221C00500000' };");
+    igual([M.ev('motorActivo()'), M.ev('tabsNav().length'), M.ev('motorBloqueaEtradeApp()')], [true, 6, true], 'encendido (en el mismo módulo): pestaña Motor y E*TRADE bloqueado con la operación');
+    // la navegación y la pestaña de verdad: dibujarNav y ruta() con #/motor pintan la pestaña y la vista del motor
+    const nodos = {};
+    M.win.document.querySelector = (q) => (nodos[q] || (nodos[q] = nodo({ parentNode: { insertBefore() {} } })));
+    M.win.document.getElementById = (id) => nodos['#' + id] || null;
+    M.win.document.head = nodo();
+    M.ev('dibujarNav()');
+    assert(/href="#\/motor"/.test(nodos['#nav'].innerHTML) && /<span>Motor<\/span>/.test(nodos['#nav'].innerHTML), 'dibujarNav encendido: la pestaña «Motor»');
+    M.ev("_motor.op = null; sesionActiva = { user: { id: 'u1' }, access_token: 'J' }; location.hash = '#/motor';");
+    try { await M.ev('ruta()'); } catch (e) { C.falla('ruta() con #/motor: ' + (e && e.message)); }
+    assert(/Ticket del motor/.test(nodos['#vista'].innerHTML) && /Este equipo y los accesos/.test(nodos['#vista'].innerHTML) && /Ajustes/.test(nodos['#vista'].innerHTML), 'ruta() con #/motor: la vista del motor (ticket, ajustes, equipo y accesos)');
+    igual(nodos['#titulo'].textContent, 'Motor: comprar y cerrar solo', 'título de la pestaña');
+    M.ev("window.MESA2.MOTOR_ACTIVO = false;"); nodos['#vista'].innerHTML = '';
+    M.ev('dibujarNav()');
+    try { await M.ev('ruta()'); } catch (_) {}
+    assert(!/href="#\/motor"/.test(nodos['#nav'].innerHTML) && !/Ticket del motor/.test(nodos['#vista'].innerHTML), 'apagado: ni pestaña ni vista aunque la dirección sea #/motor');
+  }
+  assert(/motorArrancar\(\)/.test(extraer('arrancar')), 'arrancar: con el motor encendido arranca su reloj (motorArrancar)');
+  // entrar a E*TRADE (etradePinEnviar) manda la sesión al motor
+  {
+    const env = []; const mkPin = (activo) => {
+      const n = { '#etPin': nodo({ value: '12345' }), '#etErr': nodo(), '#modalPin': null };
+      return construir(['etradePinEnviar'], { $: (q) => n[q] === undefined ? nodo() : n[q], etProxy: async () => ({ data: { token: 'T', token_secret: 'S' } }), etGuardar() {}, etLoginOlvidar() {},
+        localStorage: localStorageFalso(), ET_K: { dia: 'd', sync: 's', lig: 'l', cache: 'c' }, hoyNY: () => '2026-12-21', toast() {}, _ord: null, ruta() {}, pintarAvisoBrokers() {}, cargarCadena() {},
+        motorActivo: () => activo, motorEnviarSesionEtrade: async (mo) => { env.push(mo); } });
+    };
+    await mkPin(true).etradePinEnviar('rt'); await mkPin(false).etradePinEnviar('rt');
+    igual(env, ['login'], 'al entrar a E*TRADE se manda la sesión al motor (apagado: no)');
+  }
+}
+
+// ════════════════ 16. P33: la regla de las 10:30 («pasar al vencimiento siguiente») fuera de TODA la app ════════════════
+{
+  const sinComentarios = FUENTE.split('\n').filter(l => !/^\s*\/\//.test(l)).join('\n');
+  igual([/avisoExpHoy/.test(sinComentarios), /expHoyTras1030/.test(sinComentarios), /ya pasaron las 10:30/.test(sinComentarios), /compra la siguiente fecha/.test(sinComentarios)],
+    [false, false, false, false], 'P33: ni avisoExpHoy, ni expHoyTras1030, ni el aviso, ni el texto del Plan 10');
+  igual(/NO coloca órdenes de moomoo ni lo hará/.test(FUENTE), false, 'fuera el aviso «la Mesa NO coloca órdenes de moomoo ni lo hará»');
+  const A = construir(['textoReglasPlan'], {}, { consts: ['PLANES'] });
+  assert(!/10:30/.test(A.textoReglasPlan(A.PLANES.PLAN_10)), 'el resumen del Plan 10 ya no habla de las 10:30');
+}
+C.resumen();
+}
