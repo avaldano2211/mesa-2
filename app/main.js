@@ -11945,6 +11945,7 @@ async function ordenPreview() {
   if (requiereOverride(av) && !($('#oOverride') && $('#oOverride').checked)) {
     err.textContent = 'Hay avisos de doctrina: marca «Entiendo, rompo la regla» para seguir, o corrige la orden.'; return;
   }
+  o0.expPrevia = f.expiracion;   // v80: la fecha de esta vista previa, para el mensaje de «Enviar»
   o0.mensualAmVisto = !!_ord.mensualAmAviso;   // v80 (spec82 C1, jueces): si esta vista previa ya lleva el aviso del mensual AM (aceptado arriba)
   if ((_ord.broker || 'etrade') === 'schwab') return ordenPreviewSchwab(f, av, err, btn);
   // 1) credenciales de E*TRADE (viven en este dispositivo) — antes del PIN,
@@ -12129,14 +12130,14 @@ async function ordenPlace() {
   // Escribir «SPX» como último campo dispara la carga de su lista y su cadena, y la vista previa podía salir antes de que llegaran
   // (sin aviso); al llegar, cargarCadena → pintarAvisosOrden marca _ord.mensualAmAviso, pero «Enviar» no lo miraba y colocaba el
   // mensual AM sin «Entiendo, rompo la regla». o0.mensualAmVisto = la vista previa ya lo llevaba (aceptado).
-  if (o0.mensualAmAviso && !o0.mensualAmVisto) { err.textContent = '«SPX» ' + String((o0.f && o0.f.expiracion) || '') + ' es el contrato MENSUAL AM (lo supe después de la vista previa): no se envió nada. Toca «Editar la orden» y vuelve a previsualizar: ahí se pide «Entiendo, rompo la regla» (o escribe SPXW en el símbolo).'; return; }
+  if (o0.mensualAmAviso && !o0.mensualAmVisto) { err.textContent = '«SPX» ' + String(o0.expPrevia || '') + ' es el contrato MENSUAL AM (lo supe después de la vista previa): no se envió nada. Toca «Editar la orden» y vuelve a previsualizar: ahí se pide «Entiendo, rompo la regla» (o escribe SPXW en el símbolo).'; return; }
   if (!armadoHasta() && !(await pedirPin())) { err.textContent = 'Sin PIN no se opera.'; return; }
   // mientras se tecleaba el PIN el formulario pudo cerrarse o ser OTRO (la GTC automática,
   // un corte): ese PIN no envía nada ajeno
   if (_ord !== o0) return;
   // el PIN pudo tardar: la vista previa debe seguir vigente
   if (!_ord.previewIds || Date.now() > _ord.caduca) { err.textContent = 'La vista previa caducó mientras tecleabas el PIN. Vuelve a previsualizar.'; return; }
-  if (o0.mensualAmAviso && !o0.mensualAmVisto) { err.textContent = '«SPX» ' + String((o0.f && o0.f.expiracion) || '') + ' es el contrato MENSUAL AM (lo supe después de la vista previa): no se envió nada. Toca «Editar la orden» y vuelve a previsualizar: ahí se pide «Entiendo, rompo la regla» (o escribe SPXW en el símbolo).'; return; }   // v80 (spec82 C1, jueces): la lista pudo llegar durante el PIN
+  if (o0.mensualAmAviso && !o0.mensualAmVisto) { err.textContent = '«SPX» ' + String(o0.expPrevia || '') + ' es el contrato MENSUAL AM (lo supe después de la vista previa): no se envió nada. Toca «Editar la orden» y vuelve a previsualizar: ahí se pide «Entiendo, rompo la regla» (o escribe SPXW en el símbolo).'; return; }   // v80 (spec82 C1, jueces): la lista pudo llegar durante el PIN
   if ((_ord.broker || 'etrade') === 'schwab') return ordenPlaceSchwab(err, b, o0);
   const cr = etCreds();
   if (!cr) { err.textContent = 'Conecta E*TRADE primero.'; return; }
