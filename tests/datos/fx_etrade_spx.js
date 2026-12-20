@@ -74,7 +74,7 @@ function etReadFalso(reg, opc) {
       if (q.symbol !== 'SPX') return Promise.resolve(invalido400);
       const ymd = `${q.expiryYear}-${String(q.expiryMonth).padStart(2, '0')}-${String(q.expiryDay).padStart(2, '0')}`;
       if (opc.vencida === 'error' && ymd < '2026-12-14') return Promise.resolve({ status: 400, data: { Error: { message: 'Invalid expiry date' } } });
-      if (opc.vencida === 'otra' && ymd < '2026-12-14') return Promise.resolve(cadena('2026-12-15', opc.orden, opc.sinRaiz));
+      if (opc.vencida === 'otra' && ymd < '2026-12-14') return Promise.resolve(cadena('2026-12-15', opc.orden, opc.sinRaiz, opc.conSel));   // v80 (spec82 C5): conSel false = sin SelectedED
       if (opc.porStrikes) return Promise.resolve(cadenaPorStrikes(ymd, q, opc.orden));   // v80 (spec82 O2)
       return Promise.resolve(cadena(ymd, opc.orden, opc.sinRaiz, opc.conSel));
     }

@@ -354,6 +354,8 @@ const RANGOS = { SPX: { lo: 400, hi: 600, exp: '2026-12-15', fuente: 'tabla' } }
     igual([b.o.cadena && b.o.cadena.filas.length, b.o.cadena && b.o.cadena.otraRaiz], [0, []], 'igual con «SPXW» (los 14 SPXW del 12-15 no se pintan como del 12-11)');
     const c = armar('SPX', '2026-12-11', { vencida: 'otra' }); await c.M.cargarCadena(false);
     igual([c.o.cadena && c.o.cadena.filas.length, c.o.cadena && c.o.cadena.otraRaiz], [0, []], 'con osiKey: lo frena ya el cinturón de la fecha (y el de SelectedED)');
+    const e = armar('SPXW', '2026-12-11', { vencida: 'otra', conSel: false }); await e.M.cargarCadena(false);
+    igual([e.o.cadena && e.o.cadena.filas.length, e.o.cadena && e.o.cadena.otraRaiz], [0, []], 'SIN SelectedED (nunca visto en vivo): la cadena del 12-15 contestada al 12-11 la frena el osiKey (cargarCadena pasa la fecha pedida)');
     const d = armar('SPX', '2026-12-15', { sinRaiz: 'sinOsi' }); await d.M.cargarCadena(false);
     igual([d.o.cadena && d.o.cadena.filas.length, d.o.cadena && d.o.cadena.otraRaiz], [0, ['SPXW']], 'control: la fecha correcta sin osiKey sigue diciendo que es de SPXW (otraRaiz intacta)');
   }
