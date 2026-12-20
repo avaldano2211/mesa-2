@@ -7,7 +7,7 @@ function lado(root, ymd, t, k, bid, sinRaiz) {
   const o = { symbol: 'SPX', strikePrice: k, bid, ask: Math.round((bid + 0.8) * 100) / 100, lastPrice: bid, volume: 10, openInterest: 100,
     displaySymbol: `${root} ${mes[m]} ${d} '${String(y).slice(2)} $${k} ${t === 'C' ? 'Call' : 'Put'}`, OptionGreeks: { delta: t === 'C' ? 0.3 : -0.3 } };
   if (sinRaiz !== 'sinRoot' && sinRaiz !== 'nada') o.optionRootSymbol = root;
-  if (sinRaiz !== 'nada') o.osiKey = osi(root, ymd, t, k);
+  if (sinRaiz !== 'nada' && sinRaiz !== 'sinOsi') o.osiKey = osi(root, ymd, t, k);   // v80 (spec82 C5): 'sinOsi' = solo optionRootSymbol
   return o;
 }
 function par(root, ymd, k, bidC, bidP, sinRaiz) { return { Call: lado(root, ymd, 'C', k, bidC, sinRaiz), Put: lado(root, ymd, 'P', k, bidP, sinRaiz) }; }

@@ -325,5 +325,33 @@ const RANGOS = { SPX: { lo: 400, hi: 600, exp: '2026-12-15', fuente: 'tabla' } }
     igual(cart(pos('TSLA', { osiKey: 'TSLX--261218C00400000', symbolDescription: "TSLX Dec 18 '26 $400 Call" }, { expiryDay: 18, strikePrice: 400 })), [['TSLA', 'etrade|TSLA|CALL|400|2026-12-18']],
       'control: TSLA se queda con Product.symbol (diga lo que diga el osiKey)');
   } else C.falla('simboloPosEtrade no existe', 'falta O3 (spec82 C4)');
+
+  // ════════ 11. v80 (spec82 C5): el cinturón de la FECHA por el osiKey; con cualquier cinturón de fecha, otraRaiz vacía (X7) ════════
+  {
+    const k6990 = (c) => { const r = c.filas.find(x => x.strike === 6990); return r && r.call ? r.call.bid : null; };
+    // la cadena del 12-15 contestada cuando se pidió el 12-11 (vencida): todos sus osiKey son de otra fecha
+    igual([PC.parsearCadena(FX.cadena('2026-12-15'), 'SPXW', '2026-12-11').filas.length, PC.parsearCadena(FX.cadena('2026-12-15'), 'SPX', '2026-12-11').otraRaiz,
+      PC.parsearCadena(FX.cadena('2026-12-15'), 'SPX', '2026-12-15').otraRaiz, PC.parsearCadena(FX.cadena('2026-12-15'), 'SPX').otraRaiz], [0, [], ['SPXW'], ['SPXW']],
+    'parsearCadena con la fecha pedida: contratos cuyo osiKey es de OTRA fecha quedan fuera y otraRaiz sale vacía; con la fecha correcta (o sin pasarla), como antes');
+    const mezcla = FX.cadena('2026-12-18', 'AM');
+    mezcla.data.OptionChainResponse.OptionPair.unshift(FX.par('SPX', '2026-12-19', 6990, 55.5, 40));   // un par de OTRA fecha, primero en la lista
+    const cm = PC.parsearCadena(mezcla, 'SPX', '2026-12-18');
+    igual([cm.filas.length, k6990(cm), cm.otraRaiz], [7, Math.round((82.1 - 5 * 0.6) * 100) / 100, []], 'un par de otra fecha mezclado (aunque vaya primero): fuera; el 6990 es el del 12-18 y otraRaiz vacía (saltó el cinturón)');
+    const sinOsi = PC.parsearCadena(FX.cadena('2026-12-15', null, 'sinOsi'), 'SPXW', '2026-12-11');
+    igual([sinOsi.filas.length, sinOsi.otraRaiz], [14, []], 'sin osiKey la fecha no se puede comprobar en parsearCadena: los lados cuentan (los frena SelectedED en cargarCadena)');
+    const t = { status: 200, data: { OptionChainResponse: { OptionPair: [{ Call: { symbol: 'TSLA', optionRootSymbol: 'TSLA', osiKey: 'TSLA--261219C00400000', strikePrice: 400, bid: 1, ask: 2 } }] } } };
+    igual(PC.parsearCadena(t, 'TSLA', '2026-12-18').filas.length, 1, 'control: otro ticker no tiene cinturón de fecha (como antes)');
+
+    // X7: el cinturón de SelectedED vacía también otraRaiz (contratos sin osiKey: solo ese cinturón puede saltar)
+    const a = armar('SPX', '2026-12-11', { vencida: 'otra', sinRaiz: 'sinOsi' }); await a.M.cargarCadena(false);
+    igual([a.o.cadenaExp, a.o.cadena && a.o.cadena.filas.length, a.o.cadena && a.o.cadena.otraRaiz], ['2026-12-11', 0, []],
+      '«SPX» 12-11 y E*TRADE contesta la cadena del 12-15 (SelectedED, sin osiKey): vacía y SIN otraRaiz (no se dice «el 12-11 es de SPXW» ni se ofrece cambiar)');
+    const b = armar('SPXW', '2026-12-11', { vencida: 'otra', sinRaiz: 'sinOsi' }); await b.M.cargarCadena(false);
+    igual([b.o.cadena && b.o.cadena.filas.length, b.o.cadena && b.o.cadena.otraRaiz], [0, []], 'igual con «SPXW» (los 14 SPXW del 12-15 no se pintan como del 12-11)');
+    const c = armar('SPX', '2026-12-11', { vencida: 'otra' }); await c.M.cargarCadena(false);
+    igual([c.o.cadena && c.o.cadena.filas.length, c.o.cadena && c.o.cadena.otraRaiz], [0, []], 'con osiKey: lo frena ya el cinturón de la fecha (y el de SelectedED)');
+    const d = armar('SPX', '2026-12-15', { sinRaiz: 'sinOsi' }); await d.M.cargarCadena(false);
+    igual([d.o.cadena && d.o.cadena.filas.length, d.o.cadena && d.o.cadena.otraRaiz], [0, ['SPXW']], 'control: la fecha correcta sin osiKey sigue diciendo que es de SPXW (otraRaiz intacta)');
+  }
   C.resumen();
 })().catch(e => { C.falla('excepción inesperada', String(e && e.stack || e)); C.resumen(); });

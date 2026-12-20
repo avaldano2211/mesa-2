@@ -11460,12 +11460,21 @@ function raizContratoEtrade(o) {
 // v80 (spec82): con `raiz` del índice (SPX/SPXW), solo los lados de ESA raíz: la cadena de «SPX» trae el tercer viernes SPX (AM) y
 // SPXW (PM) en el mismo strike, y en las diarias solo SPXW. Un lado sin raíz legible o de otra raíz queda fuera (gemelo de
 // parsearCadenaSchwab); `otraRaiz` = las raíces del mismo subyacente que se dejaron fuera. Otro ticker o sin `raiz`: como antes.
-function parsearCadena(resp, raiz) {
+// v80 (spec82 C5): con `expPedida` (la fecha que se pidió), un lado del índice cuyo osiKey legible es de OTRA fecha queda fuera
+// (el osiKey sí se vio en vivo; SelectedED no): el cinturón de la fecha ya no depende solo de SelectedED. Si salta, `otraRaiz` sale
+// vacía: con contratos de otra fecha no se afirma de qué raíz es la pedida (ni se ofrece cambiar el símbolo). Un lado sin osiKey
+// no se puede comprobar y cuenta (lo cubre el cinturón de SelectedED en cargarCadena). El cinturón de strikes repetidos no vacía
+// `otraRaiz`: un strike en dos pares no dice nada de la fecha.
+function parsearCadena(resp, raiz, expPedida) {
   const d = (resp && resp.data) || {}; const R = d.OptionChainResponse || d;
   let pares = R.OptionPair || R.optionPairs || R.optionPair || []; if (!Array.isArray(pares)) pares = [pares];
   const RZ = String(raiz || '').trim().toUpperCase(), indice = !!RZ && INDICES_VIVO.includes(normSimboloSenal(RZ)), otras = new Set();
+  const EXP = /^\d{4}-\d{2}-\d{2}$/.test(String(expPedida || '')) ? String(expPedida) : '';
+  let otraFecha = false;
   const deRaiz = (o) => {
     if (!o || !indice) return o;
+    const x = EXP ? desOsi(o.osiKey) : null;
+    if (x && x.expiracion !== EXP) { otraFecha = true; return null; }   // v80 (spec82 C5): el contrato es de otra fecha
     const r = raizContratoEtrade(o);
     if (r === RZ) return o;
     if (/^[A-Z]{1,6}$/.test(r) && normSimboloSenal(r) === normSimboloSenal(RZ)) otras.add(r);
@@ -11484,7 +11493,7 @@ function parsearCadena(resp, raiz) {
   }
   const sel = R.SelectedED || R.selectedED || {};
   const exp = (sel.year && sel.month && sel.day) ? `${Number(sel.year) < 100 ? 2000 + Number(sel.year) : sel.year}-${String(sel.month).padStart(2, '0')}-${String(sel.day).padStart(2, '0')}` : null;
-  return { filas, estado: String(R.quoteType || '').toUpperCase(), near: num2(R.nearPrice), exp, otraRaiz: [...otras] };
+  return { filas, estado: String(R.quoteType || '').toUpperCase(), near: num2(R.nearPrice), exp, otraRaiz: otraFecha ? [] : [...otras] };
 }
 // ¿La prima (mid × 100 por contrato) cae en el rango óptimo del ticker?
 // v66 (A2): con un rango que no vale (rangoValido) no se marca nada: con lo ≤ 0 casi toda la cadena salía «en rango».
@@ -11586,7 +11595,7 @@ async function cargarCadena(forzar) {
         if (!vigente()) return descartar();
         if (rc.status === 401) throw new Error(errorCadena401(etError(rc)));
         const e2 = etError(rc); if (e2) throw new Error(e2);
-        cadena = parsearCadena(rc, sym);   // v80: spec82 · el contrato de la raíz del formulario (SPX AM ≠ SPXW PM)
+        cadena = parsearCadena(rc, sym, exp);   // v80: spec82 · el contrato de la raíz del formulario (SPX AM ≠ SPXW PM) · C5: y de la fecha pedida
         // v80 (spec82): el índice pide SIEMPRE la fecha del formulario: si E*TRADE contesta con la cadena de OTRO vencimiento
         // (SelectedED), sus precios no se pintan con el rótulo de la fecha pedida.
         if (indice && cadena.exp && cadena.exp !== exp) cadena = Object.assign({}, cadena, { filas: [], otraRaiz: [] });
