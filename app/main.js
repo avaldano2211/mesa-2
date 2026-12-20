@@ -10953,7 +10953,8 @@ function spreadPct(bid, ask) {
 function spreadDeForm(f, cadena) {
   if (!f || !cadena || !Array.isArray(cadena.filas) || f.tipo === 'EQ') return null;
   const k = Number(f.strike); if (!(k > 0)) return null;
-  const fila = cadena.filas.find(r => Number(r.strike) === k); if (!fila) return null;
+  // v80 (spec82 C10, jueces): si la fila no está entre las pintadas, la de todas las filas que trajo el bróker (cadena.todas, el índice por E*TRADE)
+  const fila = cadena.filas.find(r => Number(r.strike) === k) || (Array.isArray(cadena.todas) ? cadena.todas.find(r => Number(r.strike) === k) : null); if (!fila) return null;
   const o = f.tipo === 'PUT' ? fila.put : fila.call;
   if (!o || o.bid == null || o.ask == null) return null;
   const pct = spreadPct(o.bid, o.ask);
@@ -11530,11 +11531,16 @@ function parsearCadena(resp, raiz, expPedida) {
 }
 // v80 (spec82 C10/O2): PURA · las n filas de strike más cercano al spot, en el orden en que venían (de menor a mayor strike).
 // Sin spot válido, sin n, o con n filas o menos: tal cual. Empate de distancia: la que venía primero (el strike menor).
-function strikesCercanos(filas, spot, n) {
-  const fs = Array.isArray(filas) ? filas : [], s = Number(spot), k = Math.floor(Number(n));
+// v80 (jueces): con `fijo` (el strike del formulario o del ticket), su fila se queda SIEMPRE aunque esté más lejos (n + 1 filas): el
+// strike del ticket suele ir 35-70 puntos fuera del dinero y sin su fila no hay spread (el aviso del 10 %) ni marca de rango.
+function strikesCercanos(filas, spot, n, fijo) {
+  const fs = Array.isArray(filas) ? filas : [], s = Number(spot), k = Math.floor(Number(n)), kf = Number(fijo);
   if (!(s > 0) || !(k > 0) || fs.length <= k) return fs;
   const dist = (r) => { const x = Number(r && r.strike); return Number.isFinite(x) ? Math.abs(x - s) : Infinity; };
-  return fs.map((r, i) => ({ r, i, d: dist(r) })).sort((a, b) => (a.d - b.d) || (a.i - b.i)).slice(0, k).sort((a, b) => a.i - b.i).map(x => x.r);
+  const orden = fs.map((r, i) => ({ r, i, d: dist(r) })).sort((a, b) => (a.d - b.d) || (a.i - b.i));
+  const elegidas = orden.slice(0, k);
+  if (kf > 0 && !elegidas.some(x => Number(x.r && x.r.strike) === kf)) { const f = orden.find(x => Number(x.r && x.r.strike) === kf); if (f) elegidas.push(f); }
+  return elegidas.sort((a, b) => a.i - b.i).map(x => x.r);
 }
 // ¿La prima (mid × 100 por contrato) cae en el rango óptimo del ticker?
 // v66 (A2): con un rango que no vale (rangoValido) no se marca nada: con lo ≤ 0 casi toda la cadena salía «en rango».
@@ -11622,9 +11628,11 @@ async function cargarCadena(forzar) {
     let cadena = null;
     if (exp) {
       const [y, m, d] = exp.split('-').map(Number);
-      // v80 (spec82 C10/O2): el índice por E*TRADE pide el DOBLE de strikes (el tercer viernes trae SPX y SPXW en el mismo strike y
+      // v80 (spec82 C10/O2): el índice por E*TRADE pide MÁS strikes (el tercer viernes trae SPX y SPXW en el mismo strike y
       // parsearCadena deja solo la raíz del formulario); abajo se quedan los CADENA_STRIKES más cercanos al spot. q es solo de E*TRADE.
-      const q = { symbol: subE, expiryYear: y, expiryMonth: m, expiryDay: d, noOfStrikes: indice ? 2 * CADENA_STRIKES : CADENA_STRIKES,
+      // v80 (jueces): 4 × CADENA_STRIKES (no 2 ×): con 28 pares el tercer viernes eran 14 strikes por raíz (±35 puntos) y el strike del
+      // ticket (35-70 puntos fuera) ni se pedía; con 56 son 28 por raíz (±70) y en una diaria ±140.
+      const q = { symbol: subE, expiryYear: y, expiryMonth: m, expiryDay: d, noOfStrikes: indice ? 4 * CADENA_STRIKES : CADENA_STRIKES,
         includeWeekly: 'true', chainType: 'CALLPUT', priceType: 'ALL', skipAdjusted: 'true' };
       const near = o.cotiz && (o.cotiz.last || o.cotiz.bid); if (near) q.strikePriceNear = near;
       if (brk === 'schwab') {
@@ -11643,7 +11651,9 @@ async function cargarCadena(forzar) {
         // (SelectedED), sus precios no se pintan con el rótulo de la fecha pedida.
         if (indice && cadena.exp && cadena.exp !== exp) cadena = Object.assign({}, cadena, { filas: [], otraRaiz: [] });
         // v80 (spec82 C10/O2): ya filtrada por raíz y fecha, los CADENA_STRIKES strikes más cercanos al spot (el del índice o nearPrice)
-        if (indice && cadena.filas.length > CADENA_STRIKES) cadena = Object.assign({}, cadena, { filas: strikesCercanos(cadena.filas, near || cadena.near, CADENA_STRIKES) });
+        // v80 (jueces): más la fila del strike del formulario (strikesCercanos `fijo`), y TODAS las filas filtradas en `todas` para el
+        // spread de un strike tecleado después de esta carga (spreadDeForm), sin esperar al refresco.
+        if (indice && cadena.filas.length > CADENA_STRIKES) cadena = Object.assign({}, cadena, { filas: strikesCercanos(cadena.filas, near || cadena.near, CADENA_STRIKES, Number(f.strike)), todas: cadena.filas });
       }
     }
     Object.assign(o, { cadena, cadenaExp: exp, cadenaClave: sym + '|' + (exp || ''), cadenaTs: Date.now(), cadenaErr: null });

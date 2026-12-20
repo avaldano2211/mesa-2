@@ -411,7 +411,7 @@ const V80J = ['fechaMensualAmPosible', 'claveCarteraOtraRaiz'].filter(tiene);
     } else C.falla('el módulo entero no cargó', W.error);
   } else C.falla('avisoBidCorte no existe', 'falta C6 (spec82)');
 
-  // ════════ 13. v80 (spec82 C10/O2): el índice por E*TRADE pide el doble de strikes y se queda con los 14 más cercanos al spot ════════
+  // ════════ 13. v80 (spec82 C10/O2): el índice por E*TRADE pide más strikes (jueces: 4 × 14) y se queda con los 14 más cercanos al spot ════════
   if (tiene('strikesCercanos')) {
     const SC = construir(['strikesCercanos']);
     const fs = [6950, 6960, 6970, 6980, 6990, 7000, 7010].map(k => ({ strike: k }));
@@ -424,12 +424,12 @@ const V80J = ['fechaMensualAmPosible', 'claveCarteraOtraRaiz'].filter(tiene);
     const rango = (a, b) => { const r = []; for (let k = a; k <= b; k += 5) r.push(k); return r; };
     const nos = (reg) => reg.filter(r => /optionchains/.test(r.path)).map(r => r.query.noOfStrikes);
     const d = armar('SPXW', '2026-12-15', { porStrikes: true }); await d.M.cargarCadena(false);
-    igual([nos(d.reg), d.o.cadena && d.o.cadena.filas.map(r => r.strike)], [[28], rango(6960, 7025)], 'diaria «SPXW»: pide 28 strikes y pinta los 14 más cercanos a 6990.12 (6960…7025)');
+    igual([nos(d.reg), d.o.cadena && d.o.cadena.filas.map(r => r.strike)], [[56], rango(6960, 7025)], 'diaria «SPXW»: pide 56 strikes (jueces: 4 × 14) y pinta los 14 más cercanos a 6990.12 (6960…7025)');
     for (const [sym, orden] of [['SPX', 'AM'], ['SPXW', 'PM']]) {
       const t = armar(sym, '2026-12-18', { porStrikes: true, orden }); await t.M.cargarCadena(false);
       const f6990 = t.o.cadena && t.o.cadena.filas.find(r => r.strike === 6990);
-      igual([nos(t.reg), t.o.cadena && t.o.cadena.filas.map(r => r.strike), f6990 && f6990.call.bid], [[28], rango(6960, 7025), sym === 'SPX' ? 79.1 : 84.8],
-        `tercer viernes «${sym}»: 28 pares (14 strikes × SPX y SPXW) → los 14 strikes de su raíz (antes 7)`);
+      igual([nos(t.reg), t.o.cadena && t.o.cadena.filas.map(r => r.strike), f6990 && f6990.call.bid], [[56], rango(6960, 7025), sym === 'SPX' ? 79.1 : 84.8],
+        `tercer viernes «${sym}»: 56 pares (28 strikes × SPX y SPXW) → los 14 strikes de su raíz más cercanos (antes 7)`);
     }
     const sinSpot = armar('SPXW', '2026-12-15', { porStrikes: true }, { cadenaSym: 'SPXW', vencs: [], cotiz: null }); await sinSpot.M.cargarCadena(false);
     igual([sinSpot.reg.length, sinSpot.reg[0] && sinSpot.reg[0].query.strikePriceNear, sinSpot.o.cadena && sinSpot.o.cadena.filas.map(r => r.strike)], [1, undefined, rango(6955, 7020)],
@@ -607,6 +607,37 @@ const V80J = ['fechaMensualAmPosible', 'claveCarteraOtraRaiz'].filter(tiene);
     const t = [{ broker: 'etrade', symbol: 'TSLA', direccion: 'CALL', strike: 400, expiracion: '2026-12-15', contratos: 1 }];
     igual(cuenta(CC.casarCarteraLibro(t, [ficha('TSLL', '2026-12-15', { strike: 400 })], ['etrade'])), [0, 1, 1], 'control: otro ticker no tiene «otra raíz»');
   } else C.falla('casarCarteraLibro de los jueces', 'falta claveCarteraOtraRaiz o simboloPosEtrade');
+
+  // 15d. O2/C10: el strike del formulario (el del ticket, 35-70 puntos fuera) llega a la cadena y su spread se ve (el aviso del 10 %)
+  if (tiene('strikesCercanos')) {
+    const SC = construir(['strikesCercanos']);
+    const fs = [6950, 6960, 6970, 6980, 6990, 7000, 7010, 7040].map(k => ({ strike: k }));
+    igual([SC.strikesCercanos(fs, 6987, 3, 7040).map(r => r.strike), SC.strikesCercanos(fs, 6987, 3, 6990).map(r => r.strike), SC.strikesCercanos(fs, 6987, 3, 7100).map(r => r.strike), SC.strikesCercanos(fs, 6987, 3, null).map(r => r.strike)],
+      [[6980, 6990, 7000, 7040], [6980, 6990, 7000], [6980, 6990, 7000], [6980, 6990, 7000]], 'strikesCercanos con `fijo`: su fila se queda aunque esté lejos (n + 1); si ya entra, o si no vino, o sin fijo: como antes');
+    const SF = construir(['spreadDeForm', 'spreadPct']);
+    const armarK = (sym, exp, strike, opc) => {
+      const reg = [], nodos = { '#oCadena': nodo(), '#oExp': nodo({ value: exp }), '#modalOrden': nodo(), '#oSym': nodo({ value: sym }) };
+      const form = () => ({ symbol: sym, tipo: 'CALL', accion: 'compra', strike: String(strike), expiracion: nodos['#oExp'].value });
+      const M = construir(['cargarCadena', 'parsearCotizacion', 'parsearVencimientos', 'parsearCadena', 'etError', 'errorCadena401', 'textoErrorCadena',
+        'swMensajeError', 'parsearCotizacionSchwab', 'parsearVencimientosSchwab', 'parsearCadenaSchwab', 'rangoDeCtx', 'filaTablaRango', 'strikesCercanos'].concat(BASE), {
+        $: (s) => nodos[s] || null, leerFormOrden: form, swCreds: () => null, etCreds: () => ({ token: 't' }), swVencido: () => false, etDiaVencido: () => false,
+        BROKER_NOMBRE, esc, hoyNY: () => '2026-12-14', pintarCadena: () => {}, pintarAvisosOrden: () => {}, setInterval: () => 1,
+        etRead: FX.etReadFalso(reg, opc), swRead: () => Promise.reject(new Error('x')),
+      }, { consts: ['CADENA_STRIKES', 'num2', 'INDICES_VIVO', 'RANGOS_TABLA'], prefijo: 'let _ord = null; function __setOrd(v) { _ord = v; }', extras: ['__setOrd'] });
+      const o = { pre: {}, broker: 'etrade', ctx: null, orden: null, cadena: null, cadenaSym: null, cadenaClave: '', cadenaGen: 0, vencs: [] };
+      M.__setOrd(o); return { M, o, reg, form };
+    };
+    for (const [sym, exp, k, opc, txt] of [['SPXW', '2026-12-15', 7040, { porStrikes: true }, 'diaria, 50 puntos fuera'], ['SPXW', '2026-12-18', 7040, { porStrikes: true, orden: 'PM' }, 'tercer viernes «SPXW», 50 puntos fuera'],
+      ['SPX', '2026-12-18', 7050, { porStrikes: true, orden: 'AM' }, 'tercer viernes «SPX», 60 puntos fuera']]) {
+      const a = armarK(sym, exp, k, opc); await a.M.cargarCadena(false);
+      const fila = a.o.cadena && a.o.cadena.filas.find(r => r.strike === k), s = SF.spreadDeForm(a.form(), a.o.cadena);
+      igual([a.o.cadena && a.o.cadena.filas.length, !!fila, s != null], [15, true, true], `O2 (${txt}): la fila del strike del formulario (${k}) está en la cadena (14 + la suya) y spreadDeForm no es null`);
+    }
+    const a = armarK('SPXW', '2026-12-15', 6990, { porStrikes: true }); await a.M.cargarCadena(false);
+    const tecleado = { symbol: 'SPXW', tipo: 'CALL', accion: 'compra', strike: '7060', expiracion: '2026-12-15' };
+    igual([a.o.cadena.filas.length, a.o.cadena.filas.some(r => r.strike === 7060), SF.spreadDeForm(tecleado, a.o.cadena) != null, SF.spreadDeForm(Object.assign({}, tecleado, { strike: '9000' }), a.o.cadena)], [14, false, true, null],
+      'un strike tecleado después de la carga (7060, no pintado): su spread sale de todas las filas que trajo E*TRADE (cadena.todas); uno que no vino, null');
+  } else C.falla('strikesCercanos no existe', 'falta O2 (spec82 C10)');
 
   C.resumen();
 })().catch(e => { C.falla('excepción inesperada', String(e && e.stack || e)); C.resumen(); });
