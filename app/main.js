@@ -12466,11 +12466,20 @@ async function bidDeContrato(p) {
       // v80 (spec82): el bid del CONTRATO exacto (cotización de opción «raíz:año:mes:día:CALL|PUT:strike», detailFlag OPTIONS, la de
       // cotizarVivo): la raíz va en el primer campo (SPXW ≠ SPX AM, comprobado el 14-dic). Antes: la cadena con la raíz cruda («SPXW»
       // es inválido → corte sin bid; la de «SPX» del tercer viernes mezcla AM y PM y se tomaba el primero del strike).
+      // v80 (spec82, jueces): una ficha «SPX» de una fecha que no puede ser el mensual AM (fechaMensualAmPosible) y cuyo contrato «SPX»
+      // E*TRADE dice que no existe (HTTP 200 sin cotización: «invalid symbol», como en las diarias) ES la SPXW de esa fecha (la que crea
+      // «Registrar mi fill» de una señal del índice): se cotiza el «SPXW» del mismo strike, lado y fecha. En v79 la cadena de «SPX» de
+      // una diaria daba ese mismo bid (solo trae SPXW). Un error de E*TRADE (HTTP ≥ 400, {Error}) NO cuenta como «no existe»: sin bid.
       const cr = etCreds(); if (!cr) return null;
-      const s = simboloOpcionEtrade(p), clave = claveContrato(p); if (!s || !clave) return null;
-      const r = await conTope(etRead(cr, `/v1/market/quote/${s}.json`, { detailFlag: 'OPTIONS' }), 8000, 'sin bid');
-      if (r.status >= 400 || etError(r)) return null;
-      const q = parsearCotizacionesEtrade(r, [{ clave }]).por[clave];
+      const cotizar = async (x) => {
+        const s = simboloOpcionEtrade(x), clave = claveContrato(x); if (!s || !clave) return { ok: false, q: null };
+        const r = await conTope(etRead(cr, `/v1/market/quote/${s}.json`, { detailFlag: 'OPTIONS' }), 8000, 'sin bid');
+        if (r.status >= 400 || etError(r)) return { ok: false, q: null };
+        return { ok: true, q: parsearCotizacionesEtrade(r, [{ clave }]).por[clave] || null };
+      };
+      let c = await cotizar(p);
+      if (c.ok && !c.q && sym === 'SPX' && !fechaMensualAmPosible(exp)) c = await cotizar({ ...p, symbol: 'SPXW' });
+      const q = c.q;
       return (q && q.bid != null && Number(q.bid) > 0) ? { bid: Number(q.bid), estado: String(q.estado || '') } : null;   // v80 (spec82 C6)
     }
   } catch (_) { return null; }

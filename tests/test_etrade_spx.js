@@ -153,16 +153,19 @@ const V80J = ['fechaMensualAmPosible', 'claveCarteraOtraRaiz'].filter(tiene);
   // ════════ 6. bidDeContrato (Cortar) por E*TRADE: el contrato exacto ════════
   if (tiene('parsearCotizacionesEtrade')) {
     const reg = [];
-    const B = construir(['bidDeContrato', 'bidDeCadena', 'parsearCadena', 'parsearCadenaSchwab', 'etError', 'swMensajeError', 'simboloOpcionEtrade', 'claveContrato', 'parsearCotizacionesEtrade', 'markDeCotizacion'].concat(BASE),
+    const B = construir(['bidDeContrato', 'bidDeCadena', 'parsearCadena', 'parsearCadenaSchwab', 'etError', 'swMensajeError', 'simboloOpcionEtrade', 'claveContrato', 'parsearCotizacionesEtrade', 'markDeCotizacion'].concat(BASE, V80J),
       { etCreds: () => ({ token: 't' }), etRead: FX.etReadFalso(reg, { orden: 'PM' }), swRead: () => Promise.reject(new Error('x')), conTope: (p) => p }, { consts: ['num2', 'INDICES_VIVO'] });
-    const casos = [['SPXW', '2026-12-15', 6990, 24], ['SPXW', '2026-12-18', 6985, 87.8], ['SPX', '2026-12-18', 6985, 82.1], ['SPX', '2026-12-15', 6990, null]];
+    // v80 (jueces): «SPX» en una diaria (no existe: «invalid symbol») ES la SPXW de esa fecha → su bid (24), como en v79 (antes de los jueces: null)
+    const casos = [['SPXW', '2026-12-15', 6990, 24], ['SPXW', '2026-12-18', 6985, 87.8], ['SPX', '2026-12-18', 6985, 82.1], ['SPX', '2026-12-15', 6990, 24]];
     const out = [];
     for (const [s, e, k] of casos) { reg.length = 0; out.push([await B.bidDeContrato({ broker: 'etrade', symbol: s, expiracion: e, strike: k, direccion: 'CALL' }), reg.map(r => r.path + '|' + r.query.detailFlag).join()]); }
     // v80 (spec82 C6): { bid, estado } (el fixture contesta CLOSING, como un sábado)
-    igual(out.map(x => x[0] && x[0].bid), casos.map(c => c[3]), 'bid del corte: SPXW diaria 24 · SPXW 12-18 PM 87.80 · SPX 12-18 AM 82.10 · «SPX» en una diaria: null (no existe)');
-    igual(out.map(x => x[0] && x[0].estado), ['CLOSING', 'CLOSING', 'CLOSING', null], '…con el estado de la cotización de E*TRADE (quoteStatus)');
+    igual(out.map(x => x[0] && x[0].bid), casos.map(c => c[3]), 'bid del corte: SPXW diaria 24 · SPXW 12-18 PM 87.80 · SPX 12-18 AM 82.10 · una ficha «SPX» en una diaria: el de la SPXW (24; el «SPX» no existe)');
+    igual(out.map(x => x[0] && x[0].estado), ['CLOSING', 'CLOSING', 'CLOSING', 'CLOSING'], '…con el estado de la cotización de E*TRADE (quoteStatus)');
+    igual([out[2][1], out[3][1]], ['/v1/market/quote/SPX:2026:12:18:CALL:6985.json|OPTIONS', '/v1/market/quote/SPX:2026:12:15:CALL:6990.json|OPTIONS,/v1/market/quote/SPXW:2026:12:15:CALL:6990.json|OPTIONS'],
+      'el tercer viernes el «SPX» existe (el AM) y no se mira el SPXW; en la diaria, primero «SPX» (inválido) y después «SPXW»');
     igual(out[0][1], '/v1/market/quote/SPXW:2026:12:15:CALL:6990.json|OPTIONS', 'se cotiza el contrato exacto con su raíz en el primer campo (detailFlag OPTIONS)');
-    const B0 = construir(['bidDeContrato', 'bidDeCadena', 'parsearCadena', 'parsearCadenaSchwab', 'etError', 'swMensajeError', 'simboloOpcionEtrade', 'claveContrato', 'parsearCotizacionesEtrade', 'markDeCotizacion'].concat(BASE),
+    const B0 = construir(['bidDeContrato', 'bidDeCadena', 'parsearCadena', 'parsearCadenaSchwab', 'etError', 'swMensajeError', 'simboloOpcionEtrade', 'claveContrato', 'parsearCotizacionesEtrade', 'markDeCotizacion'].concat(BASE, V80J),
       { etCreds: () => ({ token: 't' }), etRead: () => Promise.resolve({ status: 200, data: { QuoteResponse: { QuoteData: [{ Option: { bid: 0, ask: 0.05, osiKey: 'SPXW--261215C06990000' }, quoteStatus: 'REALTIME' }] } } }), swRead: () => Promise.reject(new Error('x')), conTope: (p) => p }, { consts: ['num2', 'INDICES_VIVO'] });
     igual(await B0.bidDeContrato({ broker: 'etrade', symbol: 'SPXW', expiracion: '2026-12-15', strike: 6990, direccion: 'CALL' }), null, 'bid 0: null (como bidDeCadena)');
   } else C.falla('parsearCotizacionesEtrade no existe', '');
@@ -368,7 +371,7 @@ const V80J = ['fechaMensualAmPosible', 'claveCarteraOtraRaiz'].filter(tiene);
     const quoteTsla = (estado, sinIdent) => ({ status: 200, data: { QuoteResponse: { QuoteData: [Object.assign({ Option: Object.assign({ bid: 3.4, ask: 3.6, lastTrade: 3.5 }, sinIdent ? {} : { osiKey: 'TSLA--261218C00452500' }), quoteStatus: estado, dateTimeUTC: 1797282000 },
       sinIdent ? {} : { Product: { symbol: 'TSLA', securityType: 'OPTN', callPut: 'CALL', strikePrice: 452.5, expiryYear: 2026, expiryMonth: 12, expiryDay: 18 } })] } } });
     let resp = quoteTsla('REALTIME');
-    const B = construir(['bidDeContrato', 'bidDeCadena', 'parsearCadenaSchwab', 'etError', 'swMensajeError', 'simboloOpcionEtrade', 'claveContrato', 'parsearCotizacionesEtrade', 'markDeCotizacion'].concat(BASE),
+    const B = construir(['bidDeContrato', 'bidDeCadena', 'parsearCadenaSchwab', 'etError', 'swMensajeError', 'simboloOpcionEtrade', 'claveContrato', 'parsearCotizacionesEtrade', 'markDeCotizacion'].concat(BASE, V80J),
       { etCreds: () => ({ token: 't' }), etRead: (cr, p, q) => { reg.push({ path: p, query: q }); return Promise.resolve(resp); }, swRead: () => Promise.reject(new Error('x')), conTope: (p) => p }, { consts: ['num2', 'INDICES_VIVO'] });
     const pTsla = { broker: 'etrade', symbol: 'TSLA', expiracion: '2026-12-18', strike: 452.5, direccion: 'CALL' };
     const r1 = await B.bidDeContrato(pTsla);
@@ -561,6 +564,25 @@ const V80J = ['fechaMensualAmPosible', 'claveCarteraOtraRaiz'].filter(tiene);
       igual(N.reg.swPlace, 1, 'control Schwab: sin la barrera, «Enviar» sigue a ordenPlaceSchwab');
     }
   } else C.falla('mensualAmDeOrden no existe', 'falta C1 (spec82)');
+
+  // 15b. el bid del corte de una ficha «SPX» diaria (la de «Registrar mi fill»): el de la SPXW; nunca con un error de E*TRADE ni en un posible AM
+  if (V80J.length === 2) {
+    const FM = construir(['fechaMensualAmPosible']);
+    igual(['2026-12-18', '2026-12-17', '2027-01-15', '2027-01-14', '2026-06-18', '2026-06-19', '2026-12-15', '2026-12-11', '2026-12-25', '2027-01-21', '', 'x'].map(FM.fechaMensualAmPosible),
+      [true, true, true, true, true, true, false, false, false, false, false, false], 'fechaMensualAmPosible: el tercer viernes y el jueves de antes (festivo); cualquier otra fecha no');
+    const reg = []; let modo = 'normal';
+    const etR = FX.etReadFalso(reg);
+    const B = construir(['bidDeContrato', 'bidDeCadena', 'parsearCadenaSchwab', 'etError', 'swMensajeError', 'simboloOpcionEtrade', 'claveContrato', 'parsearCotizacionesEtrade', 'markDeCotizacion'].concat(BASE, V80J),
+      { etCreds: () => ({ token: 't' }), etRead: (cr, p, q) => modo === 'error' ? (reg.push({ path: p, query: q }), Promise.resolve({ status: 500, data: { Error: { message: 'boom' } } })) : etR(cr, p, q),
+        swRead: () => Promise.reject(new Error('x')), conTope: (p) => p }, { consts: ['num2', 'INDICES_VIVO'] });
+    const pedir = async (x) => { reg.length = 0; const b = await B.bidDeContrato(Object.assign({ broker: 'etrade', symbol: 'SPX', direccion: 'CALL', strike: 6990, expiracion: '2026-12-15' }, x)); return [b && b.bid, reg.map(r => r.path.replace('/v1/market/quote/', ''))]; };
+    igual(await pedir({}), [24, ['SPX:2026:12:15:CALL:6990.json', 'SPXW:2026:12:15:CALL:6990.json']], 'ficha «SPX» 12-15 (es SPXW): «SPX» no existe → se cotiza la SPXW del mismo strike (24, como en v79)');
+    igual(await pedir({ expiracion: '2026-12-17', strike: 6990 }), [null, ['SPX:2026:12:17:CALL:6990.json']], 'un jueves que puede ser el AM (festivo el viernes): no se cae al SPXW');
+    modo = 'error';
+    igual(await pedir({}), [null, ['SPX:2026:12:15:CALL:6990.json']], 'un error de E*TRADE (HTTP 500) no es «no existe»: sin bid y sin pedir el SPXW');
+    modo = 'normal';
+    igual(await pedir({ symbol: 'TSLA', strike: 400, expiracion: '2026-12-18' }), [null, ['TSLA:2026:12:18:CALL:400.json']], 'control: otro ticker sin cotización no prueba otra raíz');
+  } else C.falla('fechaMensualAmPosible / claveCarteraOtraRaiz no existen', 'falta el arreglo de los jueces');
 
   // 15c. O3 sin L4: la ficha «SPX» (de «Registrar mi fill» o adoptada antes) casa con la posición que la cartera rotula «SPXW»
   if (V80J.length === 2 && tiene('simboloPosEtrade')) {
