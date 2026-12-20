@@ -17264,6 +17264,8 @@ function motorAplicarLinea(m, l, ahoraMs) {
     if (m.op && m.op.id === op.id && Number.isInteger(m.op.version) && Number.isInteger(op.version) && op.version < m.op.version) return;   // una vieja no pisa
     if (!m.op || m.op.id !== op.id) { m.precio = null; m.aplicarPend = null; }
     m.op = op;
+    // la copia de Supabase de la MISMA operación se pone al día (si no, quedaría «viva» para siempre: J-C3)
+    if (m.sb && m.sb.op && m.sb.op.id === op.id && !(Number(m.sb.op.version) > Number(op.version))) m.sb.op = op;
   };
   switch (l.tipo) {
     case 'hola': {
@@ -17271,7 +17273,14 @@ function motorAplicarLinea(m, l, ahoraMs) {
       if (l.arranque_id && l.arranque_id !== m.arranqueId) { m.arranqueId = l.arranque_id; m.eventos = []; }
       m.estado = e;
       if (e.accesos) m.accesos = e.accesos;
-      if ('operacion' in e) { if (e.operacion) ponOp(e.operacion); else if (m.op && motorNoTerminal(m.op)) m.op = null; }
+      if ('operacion' in e) {
+        if (e.operacion) ponOp(e.operacion);
+        else {
+          // el motor (la autoridad) dice que no hay operación: ni la del flujo ni la foto de Supabase siguen vivas
+          if (m.op && motorNoTerminal(m.op)) m.op = null;
+          if (m.sb && m.sb.op && motorNoTerminal(m.sb.op)) m.sb.op = null;
+        }
+      }
       break;
     }
     case 'operacion': ponOp(l.operacion); break;
@@ -17321,7 +17330,11 @@ function motorAlarmasVigentes(m) {
 // PURA: los contratos que lleva el motor ahora ({broker, occ} de las operaciones no terminales: la local y la de Supabase)
 function motorContratosVivos(m) {
   const out = [];
-  [m && m.op, m && m.sb && m.sb.op].forEach(op => {
+  const a = m && m.op, b = m && m.sb && m.sb.op;
+  // la misma operación por las dos vías: manda la versión más alta (una foto vieja de Supabase
+  // no puede seguir «viva» cuando el flujo ya la cerró: J-C3)
+  const ops = (a && b && a.id === b.id) ? [(Number(b.version) > Number(a.version)) ? b : a] : [a, b];
+  ops.forEach(op => {
     if (motorNoTerminal(op) && op.occ && !out.some(x => x.occ === op.occ && x.broker === op.broker)) out.push({ broker: op.broker, occ: op.occ, simbolo: op.simbolo });
   });
   return out;

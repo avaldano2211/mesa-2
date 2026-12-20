@@ -497,6 +497,20 @@ function tramo2() {
     conOp(undefined, opAbierta({ broker: 'etrade' })).motorBloqueaEtradeApp()], [true, false, false, false, false], 'bloquea solo con el motor encendido y una operación de E*TRADE no terminal');
   const m2 = estadoVacio(); m2.sb.op = opAbierta({ broker: 'etrade', estado: 'VENDIENDO' });
   igual(mk(true, m2).motorBloqueaEtradeApp(), true, '…también si la operación solo se conoce por Supabase');
+  // J-C3: Supabase guardó la operación de E*TRADE ABIERTA (v5); vuelve el flujo y la cierra (v9) → ya no está viva
+  {
+    const m3 = estadoVacio(); m3.sb.op = opAbierta({ broker: 'etrade', estado: 'ABIERTA', version: 5 });
+    const B3 = mk(true, m3);
+    B3.motorAplicarLinea(m3, { tipo: 'operacion', operacion: opAbierta({ broker: 'etrade', estado: 'CERRADA', version: 9 }) }, Date.now());
+    igual([B3.motorContratosVivos(m3), B3.motorBloqueaEtradeApp(), m3.sb.op.estado], [[], false, 'CERRADA'], 'J-C3: el flujo cierra la operación → la foto vieja de Supabase no la deja viva ni bloquea E*TRADE');
+    // aunque la copia de Supabase no se tocara: entre las dos, manda la versión más alta
+    const m4 = estadoVacio(); m4.sb.op = opAbierta({ broker: 'etrade', estado: 'ABIERTA', version: 5 }); m4.op = opAbierta({ broker: 'etrade', estado: 'CERRADA', version: 9 });
+    igual(mk(true, m4).motorContratosVivos(m4), [], 'J-C3: misma operación por las dos vías → la de versión más alta');
+    const m5 = estadoVacio(); m5.sb.op = opAbierta({ broker: 'etrade', estado: 'VENDIENDO', version: 7 });
+    const B5 = mk(true, m5);
+    B5.motorAplicarLinea(m5, { tipo: 'hola', estado: { motor: {}, operacion: null } }, Date.now());
+    igual([m5.sb.op, B5.motorBloqueaEtradeApp()], [null, false], 'J-C3: «hola» sin operación → la foto de Supabase deja de contar');
+  }
   (async () => {
     const leer = async (B) => {
       const llam = [];
