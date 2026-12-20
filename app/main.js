@@ -2779,8 +2779,11 @@ function abrirGtcAutomatico(pendientes) {
 // Ticket armado por el worker en la señal (payload.ticket: strike/exp/ask del
 // rango vivo): el botón «Operar en <plataforma elegida>» abre la orden ya llena;
 // la cadena en vivo permite ajustar con un toque.
+// v80 (spec82 O5): la señal del índice (el worker la guarda como «SPX») abre el formulario como «SPXW», en E*TRADE y en Schwab: las
+// señales son la diaria PM; con «SPX» el formulario sería el mensual AM (otro contrato). Rango, catálogo, compañía de hoy y cupo ya
+// tratan SPXW = SPX (v76). La línea de moomoo de la «Orden lista» no pasa por aquí y no cambia. Los demás tickers, tal cual.
 function preOrdenDeSenal(s) {
-  const pre = { senal_id: s.id, symbol: s.symbol, direccion: s.direccion, proposito: 'entrada' };
+  const pre = { senal_id: s.id, symbol: normSimboloSenal(s.symbol) === 'SPX' ? 'SPXW' : s.symbol, direccion: s.direccion, proposito: 'entrada' };
   if (s.creado_at) pre.senal_creado_at = s.creado_at;   // v74 (B4): el formulario dice «La señal caducó a las 9:47 ET» si ya caducó
   const tk = (s.payload && s.payload.ticket) || null;
   if (tk) {

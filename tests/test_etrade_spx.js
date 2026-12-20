@@ -171,5 +171,28 @@ const RANGOS = { SPX: { lo: 400, hi: 600, exp: '2026-12-15', fuente: 'tabla' } }
     assert(!/<script/.test(pv({ estimatedTotalAmount: 1, Order: [{ Instrument: [{ symbolDescription: '<script>x</script>' }] }] })), 'el texto de E*TRADE va escapado');
     assert(!/Contrato \(según/.test(pv({ _local: true, estimatedTotalAmount: 1, Order: [{ messages: { Message: [{ description: 'Schwab' }] } }] })), 'control: la revisión local de Schwab no cambia');
   }
+
+  // ════════ 8. v80 (spec82 O5): la señal del índice abre el formulario como «SPXW», en E*TRADE y en Schwab ════════
+  {
+    const O = construir(['olBoton', 'botonOrden', 'preOrdenDeSenal', 'normSimboloSenal'], { brokersOperables: () => ['etrade', 'schwab'], esc, BROKER_NOMBRE });
+    const preDe = (html) => { const m = /MZ\.abrirOrden\((\{.*\})\)'>/.exec(html); return m ? JSON.parse(m[1].replace(/&#39;/g, "'")) : null; };
+    const sen = (symbol, tk) => ({ id: 7, symbol, direccion: 'CALL', creado_at: '2026-12-15T14:40:00Z', payload: { ticket: Object.assign({ strike: 6990, exp: '2026-12-15', ask: 5.1 }, tk || {}) } });
+    for (const b of ['etrade', 'schwab']) {
+      const p = preDe(O.olBoton(b, sen('SPX')));
+      igual(p && [p.symbol, p.broker, p.strike, p.expiracion, p.limitPrice, p.senal_id, p.direccion], ['SPXW', b, 6990, '2026-12-15', '5.10', 7, 'CALL'],
+        `señal «SPX» → «Operar en ${BROKER_NOMBRE[b]}» abre el formulario con «SPXW» (la diaria PM): mismo strike, fecha, límite y señal`);
+      const t = preDe(O.olBoton(b, sen('TSLA', { strike: 400, exp: '2026-12-18', ask: 2 })));
+      igual(t && [t.symbol, t.broker, t.strike], ['TSLA', b, 400], `control: la señal de TSLA sigue abriendo «TSLA» en ${BROKER_NOMBRE[b]}`);
+    }
+    igual(['SPX', 'spx', 'SPXW', 'TSLA', 'QQQ', 'NVDA'].map(s => O.preOrdenDeSenal({ id: 1, symbol: s, direccion: 'PUT' }).symbol), ['SPXW', 'SPXW', 'SPXW', 'TSLA', 'QQQ', 'NVDA'],
+      'preOrdenDeSenal: el índice (SPX o SPXW, en cualquier caja) → «SPXW»; los demás tickers tal cual');
+    // la línea de moomoo de la «Orden lista» no pasa por preOrdenDeSenal y no cambia
+    const L = construir(['contratoOrdenTxt', 'direccionSenal', 'fechaDiaMes'], {}, { consts: ['MESES_ES_C'] });
+    assert(/^SPX 15-dic 6990 CALL$/.test(L.contratoOrdenTxt(sen('SPX'))), 'la «Orden lista» de moomoo sigue diciendo el contrato de la señal tal cual («SPX 15-dic 6990 CALL»)', L.contratoOrdenTxt(sen('SPX')));
+    // el formulario de una SPXW sigue con el rango, el catálogo y la compañía de hoy de SPX (v76)
+    const R = construir(['rangoDeCtx', 'filaTablaRango', 'simboloEnLista', 'mismoSimbolo', 'normSimboloSenal', 'rangoValido'], {}, { consts: ['RANGOS_TABLA'] });
+    igual([R.rangoDeCtx(RANGOS, 'SPXW') && R.rangoDeCtx(RANGOS, 'SPXW').lo, R.simboloEnLista('SPXW', ['AAPL', 'SPX']), R.mismoSimbolo('SPXW', 'SPX'), R.simboloEnLista('TSLA', ['AAPL', 'SPX'])], [400, true, true, false],
+      'con «SPXW» el formulario toma el rango de SPX, la ve en el catálogo y como compañía de hoy (v76); control: TSLA no está en ese catálogo');
+  }
   C.resumen();
 })().catch(e => { C.falla('excepción inesperada', String(e && e.stack || e)); C.resumen(); });
