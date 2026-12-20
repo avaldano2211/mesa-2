@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-/* BORRADOR spec82 (v80) · E*TRADE con SPX/SPXW. Fixtures que imitan lo comprobado en vivo el 14-dic (hechos 1-4):
+/* Pruebas de la v80 (spec82) · E*TRADE con SPX/SPXW (§1-8: la síntesis 3.1-3.8 y O5; §9-14: rev 3 — C1, O3, C5, C6, O2, C2/C7).
+   Fixtures que imitan lo comprobado en vivo el 14-dic (hechos 1-4):
    - quote/SPXW → 200 con Messages «invalid symbol»; optionexpiredate y optionchains con symbol=SPXW → 400 «The symbol entered is invalid».
    - optionchains symbol=SPX: diaria 12-15 = 14 pares TODOS SPXW (Call.symbol 'SPX', optionRootSymbol 'SPXW', osiKey 'SPXW--…');
      tercer viernes 12-18 = 7 strikes × {SPX AM, SPXW PM} con Call.symbol 'SPX' en ambos.

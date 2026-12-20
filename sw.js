@@ -2,7 +2,7 @@
    de la mesa privada: JAMÁS cachear datos de mercado. Toda petición a
    *.supabase.co se deja pasar a la red SIEMPRE — una foto vieja no puede
    disfrazarse del mercado de ahora. Offline: abre el shell y falla honesto. */
-const VER = 'mesa2-v68';   // v68: app v79 (spec81: la cadena de Schwab de SPX/SPXW se pide como «$SPX» y toma el contrato de la raíz del formulario)
+const VER = 'mesa2-v69';   // v69: app v80 (spec82: E*TRADE con SPX/SPXW: el índice se pide como «SPX» y se toma el contrato de la raíz del formulario; aviso del mensual AM; bid del corte con su estado)
 const SHELL = [
   './', './index.html', './app/main.js',
   './vendor/supabase.js', './manifest.webmanifest',
