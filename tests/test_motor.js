@@ -348,6 +348,40 @@ async function seguir() {
       } });
       await B.X.motorComprar();
       igual(B.llamadas.filter(l => l.ruta === '/motor/comprar').length, 1, '…si GET estado dice que ya lo atendió, NO se vuelve a mandar');
+      // J-C4: 500 en COMPRAR y el estado dice que lo atendió con 500 y SU operación sigue en COMPRANDO → «pendiente», nunca «No compró»
+      for (const [nombre, ult, opE] of [
+        ['status 500', { ok: false, status: 500, operacion_id: 'op1' }, opAbierta({ estado: 'COMPRANDO' })],
+        ['sin status (en curso)', { ok: false, status: null, operacion_id: null }, null],
+        ['status 200 sin ok pero su operación viva', { ok: false, status: 200, operacion_id: 'op1' }, opAbierta({ estado: 'CANCELANDO_COMPRA' })]]) {
+        const m4 = Object.assign(estadoVacio(), { alcanzable: true, equipo: { id: 'eq', par: {} }, flujo: {}, ultimoLatidoMs: Date.now(), estado: m.estado, ticket: m.ticket, candidato: m.candidato, preparadoId: 'P9' });
+        let cid4 = null;
+        const D = montar({ m: m4, fetch: async (me, ru, cu) => {
+          if (ru === '/motor/comprar') { cid4 = cu.comando_id; return { status: 500, data: { ok: false, error: 'error_interno', operacion_id: 'op1' } }; }
+          return { status: 200, data: { ok: true, motor: {}, ultimo_comando: Object.assign({ comando_id: cid4, ruta: '/motor/comprar' }, ult), operacion: opE } };
+        } });
+        await D.X.motorComprar();
+        igual([D.llamadas.filter(l => l.ruta === '/motor/comprar').length, /Resultado pendiente/.test(D.toasts[0] || ''), /No compró/.test(D.toasts.join(' ')), !!m4.candidato],
+          [1, true, false, true], 'J-C4 ' + nombre + ': «Resultado pendiente: mira el panel», no «No compró», ni se reintenta ni se borra el candidato');
+      }
+      // …y si el reintento con el mismo comando_id vuelve a dar 5xx: también pendiente
+      {
+        const m5 = Object.assign(estadoVacio(), { alcanzable: true, equipo: { id: 'eq', par: {} }, flujo: {}, ultimoLatidoMs: Date.now(), estado: m.estado, ticket: m.ticket, candidato: m.candidato, preparadoId: 'P9' });
+        const E = montar({ m: m5, fetch: async (me, ru) => ru === '/motor/comprar' ? { status: 503, data: { ok: false, error: 'error_interno' } }
+          : { status: 200, data: { ok: true, ultimo_comando: { comando_id: 'otro', ok: true, status: 200 } } } });
+        await E.X.motorComprar();
+        igual([E.llamadas.filter(l => l.ruta === '/motor/comprar').length, /Resultado pendiente/.test(E.toasts[0] || '')], [2, true], 'J-C4: dos 5xx seguidos → pendiente');
+      }
+      // un NO de verdad (el motor contestó 200 sin ok y no hay operación viva) sigue diciendo que no compró
+      {
+        const m6 = Object.assign(estadoVacio(), { alcanzable: true, equipo: { id: 'eq', par: {} }, flujo: {}, ultimoLatidoMs: Date.now(), estado: m.estado, ticket: m.ticket, candidato: m.candidato, preparadoId: 'P9' });
+        let cid6 = null;
+        const F = montar({ m: m6, fetch: async (me, ru, cu) => {
+          if (ru === '/motor/comprar') { cid6 = cu.comando_id; return { status: 0, data: { ok: false }, red: true }; }
+          return { status: 200, data: { ok: true, ultimo_comando: { comando_id: cid6, ok: false, status: 200, operacion_id: null }, operacion: null } };
+        } });
+        await F.X.motorComprar();
+        igual([/Resultado pendiente/.test(F.toasts[0] || ''), /No compró/.test(F.toasts[0] || '')], [false, true], 'J-C4: 200 sin ok y sin operación viva → «No compró.»');
+      }
       // gris: no sale nada
       const m3 = Object.assign(estadoVacio(), { alcanzable: false });
       const G = montar({ m: m3 });

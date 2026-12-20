@@ -17110,6 +17110,7 @@ const MOTOR_TXT_APP = {
   sin_equipo: 'Registra este equipo en el motor (PIN y firma) antes de comprar.',
   sin_latido: 'MOTOR SIN LATIDO: no compro.',
   sin_estado: 'Esperando el estado del motor…',
+  compra_pendiente: 'Resultado pendiente: mira el panel (el motor pudo haber comprado; no vuelvas a tocar COMPRAR hasta verlo).',
   sin_monto: 'Pon el monto en dólares (por ejemplo 500).',
   preparando: 'Buscando el contrato…',
   comprando: 'Comprando…',
@@ -17761,7 +17762,12 @@ async function motorComando(ruta, cuerpo, op) {
     const e = await motorFetch('GET', '/motor/estado', null, 'firma', MOTOR_TOPE_MS);
     if (e.status === 200 && e.data && e.data.ultimo_comando && e.data.ultimo_comando.comando_id === body.comando_id) {
       motorAplicarLinea(_motor, { tipo: 'hola', estado: e.data }, Date.now());
-      return { status: 200, data: { ok: !!e.data.ultimo_comando.ok, operacion: e.data.operacion, repetido: true } };
+      const u = e.data.ultimo_comando, opE = e.data.operacion;
+      // Lo atendió pero sin «ok»: solo es un NO si el motor ya contestó (status < 500) y SU operación
+      // no sigue viva. Sin status (en curso), con 5xx o con su operación en curso: PENDIENTE (J-C4).
+      const suOpViva = !!(opE && u.operacion_id && opE.id === u.operacion_id && motorNoTerminal(opE));
+      const pendiente = !u.ok && (u.status == null || u.status >= 500 || suOpViva);
+      return { status: 200, data: { ok: !!u.ok, operacion: opE, repetido: true, pendiente, texto: pendiente ? MOTOR_TXT_APP.compra_pendiente : undefined } };
     }
     if (!r.red || e.status === 200) r = await motorFetch('POST', ruta, body, op.nivel || 'firma', tope);
   }
@@ -17953,6 +17959,9 @@ async function motorComprar() {
   } else if (d.motivo === 'contrato_cambio') {
     _motor.candidato = d.candidato || null; _motor.saltados = Array.isArray(d.saltados) ? d.saltados : _motor.saltados;
     _motor.prepTexto = motorTextoRespuesta(d); toast(MOTOR_MOTIVOS.contrato_cambio);
+  } else if (d.pendiente || r.red || r.status >= 500) {
+    // resultado desconocido: el motor pudo comprar. Nunca «No compró»: que mire el panel (J-C4)
+    _motor.prepTexto = MOTOR_TXT_APP.compra_pendiente; toast(_motor.prepTexto);
   } else {
     _motor.prepTexto = motorTextoRespuesta(d) || 'No compró.'; if (!d.candidato) _motor.candidato = null;
     toast(_motor.prepTexto);
