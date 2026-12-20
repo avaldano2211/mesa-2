@@ -557,7 +557,12 @@ const P = construir(PURAS, { esc }, { consts: ['VALIDEZ_SENAL_MIN', 'ESTRATEGIAS
         ['`);   // v76: spec78 7 · SPXW = SPX', '`);']].reduce((x, [de, a]) => cambiar(x, de, a), sinCom(t));
       // v80 (spec82 C1): avisosOrden suma A PROPÓSITO el aviso del mensual AM (la línea de ctx.mensualAm); sin ella, lo de arriba
       const sinV80 = (t) => t.split('\n').filter(l => !/ctx\.mensualAm\) av\.push\(/.test(l)).join('\n');
-      igual(deshacerV76(sinV80(extraer('avisosOrden'))) === sinCom(C73.extraer('avisosOrden')), true, '(v76) avisosOrden: como en la v73 salvo las dos comparaciones normalizadas (catálogo y compañía de hoy) y (v80) el aviso del mensual AM');
+      // v81 (P33): avisosOrden pierde A PROPÓSITO el aviso «Vence hoy y ya pasaron las 10:30 ET → la siguiente fecha» (la regla
+      // se quitó en toda la app); se quita ese bloque de la v73 y lo demás sigue byte a byte
+      const BLQ_P33 = "\n  if (plan.avisoExpHoy && esOpt && ctx.expHoyTras1030 && String(f.expiracion || '') === String(ctx.expHoyTras1030)) {\n    av.push('Vence hoy y ya pasaron las 10:30 ET: la doctrina compra la siguiente fecha de expiración');\n  }";
+      const v73SinP33 = (t) => { assert(t.includes(BLQ_P33), '(v81 P33) el bloque del aviso de las 10:30 estaba en la v73'); return t.split(BLQ_P33).join(''); };
+      igual(deshacerV76(sinV80(extraer('avisosOrden'))) === v73SinP33(sinCom(C73.extraer('avisosOrden'))), true, '(v76) avisosOrden: como en la v73 salvo las dos comparaciones normalizadas (catálogo y compañía de hoy), (v80) el aviso del mensual AM y (v81 P33) sin el aviso de las 10:30');
+      assert(!/avisoExpHoy|ya pasaron las 10:30/.test(extraer('avisosOrden')), '(v81 P33) …y el aviso de las 10:30 ya no está');
       assert(/!simboloEnLista\(sym, TICKERS\)/.test(extraer('avisosOrden')) && /!mismoSimbolo\(sym, ctx\.focoHoy\)/.test(extraer('avisosOrden')), '(v76) …que sí cambiaron');
       // v76 (spec78 7, rev jueces): unirOperaciones, sin comentarios y con el bloque de las dos pasadas deshecho, byte a byte la v73
       {

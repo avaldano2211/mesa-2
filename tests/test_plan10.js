@@ -20,8 +20,10 @@ const hoyNY = () => HOY;
   const P = construir(['gtcLimite'], {}, { consts: ['PLANES'] }).PLANES;
   igual([P.PLAN_35.gtcPct, P.PLAN_35.stopPct, P.PLAN_35.opsMax, P.PLAN_35.periodo, P.PLAN_35.tamanoMaxPct], [35, null, 3, 'semana', 10], 'PLAN_35: GTC +35%, sin corte, 3 por semana, 10% de la cuenta');
   igual([P.PLAN_10.gtcPct, P.PLAN_10.stopPct, P.PLAN_10.opsMax, P.PLAN_10.periodo, P.PLAN_10.tamanoMaxPct], [10, 20, 1, 'dia', 50], 'PLAN_10: GTC +10%, corte -20%, 1 al día, hasta 50% de la cuenta');
-  igual([P.PLAN_10.ventanaMin, P.PLAN_10.companiaDia, P.PLAN_10.avisoExpHoy, P.PLAN_10.refuerzo], [[570, 585], true, true, false], 'PLAN_10: ventana 9:30–9:45 ET, una compañía al día, aviso de exp hoy, sin refuerzo');
-  igual([P.PLAN_35.companiaDia, P.PLAN_35.avisoExpHoy, P.PLAN_35.refuerzo, P.PLAN_35.ventana], [false, false, true, 'no_antes_1030'], 'PLAN_35: sin compañía del día, con refuerzo, espera a las 10:30');
+  igual([P.PLAN_10.ventanaMin, P.PLAN_10.companiaDia, P.PLAN_10.refuerzo], [[570, 585], true, false], 'PLAN_10: ventana 9:30–9:45 ET, una compañía al día, sin refuerzo');
+  igual([P.PLAN_35.companiaDia, P.PLAN_35.refuerzo, P.PLAN_35.ventana], [false, true, 'no_antes_1030'], 'PLAN_35: sin compañía del día, con refuerzo, espera a las 10:30');
+  // v81 · P33: la regla «vence hoy y ya pasaron las 10:30 → la siguiente fecha» se quitó en toda la app
+  assert(!('avisoExpHoy' in P.PLAN_10) && !('avisoExpHoy' in P.PLAN_35), 'P33: ningún plan lleva avisoExpHoy');
   igual(Object.keys(P), ['PLAN_35', 'PLAN_10'], 'solo hay dos planes');
 }
 const planMod = (sesion, almacen) => construir(['planActivo', 'planFilaCache', 'planUid', 'planGuardarCache', 'cargarPlanUsuario'],
@@ -135,6 +137,7 @@ const planMod = (sesion, almacen) => construir(['planActivo', 'planFilaCache', '
   assert(F.fueraVentanaNY(null, new Date('2026-09-26T13:35:00Z')) === false, 'sin ventana (Plan 35) nunca está fuera');
   assert(/\+10%/.test(F.textoReglasPlan(P10)) && /corte -20%/.test(F.textoReglasPlan(P10)) && /nunca un stop automático/.test(F.textoReglasPlan(P10)), 'el resumen del Plan 10 dice GTC +10%, corte -20% y que nunca es un stop automático');
   assert(/\+35%/.test(F.textoReglasPlan(F.PLANES.PLAN_35)) && /\+35%/.test(F.textoReglasPlan(null)), 'el resumen del Plan 35 (y sin plan) dice +35%');
+  assert(!/siguiente fecha|ya pasaron las 10:30/.test(F.textoReglasPlan(P10)), 'P33: el resumen del Plan 10 ya no dice «pasadas las 10:30 → la siguiente fecha»');
 }
 
 // ════════════════ 4. avisosOrden por plan ════════════════
@@ -172,8 +175,8 @@ const planMod = (sesion, almacen) => construir(['planActivo', 'planFilaCache', '
   assert(/hoy operas NVDA, no AAPL/.test(A.avisosOrden(f(), { plan: P10, focoHoy: 'NVDA' })[0]), 'Plan 10 con otra compañía: aviso con las dos');
   igual(A.avisosOrden(f(), { plan: P10, focoHoy: 'AAPL' }), [], 'Plan 10 con la compañía de hoy: sin aviso');
   igual(A.avisosOrden(f(), { plan: P35, focoHoy: 'NVDA' }), [], 'Plan 35 no tiene compañía del día');
-  // vence hoy tras las 10:30
-  assert(/Vence hoy y ya pasaron las 10:30 ET/.test(A.avisosOrden(f({ expiracion: HOY }), { plan: P10, focoHoy: 'AAPL', expHoyTras1030: HOY })[0]), 'Plan 10: exp de hoy pasadas las 10:30: aviso');
+  // vence hoy tras las 10:30: v81 · P33, la regla se quitó (ni aviso ni texto, en ningún plan)
+  igual(A.avisosOrden(f({ expiracion: HOY }), { plan: P10, focoHoy: 'AAPL', expHoyTras1030: HOY }), [], 'P33: Plan 10 con la exp de hoy pasadas las 10:30 ya NO avisa');
   igual(A.avisosOrden(f({ expiracion: HOY }), { plan: P10, focoHoy: 'AAPL', expHoyTras1030: null }), [], 'Plan 10 antes de las 10:30 la exp de hoy no avisa');
   igual(A.avisosOrden(f({ expiracion: '2026-10-02' }), { plan: P10, focoHoy: 'AAPL', expHoyTras1030: HOY }), [], 'otra fecha de expiración no avisa');
   igual(A.avisosOrden(f({ expiracion: HOY }), { plan: P35, expHoyTras1030: HOY }), [], 'Plan 35 no avisa por la exp de hoy');

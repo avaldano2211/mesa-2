@@ -2275,15 +2275,15 @@ const gtcDe = (fill) => Math.round((fill * (1 + PLAN_PCT / 100) + 0.02) * 100) /
 //     bróker (aviso solo por encima del 50%), presupuesto 35% (lo eligió Andrés;
 //     admite hasta 100 y por encima del 50% solo avisa),
 //     movimiento identificado entre 9:30 y 9:45 ET, una compañía al día elegida
-//     entre los 4 tickers, vencimiento de hoy pasadas las 10:30 → la siguiente
-//     fecha, sin refuerzo.
+//     entre los 4 tickers, sin refuerzo. (v81 · P33: se quitó «vencimiento de hoy
+//     pasadas las 10:30 → la siguiente fecha» en toda la app: Andrés, 19-dic, «quítala».)
 const PLANES = {
   PLAN_35: { id: 'PLAN_35', nombre: 'Plan 35%', gtcPct: 35, stopPct: null, opsMax: 3, periodo: 'semana',
     tamanoMinPct: null, tamanoMaxPct: 10, presupDefPct: 35, presupMaxPct: 100, ventana: 'no_antes_1030', ventanaMin: null,
-    companiaDia: false, avisoExpHoy: false, refuerzo: true },
+    companiaDia: false, refuerzo: true },
   PLAN_10: { id: 'PLAN_10', nombre: 'Plan 10%', gtcPct: 10, stopPct: 20, opsMax: 1, periodo: 'dia',
     tamanoMinPct: 30, tamanoMaxPct: 50, presupDefPct: 35, presupMaxPct: 100, ventana: 'apertura_15', ventanaMin: [570, 585],
-    companiaDia: true, avisoExpHoy: true, refuerzo: false },
+    companiaDia: true, refuerzo: false },
 };
 // Límite GTC exacto al centavo, igual que la columna generada posiciones.gtc_limite
 // (round(prima_fill × (1 + plan_pct/100) + 0.02, 2), half-up de numeric): aritmética
@@ -2342,7 +2342,7 @@ function textoReglasPlan(plan) {
   if (!plan || plan.id !== 'PLAN_10') {
     return 'Objetivo: venta GTC +35% sobre tu fill · sin corte · 3 operaciones por semana · máximo 10% de la cuenta por operación · espera a las 10:30 ET · tus tickers de siempre. Es el comportamiento de hoy.';
   }
-  return 'Objetivo: venta GTC +10% sobre tu fill · corte -20%: la Mesa te avisa y vendes de un toque (nunca un stop automático) · 1 operación al día · 30–50% de la cuenta del bróker (presupuesto 35%) · el movimiento se identifica entre 9:30 y 9:45 ET · una sola compañía al día, la eliges en el Copiloto · si vence hoy y ya pasaron las 10:30 ET, compra la siguiente fecha · sin refuerzo (soporte lo desaconseja con 30–50% de la cuenta).';
+  return 'Objetivo: venta GTC +10% sobre tu fill · corte -20%: la Mesa te avisa y vendes de un toque (nunca un stop automático) · 1 operación al día · 30–50% de la cuenta del bróker (presupuesto 35%) · el movimiento se identifica entre 9:30 y 9:45 ET · una sola compañía al día, la eliges en el Copiloto · sin refuerzo (soporte lo desaconseja con 30–50% de la cuenta).';
 }
 // ---- plan_usuario: fila PERSONAL cacheada en memoria y en el equipo (offline) ----
 const PLAN_K = 'mz_plan_usuario', PLAN_CACHE_MS = 20000;
@@ -4292,7 +4292,7 @@ window.MZ = Object.assign(window.MZ || {}, { avisoPushActivar, avisoPushOcultar,
 //        en el Informe y el Copiloto, y la sección «PLATAFORMA DEL DÍA» de ⚙.
 //   E2 · ORDEN LISTA en la tarjeta de cada señal (Informe, Copiloto —también la que abre el aviso tocado— y la tarjeta flotante):
 //        moomoo = la orden con su Attached Order «Bracket» (Profit Taker + Stop Loss) para copiar valor a valor en la app de
-//        moomoo (la Mesa NO coloca órdenes de moomoo ni lo hará); E*TRADE / Schwab = «Operar en…» de siempre (vista previa y
+//        moomoo (v81, spec83: la app no coloca órdenes de moomoo; solo el motor de la Mac, detrás de MOTOR_ACTIVO); E*TRADE / Schwab = «Operar en…» de siempre (vista previa y
 //        PIN) y la salida que pondrá la Mesa. Los contratos, por el presupuesto del plan sobre el saldo de esa plataforma.
 //   E3 · los cálculos, PUROS y probados (tests/test_plataforma.js): los precios con la fórmula de la calculadora
 //        (calcLimitStop: fee 0.02, tick 0.01, % y stop del plan), con los MISMOS casos fijos que el worker 0.1.18
@@ -11091,8 +11091,8 @@ function mensualAmDeOrden(f, o) {
 }
 // ctx.plan (PLANES.*) decide cupo, tamaño, hora y compañía; SIN plan (o Plan 35%)
 // los textos y conteos son los de siempre. Plan 10%: ctx.opsHoy, ctx.fueraVentana
-// (fuera de 9:30–9:45 ET), ctx.focoHoy (compañía de hoy o null) y
-// ctx.expHoyTras1030 (la fecha NY de hoy si ya pasaron las 10:30 ET; si no, null).
+// (fuera de 9:30–9:45 ET) y ctx.focoHoy (compañía de hoy o null). (v81 · P33: sin el aviso «vence hoy y ya pasaron
+// las 10:30 ET → la siguiente fecha»: la regla se quitó en toda la app.)
 // ctx.posicionId: la orden es la SALIDA de esa posición (no avisa por el ticker).
 function avisosOrden(f, ctx) {
   f = f || {}; ctx = ctx || {};
@@ -11139,9 +11139,6 @@ function avisosOrden(f, ctx) {
   if (plan.ventana === 'apertura_15') {
     if (ctx.fueraVentana) av.push('Fuera de 9:30–9:45 ET: el Plan 10% identifica el movimiento en los primeros 15 minutos de la apertura');
   } else if (ctx.antes1030) av.push('Antes de las 10:30 ET: la doctrina espera a que el mercado defina');
-  if (plan.avisoExpHoy && esOpt && ctx.expHoyTras1030 && String(f.expiracion || '') === String(ctx.expHoyTras1030)) {
-    av.push('Vence hoy y ya pasaron las 10:30 ET: la doctrina compra la siguiente fecha de expiración');
-  }
   return av;
 }
 function requiereOverride(avisos) { return Array.isArray(avisos) && avisos.length > 0; }
@@ -11823,7 +11820,6 @@ async function cargarCtxOrden() {
   const plan = planActivo(), antes1030 = antesDe1030NY(merc);
   if (_ord) _ord.ctx = { rangos, opsSemana, opsHoy, saldo, saldos, broker, saldoBroker, antes1030, plan,
     fueraVentana: fueraVentanaNY(plan.ventanaMin), focoHoy: focoDeHoy(planFilaCache(), hoy),
-    expHoyTras1030: antes1030 ? null : hoy,          // la fecha NY de hoy si ya pasaron las 10:30 ET; si no, null
     senalesContra: senalesContraOrden(senC, _ord, hoyCtx) };   // v74 (B5)
 }
 // v74 (B5) · las E8/E9 de hoy del contexto de la orden: las que leyó cargarCtxOrden (si falló, ninguna de esa lectura) +
@@ -11894,7 +11890,7 @@ function pintarAvisosOrden() {
   const cad = (_ord.cadena && String(_ord.cadenaClave || '').split('|')[0] === f.symbol) ? _ord.cadena : null;
   // v76: spec78 · rangoDeCtx: «SPXW» avisa con el rango de SPX
   const av = c ? avisosOrden(f, { rango: rangoDeCtx(c.rangos, f.symbol), opsSemana: c.opsSemana, saldo: c.saldo, saldoBroker: c.saldoBroker, antes1030: c.antes1030, spread: spreadDeForm(f, cad),
-    plan: c.plan, opsHoy: c.opsHoy, focoHoy: c.focoHoy, expHoyTras1030: c.expHoyTras1030,
+    plan: c.plan, opsHoy: c.opsHoy, focoHoy: c.focoHoy,
     posicionId: (_ord.pre && _ord.pre.posicion_id) || null,
     mensualAm: mensualAmDeOrden(f, _ord),   // v80 (spec82 C1): entrada «SPX» en el mensual AM
     fueraVentana: (c.plan && c.plan.ventanaMin) ? fueraVentanaNY(c.plan.ventanaMin) : c.fueraVentana }) : [];   // la ventana se mira con el reloj de AHORA
