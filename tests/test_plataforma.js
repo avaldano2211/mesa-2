@@ -231,6 +231,10 @@ const WORKER = [process.env.MESA2_WORKER, path.join(RAIZ, '..', 'wt-w018'), path
     assert(!/class="olcp"/.test(e) && !/Copiar todo/.test(e) && !/Bracket/.test(e), 'E*TRADE no lleva «Copiar» ni Bracket (la orden la manda la Mesa con vista previa y PIN)');
     const ec = P.ordenListaPuraHtml(base({ plataforma: 'schwab', cuenta: null, donde: 'copiloto' }));
     assert(/Orden lista · Schwab<\/b>/.test(ec) && /«Operar en…» \(arriba\) abre la orden con estos contratos y este límite/.test(ec) && !/olbtn/.test(ec) && /class="olsal" id="ols_/.test(ec), 'Schwab en el Copiloto: el botón es el de la fila de arriba (no uno repetido) y la salida, debajo');
+    // v80 (spec82 O5, jueces): la señal del índice en E*TRADE / Schwab dice «SPXW» (lo que abre «Operar en…»); en moomoo, la de siempre
+    const sx = senal({ symbol: 'SPX', payload: { ticket: { symbol: 'SPX', direccion: 'CALL', strike: 6990, exp: '2026-12-15', ask: 5.1, spot: 6990 } } });
+    const cx = (plat) => (/<span class="olk">Contrato<\/span><span class="olv mono">([^<]*)<\/span>/.exec(P.ordenListaPuraHtml(base({ s: sx, plataforma: plat, cuenta: plat === 'moomoo' ? 'MARGIN' : null }))) || [])[1];
+    igual([cx('etrade'), cx('schwab'), cx('moomoo')], ['SPXW 15-dic 6990 CALL', 'SPXW 15-dic 6990 CALL', 'SPX 15-dic 6990 CALL'], 'índice: «SPXW» en la fila Contrato de E*TRADE y Schwab (como el formulario que abre); moomoo sin cambio');
     // caducada
     const cad = P.ordenListaPuraHtml(base({ ahoraMs: T932 + 20 * MIN }));
     assert(/^<div class="ordlista cad"/.test(cad) && /<div class="sencadav">⚠ la señal caducó a las 9:47 ET<\/div><\/div>$/.test(cad) && /Copiar todo/.test(cad), 'caducada: sigue a la vista, atenuada y con «la señal caducó a las 9:47 ET»');

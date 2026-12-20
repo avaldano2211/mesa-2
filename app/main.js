@@ -4625,11 +4625,14 @@ function ordenListaPuraHtml(o) {
     return `<div class="ordlista vacia" id="ol_${id}"><span>Orden lista: <a href="#" class="lnk" onclick="MZ.plataformaCambiar();return false">elige con qué plataforma operas hoy</a></span>${alterna}</div>`;
   }
   const v = validezSenal(s, o.ahoraMs), cad = !!(v && v.caducada), moo = o.plataforma === 'moomoo';
+  // v80 (spec82 O5, jueces): en E*TRADE y Schwab la fila «Contrato» dice el símbolo que abrirá «Operar en…» (preOrdenDeSenal: el índice
+  // es «SPXW»); la de moomoo (la que se copia en su app) queda como estaba.
+  const contratoVer = (!moo && /^SPX /.test(contrato)) ? 'SPXW' + contrato.slice(3) : contrato;
   const k = ordenListaCalc(o);
   const cp = (que, lbl) => `<button type="button" class="olcp" onclick="MZ.olCopiar('${c}', '${que}')" aria-label="Copiar ${lbl}">Copiar</button>`;
   let h = `<div class="ordlista${cad ? ' cad' : ''}" id="ol_${id}" data-plat="${esc(o.plataforma)}">`
     + `<div class="olcab"><b>Orden lista · ${esc(nombrePlataforma(o.plataforma, o.cuenta))}</b>${o.alt ? '<span class="fresco">solo en pantalla</span>' : ''}${alterna}</div>`
-    + `<div class="olfila"><span class="olk">Contrato</span><span class="olv mono">${esc(contrato)}</span>${moo ? cp('contrato', 'el contrato') : ''}</div>`
+    + `<div class="olfila"><span class="olk">Contrato</span><span class="olv mono">${esc(contratoVer)}</span>${moo ? cp('contrato', 'el contrato') : ''}</div>`
     + `<div class="olfila"><span class="olk">Límite</span><span class="olv"><input class="olin" id="olL_${id}" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="${esc(k.limTxt)}" aria-label="Límite de la compra" oninput="MZ.olLimite('${c}', this.value)"></span>${moo ? cp('limite', 'el límite') : ''}</div>`
     + `<div class="olres" id="olr_${id}">${ordenListaResHtml(o)}</div>`;
   if (moo) {
