@@ -639,5 +639,14 @@ const V80J = ['fechaMensualAmPosible', 'claveCarteraOtraRaiz'].filter(tiene);
       'un strike tecleado después de la carga (7060, no pintado): su spread sale de todas las filas que trajo E*TRADE (cadena.todas); uno que no vino, null');
   } else C.falla('strikesCercanos no existe', 'falta O2 (spec82 C10)');
 
+  // 15e. C5 (juez de la cadena, J35): un osiKey de una fecha ANTERIOR a la pedida también queda fuera
+  {
+    const mezcla = FX.cadena('2026-12-18', 'PM');
+    mezcla.data.OptionChainResponse.OptionPair.push(FX.par('SPXW', '2026-12-17', 6990, 44.4, 30));   // el 12-17 (anterior) colado al final
+    const cm = PC.parsearCadena(mezcla, 'SPXW', '2026-12-18'), f6990 = cm.filas.find(x => x.strike === 6990);
+    igual([cm.filas.length, f6990 && f6990.call.bid, cm.otraRaiz], [7, Math.round((87.8 - 5 * 0.6) * 100) / 100, []], 'un par del 12-17 (fecha ANTERIOR) en la cadena del 12-18: fuera; el 6990 es el PM del 12-18 y otraRaiz vacía');
+    const solo = FX.cadena('2026-12-15'); const cs = PC.parsearCadena(solo, 'SPXW', '2026-12-16');
+    igual([cs.filas.length, cs.otraRaiz], [0, []], 'la cadena del 12-15 contestada al pedir el 12-16 (anterior a la pedida): vacía y sin otraRaiz');
+  }
   C.resumen();
 })().catch(e => { C.falla('excepción inesperada', String(e && e.stack || e)); C.resumen(); });
