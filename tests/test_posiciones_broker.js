@@ -86,7 +86,10 @@ const PLANES = {
 
 // ════════════════ 1. NORMALIZAR las dos respuestas al MISMO shape ════════════════
 const desOsi = construir(['desOsi']).desOsi;
-const N = construir(['normalizarPosEtrade', 'normalizarPosSchwab', 'claveCartera', 'claveContrato'], { desOsi });
+// v80 (spec82 O3): normalizarPosEtrade toma el símbolo de simboloPosEtrade (la raíz del índice): cableado, no cambia ninguna aserción
+const V80_POS = ['simboloPosEtrade', 'normSimboloSenal'].filter(n => new RegExp('^function ' + n + '\\s*\\(', 'm').test(FUENTE));
+const INDICES_VIVO = JSON.parse(((/\nconst INDICES_VIVO = (\[[^\]]*\]);/.exec(FUENTE) || [])[1] || '[]').replace(/'/g, '"'));
+const N = construir(['normalizarPosEtrade', 'normalizarPosSchwab', 'claveCartera', 'claveContrato'].concat(V80_POS), { desOsi, INDICES_VIVO });
 
 const RESP_ET = { PortfolioResponse: { AccountPortfolio: [{ accountId: '1234', totalPages: 1, Position: [
   { positionId: 1, quantity: 2, pricePaid: 3.30, marketValue: 840, totalGain: 180, totalGainPct: 27.27,

@@ -306,5 +306,24 @@ const RANGOS = { SPX: { lo: 400, hi: 600, exp: '2026-12-15', fuente: 'tabla' } }
       igual(MA.mensualAmDeOrden(f(), b.o), true, 'de SPXW a «SPX» en el 12-18: el aviso sale YA, sin esperar la recarga (la lista de E*TRADE es la del índice)');
     }
   } else C.falla('mensualAmDeOrden no existe', 'falta C1 (spec82)');
+
+  // ════════ 10. v80 (spec82 C4/O3): la cartera de E*TRADE rotula el índice con la raíz del CONTRATO ════════
+  if (tiene('simboloPosEtrade')) {
+    const NP = construir(['normalizarPosEtrade', 'simboloPosEtrade', 'claveCartera', 'claveContrato', 'normSimboloSenal', 'desOsi'], {}, { consts: ['INDICES_VIVO'] });
+    const pos = (sym, extra, prod) => Object.assign({ positionId: 1, quantity: 1, pricePaid: 5, marketValue: 600, totalGain: 100,
+      Product: Object.assign({ symbol: sym, securityType: 'OPTN', callPut: 'CALL', expiryYear: 2026, expiryMonth: 12, expiryDay: 15, strikePrice: 6990 }, prod || {}), Quick: { lastTrade: 6 } }, extra || {});
+    const cart = (...ps) => NP.normalizarPosEtrade({ PortfolioResponse: { AccountPortfolio: [{ totalPages: 1, Position: ps }] } }).items.map(i => [i.symbol, i.clave]);
+    const W15 = ['SPXW', 'etrade|SPXW|CALL|6990|2026-12-15'], S15 = ['SPX', 'etrade|SPX|CALL|6990|2026-12-15'];
+    igual(cart(pos('SPX', { osiKey: 'SPXW--261215C06990000' })), [W15], 'Product.symbol «SPX» con osiKey SPXW (la diaria): la posición es «SPXW» (y su clave)');
+    igual(cart(pos('SPX', { symbolDescription: "SPXW Dec 15 '26 $6990 Call" })), [W15], 'sin osiKey: la raíz de la primera palabra de symbolDescription');
+    igual(cart(pos('SPXW', { osiKey: 'SPXW--261215C06990000', symbolDescription: "SPXW Dec 15 '26 $6990 Call" })), [W15], 'si E*TRADE ya dice SPXW, nada cambia');
+    igual(cart(pos('SPX', { osiKey: 'SPX---261218C06985000' }, { expiryDay: 18, strikePrice: 6985 })), [['SPX', 'etrade|SPX|CALL|6985|2026-12-18']], 'una SPX AM de verdad (osiKey SPX) sigue «SPX»');
+    igual(cart(pos('SPX', { osiKey: 'SPXW--261216C06990000', symbolDescription: "SPXW Dec 15 '26 $6990 Call" })), [S15], 'un osiKey de OTRO contrato (otra fecha) no se usa, ni la descripción: queda Product.symbol');
+    igual(cart(pos('SPX', { osiKey: 'SPXW--261215C06990000', symbolDescription: "SPX Dec 15 '26 $6990 Call" })), [W15], 'el osiKey manda sobre symbolDescription');
+    igual([cart(pos('SPX')), cart(pos('SPX', { symbolDescription: "SPXPM Dec 15 '26 $6990 Call" })), cart(pos('SPX', { osiKey: 'SPXW--261215P06990000' }))], [[S15], [S15], [S15]],
+      'sin osiKey ni descripción, con una raíz que no es del índice (SPXPM) o con el osiKey de la PUT: Product.symbol (como antes)');
+    igual(cart(pos('TSLA', { osiKey: 'TSLX--261218C00400000', symbolDescription: "TSLX Dec 18 '26 $400 Call" }, { expiryDay: 18, strikePrice: 400 })), [['TSLA', 'etrade|TSLA|CALL|400|2026-12-18']],
+      'control: TSLA se queda con Product.symbol (diga lo que diga el osiKey)');
+  } else C.falla('simboloPosEtrade no existe', 'falta O3 (spec82 C4)');
   C.resumen();
 })().catch(e => { C.falla('excepción inesperada', String(e && e.stack || e)); C.resumen(); });

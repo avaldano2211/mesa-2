@@ -6579,6 +6579,20 @@ function claveCartera(x) {
   const k = claveContrato(x);
   return k ? `${(x.broker || 'etrade')}|${k}` : '';
 }
+// v80 (spec82 C4/O3): PURA · el símbolo de una posición OPTN de la cartera de E*TRADE. p = Position; c = { expiracion, strike,
+// direccion } ya leídos de su Product. Product.symbol puede decir «SPX» en un contrato SPXW (la cadena de E*TRADE lo hace): para el
+// índice manda la raíz que E*TRADE da del CONTRATO, la de Position.osiKey («SPXW--261215C06990000», solo si es ese mismo contrato:
+// fecha, strike y lado) o, sin osiKey legible, la primera palabra de Position.symbolDescription («SPXW Dec 15 '26 $6990 Call»).
+// Solo raíces del mismo subyacente (SPX ⇄ SPXW). Si E*TRADE ya dice SPXW no cambia nada; los demás tickers, Product.symbol tal cual.
+function simboloPosEtrade(p, c) {
+  const base = String((p && p.Product && p.Product.symbol) || '').toUpperCase();
+  if (!INDICES_VIVO.includes(normSimboloSenal(base))) return base;
+  const delIndice = (r) => /^[A-Z]{1,6}$/.test(r) && normSimboloSenal(r) === normSimboloSenal(base);
+  const o = desOsi(p && p.osiKey);
+  if (o) return (delIndice(o.symbol) && (!c || (o.expiracion === c.expiracion && o.strike === Number(c.strike) && o.direccion === c.direccion))) ? o.symbol : base;
+  const d = String((p && p.symbolDescription) || '').trim().toUpperCase().split(/\s+/)[0];
+  return delIndice(d) ? d : base;
+}
 // Normaliza la cartera de E*TRADE (/v1/accounts/{key}/portfolio.json, view=COMPLETE)
 // al shape común. E*TRADE ya da marketValue, totalGain y comisiones: se prefieren
 // SUS números y se anota de dónde salió cada cifra (origen_*), porque presentar un
@@ -6625,7 +6639,7 @@ function normalizarPosEtrade(resp) {
       const adq = n(p.dateAcquired) ?? n(co.dateAcquired);
       const abierta = adq && adq > 0 ? new Date(adq < 1e11 ? adq * 1000 : adq).toISOString() : null;
       items.push({
-        broker: 'etrade', symbol: String(pr.symbol || '').toUpperCase(), direccion: dir, strike, expiracion: exp,
+        broker: 'etrade', symbol: simboloPosEtrade(p, { expiracion: exp, strike, direccion: dir }), direccion: dir, strike, expiracion: exp,   // v80 (spec82 O3): la raíz del índice
         contratos: cant, prima_fill: fill, mark, valor_actual: valor, invertido, pnl_usd: pnl,
         pnl_pct: n(p.totalGainPct) ?? n(co.totalGainPct),
         comisiones: n(p.commissions) ?? n(co.commissions),
