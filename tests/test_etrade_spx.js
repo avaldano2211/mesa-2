@@ -15,6 +15,8 @@ const tiene = (n) => { try { extraer(n); return true; } catch (_) { return false
 const NUEVAS = ['subyacenteEtrade', 'raizContratoEtrade'].filter(tiene);
 const BASE = ['normSimboloSenal', 'simboloAccionBroker', 'desOsi', 'subyacenteSchwab', 'raizContratoSchwab'].concat(NUEVAS);
 const RANGOS = { SPX: { lo: 400, hi: 600, exp: '2026-12-15', fuente: 'tabla' } };
+// v80 (jueces): el bid del corte de una ficha «SPX» diaria cae al SPXW (fechaMensualAmPosible); casarCarteraLibro cruza SPX ⇄ SPXW
+const V80J = ['fechaMensualAmPosible', 'claveCarteraOtraRaiz'].filter(tiene);
 
 (async () => {
   // ════════ 1. puras ════════
@@ -559,6 +561,30 @@ const RANGOS = { SPX: { lo: 400, hi: 600, exp: '2026-12-15', fuente: 'tabla' } }
       igual(N.reg.swPlace, 1, 'control Schwab: sin la barrera, «Enviar» sigue a ordenPlaceSchwab');
     }
   } else C.falla('mensualAmDeOrden no existe', 'falta C1 (spec82)');
+
+  // 15c. O3 sin L4: la ficha «SPX» (de «Registrar mi fill» o adoptada antes) casa con la posición que la cartera rotula «SPXW»
+  if (V80J.length === 2 && tiene('simboloPosEtrade')) {
+    const CC = construir(['casarCarteraLibro', 'claveCartera', 'claveContrato', 'normalizarPosEtrade', 'simboloPosEtrade', 'normSimboloSenal', 'desOsi'].concat(V80J), {}, { consts: ['INDICES_VIVO'] });
+    const pos = (exp, osi) => ({ positionId: 1, quantity: 1, pricePaid: 20, marketValue: 2400, totalGain: 400, osiKey: osi,
+      Product: { symbol: 'SPX', securityType: 'OPTN', callPut: 'CALL', expiryYear: 2026, expiryMonth: 12, expiryDay: Number(exp.slice(8)), strikePrice: 6990 }, Quick: { lastTrade: 24 } });
+    const cart = (...ps) => CC.normalizarPosEtrade({ PortfolioResponse: { AccountPortfolio: [{ totalPages: 1, Position: ps }] } }).items;
+    const ficha = (sym, exp, x) => Object.assign({ id: 9, broker: 'etrade', symbol: sym, direccion: 'CALL', strike: 6990, expiracion: exp, contratos: 1, estado: 'abierta', prima_fill: 20 }, x || {});
+    const cuenta = (r) => [r.enAmbos.length, r.soloLibro.length, r.soloBroker.length];
+    const i15 = cart(pos('2026-12-15', 'SPXW--261215C06990000'));
+    igual([i15[0].symbol, cuenta(CC.casarCarteraLibro(i15, [ficha('SPX', '2026-12-15')], ['etrade']))], ['SPXW', [1, 0, 0]],
+      'cartera «SPX» + osiKey SPXW (O3 la rotula SPXW) y ficha «SPX» de la misma diaria: CASAN (antes: «ya no está en el bróker» + «sin registrar»)');
+    igual(cuenta(CC.casarCarteraLibro(i15, [ficha('SPXW', '2026-12-15')], ['etrade'])), [1, 0, 0], 'la ficha «SPXW» (del fill sincronizado) casa exacta');
+    const r2 = CC.casarCarteraLibro(i15, [ficha('SPXW', '2026-12-15', { id: 1 }), ficha('SPX', '2026-12-15', { id: 2 })], ['etrade']);
+    igual([cuenta(r2), r2.enAmbos[0].pos.id, r2.soloLibro[0] && r2.soloLibro[0].id], [[1, 1, 0], 1, 2], 'si hay ficha exacta manda la exacta (la 2ª pasada es solo para lo que no casó)');
+    const i18 = cart(pos('2026-12-18', 'SPXW--261218C06990000'));
+    igual(cuenta(CC.casarCarteraLibro(i18, [ficha('SPX', '2026-12-18')], ['etrade'])), [0, 1, 1], 'el tercer viernes NO se cruzan: SPX (AM) y SPXW (PM) son dos contratos');
+    igual(cuenta(CC.casarCarteraLibro([{ broker: 'etrade', symbol: 'SPX', direccion: 'CALL', strike: 6990, expiracion: '2026-12-15', contratos: 1, clave: 'etrade|SPX|CALL|6990|2026-12-15' }], [ficha('SPXW', '2026-12-15')], ['etrade'])), [1, 0, 0],
+      'al revés también (la cartera dice «SPX» en la diaria y la ficha es «SPXW»)');
+    igual([cuenta(CC.casarCarteraLibro(i15, [ficha('SPX', '2026-12-15', { strike: 6995 })], ['etrade'])), cuenta(CC.casarCarteraLibro(i15, [ficha('SPX', '2026-12-15', { direccion: 'PUT' })], ['etrade'])),
+      cuenta(CC.casarCarteraLibro(i15, [ficha('SPX', '2026-12-15', { broker: 'schwab' })], ['etrade', 'schwab']))], [[0, 1, 1], [0, 1, 1], [0, 1, 1]], 'otro strike, otro lado u otro bróker: no se cruzan');
+    const t = [{ broker: 'etrade', symbol: 'TSLA', direccion: 'CALL', strike: 400, expiracion: '2026-12-15', contratos: 1 }];
+    igual(cuenta(CC.casarCarteraLibro(t, [ficha('TSLL', '2026-12-15', { strike: 400 })], ['etrade'])), [0, 1, 1], 'control: otro ticker no tiene «otra raíz»');
+  } else C.falla('casarCarteraLibro de los jueces', 'falta claveCarteraOtraRaiz o simboloPosEtrade');
 
   C.resumen();
 })().catch(e => { C.falla('excepción inesperada', String(e && e.stack || e)); C.resumen(); });

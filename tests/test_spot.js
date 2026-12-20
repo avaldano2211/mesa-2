@@ -12,6 +12,8 @@ const fs = require('fs');
 const path = require('path');
 const C = require(path.join(__dirname, 'casa_pruebas.js'))(process.argv[2], 'test_spot.js');
 const { FUENTE, assert, igual, cerca, construir, esc, usd, colUtil, BROKER_NOMBRE, nodo, haceCuanto, extraer, ymdNY } = C;
+// v80 (spec82, jueces): casarCarteraLibro cruza SPX ⇄ SPXW fuera del mensual AM (2ª pasada): solo cableado
+const V80J = ['claveCarteraOtraRaiz', 'fechaMensualAmPosible'].filter(n => new RegExp('\\nfunction ' + n + '\\(').test(FUENTE));
 // v78 (spec80): la acción de cada bróker (simboloAccionBroker / INDICES_VIVO); sin ellas (v77) la suite se construye igual y falla por lo que hace
 const V78_F = /\nfunction simboloAccionBroker\(/.test(C.FUENTE) ? ['simboloAccionBroker'] : [];
 const V78_C = /\nconst INDICES_VIVO = /.test(C.FUENTE) ? ['INDICES_VIVO'] : [];
@@ -149,7 +151,7 @@ const HOY = '2026-10-03';
   const PUROS = ['claveContrato', 'claveCartera', 'itemsCartera', 'simboloOpcionEtrade', 'contratosVivo', 'markDeCotizacion',
     'parsearCotizacionesEtrade', 'parsearCotizacionesSchwab', 'desOsi', 'osiDe', 'aplicarCotizacion', 'claveSlug', 'celdaMarkHtml',
     'celdaPnlHtml', 'lineaValorBroker', 'cifrasFila', 'markGestor', 'brokerCuadraConFicha', 'fmtPrima', 'totalesGestor', 'carteraToca',
-    'etError', 'swMensajeError', 'haceCuantoSeg', 'esVivo', 'itemSinVivo', 'fotoFilaDe', 'casarCarteraLibro', 'brokersLeidos',
+    'etError', 'swMensajeError', 'haceCuantoSeg', 'esVivo', 'itemSinVivo', 'fotoFilaDe', 'casarCarteraLibro', ...V80J, 'brokersLeidos',
     'carteraLeidaAt', 'gananciaTotalesHtml', 'comisionesTotalesHtml', 'sublineaTotalesHtml',
     'distanciaStrike', 'pctEsp', 'usdSigno', 'spotDe', 'normSimboloSenal', 'lineaDistanciaHtml', 'celdaDistHtml', 'edadSpotWorker', 'horaNY'];
   const VIVOS = ['aplicarVivoLista', 'aplicarVivo', 'vivoToca', 'vivoFuente', 'cotizarVivo', 'tickVivo', 'fotoBrokerCambio', 'pintarVivoEnSitio',

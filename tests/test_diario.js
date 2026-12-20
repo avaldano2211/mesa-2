@@ -10,6 +10,8 @@ const path = require('path');
 const vm = require('vm');
 const RUTA = process.argv[2] || path.join(__dirname, 'mesa-2-app', 'app', 'main.js');
 const FUENTE = fs.readFileSync(RUTA, 'utf8');
+// v80 (spec82, jueces): casarCarteraLibro cruza SPX ⇄ SPXW fuera del mensual AM (2ª pasada): solo cableado
+const V80J = ['claveCarteraOtraRaiz', 'fechaMensualAmPosible'].filter(n => new RegExp('\\nfunction ' + n + '\\(').test(FUENTE));
 const INDEX = fs.readFileSync(path.join(path.dirname(RUTA), '..', 'index.html'), 'utf8');
 const SW = fs.readFileSync(path.join(path.dirname(RUTA), '..', 'sw.js'), 'utf8');
 
@@ -849,7 +851,7 @@ function sbGrabador(respuestas) {
     assert(rCierre.cierre_previo === true, 'leerCarteraTasty: si todos los marks son el cierre de ayer, la cartera lo dice');
   }
   // casar, adoptar y la tarjeta con tasty
-  const C = construir(['casarCarteraLibro', 'claveCartera', 'claveContrato', 'brokersLeidos', 'itemsCartera', 'carteraLeidaAt'], { CART_FRESCO_MS: 30 * 60000, CART_BROKERS: ['etrade', 'schwab', 'tasty', 'moomoo'] });
+  const C = construir(['casarCarteraLibro', ...V80J, 'claveCartera', 'claveContrato', 'brokersLeidos', 'itemsCartera', 'carteraLeidaAt'], { CART_FRESCO_MS: 30 * 60000, CART_BROKERS: ['etrade', 'schwab', 'tasty', 'moomoo'] });
   const cartT = { etrade: { estado: 'sin', items: [] }, schwab: { estado: 'sin', items: [] }, tasty: { estado: 'ok', items: nb.items, otros: nb.otros, ts: Date.now(), vieja: false } };
   igual(C.brokersLeidos(cartT), ['tasty'], 'brokersLeidos: tasty entra como tercer bróker cuando su foto es fresca');
   igual(C.brokersLeidos({ ...cartT, tasty: { ...cartT.tasty, vieja: true } }), [], 'brokersLeidos: una foto VIEJA del worker no vale para acusar a nadie');
@@ -896,7 +898,7 @@ function sbGrabador(respuestas) {
   const hPE = P.tarjetaPosicion({ ...posTasty, broker: 'etrade' }, null, HOY, null);
   assert(/MZ\.cortarPosicion\(7\)/.test(hPE) && /MZ\.abrirOrden/.test(hPE) && !/vende en tu bróker/.test(hPE), 'lo de siempre no cambia: en E*TRADE sigue el Cortar y las órdenes');
   // seccionPosiciones con los tres brókeres
-  const SP = construir(['seccionPosiciones', 'barraTotales', 'totalesGestor', 'brokerCuadraConFicha', 'gestorVigilado', 'alarmaSinVigilancia', 'anchoVista', 'gestorFormato', 'notaGestorHtml', 'itemsCartera', 'brokersLeidos', 'casarCarteraLibro', 'claveCartera', 'claveContrato', 'textoLecturaBroker',
+  const SP = construir(['seccionPosiciones', 'barraTotales', 'totalesGestor', 'brokerCuadraConFicha', 'gestorVigilado', 'alarmaSinVigilancia', 'anchoVista', 'gestorFormato', 'notaGestorHtml', 'itemsCartera', 'brokersLeidos', 'casarCarteraLibro', ...V80J, 'claveCartera', 'claveContrato', 'textoLecturaBroker',
     'lineaDifContratos', 'tarjetaSinRegistrar', 'tarjetaSoloLibro', 'diasAlVencimiento', 'textoVencimiento', 'durTxt', 'carteraLeidaAt', 'haceCuanto', 'tarjetaFotoConocida', 'claveSlug', 'lineaValorBroker', 'armarFilasGestor', 'gananciaTotalesHtml', 'comisionesTotalesHtml', 'sublineaTotalesHtml', 'esVivo'], { aplicarVivoLista: () => 0, VIVO_FRESCA_MS: 15000,  textoVivoEstado: () => '',  esc, usd, colUtil, BROKER_NOMBRE, hoyNY, CART_FRESCO_MS: 30 * 60000, tarjetaPosicion: (p) => `<div class="card">POS ${p.symbol}</div>`, brokersOperables: () => ['etrade'],
       CART_BROKERS: ['etrade', 'schwab', 'tasty', 'moomoo'], BROKERS_WORKER: ['tasty', 'moomoo'], GESTOR_ANCHO_TABLA: 900, _gestor: { filas: [], pend: {} },
       dineroD: (n) => (n == null || !Number.isFinite(Number(n))) ? '—' : (Number(n) < 0 ? '-' : '') + '$' + Math.abs(Number(n)).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),

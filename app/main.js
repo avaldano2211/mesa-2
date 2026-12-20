@@ -6579,6 +6579,25 @@ function claveCartera(x) {
   const k = claveContrato(x);
   return k ? `${(x.broker || 'etrade')}|${k}` : '';
 }
+// v80 (spec82, jueces): PURA · ¿'AAAA-MM-DD' puede ser el vencimiento del SPX mensual AM? El tercer viernes del mes, o el jueves de
+// antes (si ese viernes es festivo, el AM vence el jueves). Ese día existen los dos contratos (SPX AM y SPXW PM) y no se confunden;
+// cualquier otra fecha solo tiene SPXW. Sin calendario de festivos: el jueves se cuenta siempre (es la opción prudente).
+function fechaMensualAmPosible(exp) {
+  const e = String(exp || '').slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(e)) return false;
+  const t = Date.parse(e + 'T12:00:00Z'); if (!Number.isFinite(t)) return false;
+  const dt = new Date(t), dia = dt.getUTCDate(), sem = dt.getUTCDay();
+  return (sem === 5 && dia >= 15 && dia <= 21) || (sem === 4 && dia >= 14 && dia <= 20);
+}
+// v80 (spec82, jueces): PURA · la clave de cartera del MISMO contrato con la otra raíz del índice (SPX ⇄ SPXW), solo en una fecha que
+// no puede ser el mensual AM (ahí «SPX» y «SPXW» son el mismo contrato, la SPXW: una ficha «SPX» de «Registrar mi fill» o adoptada
+// antes de v80 y la posición que la cartera de E*TRADE rotula «SPXW» con O3). '' en otro caso (otro ticker, el tercer viernes…).
+function claveCarteraOtraRaiz(x) {
+  const sym = String((x && x.symbol) || '').trim().toUpperCase();
+  if (sym !== 'SPX' && sym !== 'SPXW') return '';
+  if (fechaMensualAmPosible(x.expiracion)) return '';
+  return claveCartera({ ...x, symbol: sym === 'SPX' ? 'SPXW' : 'SPX' });
+}
 // v80 (spec82 C4/O3): PURA · el símbolo de una posición OPTN de la cartera de E*TRADE. p = Position; c = { expiracion, strike,
 // direccion } ya leídos de su Product. Product.symbol puede decir «SPX» en un contrato SPXW (la cadena de E*TRADE lo hace): para el
 // índice manda la raíz que E*TRADE da del CONTRATO, la de Position.osiKey («SPXW--261215C06990000», solo si es ese mismo contrato:
@@ -6783,17 +6802,29 @@ function casarCarteraLibro(items, posiciones, leidos, fotos) {
   libro.forEach(p => { const k = clave(p); if (!k) return; if (!grupos.has(k)) grupos.set(k, []); grupos.get(k).push(p); });
   const casados = new Set();
   const enAmbos = [], soloBroker = [], soloLibro = [], noComprobadas = [];
-  for (const br of (items || [])) {
-    const k = claveCartera(br);
-    if (!k) continue;
-    const g = grupos.get(k);
-    if (!g || casados.has(k)) { soloBroker.push(br); continue; }
+  const casar = (br, k, g) => {
     casados.add(k);
     const posteriores = g.filter(posterior).length;
     const nl = g.reduce((s, p) => s + (Number(p.contratos) || 0), 0);
     // con una ficha posterior a la foto la diferencia no se afirma (dif 0): se comprueba en la próxima
     const dif = posteriores ? 0 : Math.round(((Number(br.contratos) || 0) - nl) * 10000) / 10000;
     g.forEach(p => enAmbos.push({ pos: p, br, dif, fichas: g, libroContratos: nl, posteriores }));
+  };
+  const sinPareja = [];
+  for (const br of (items || [])) {
+    const k = claveCartera(br);
+    if (!k) continue;
+    const g = grupos.get(k);
+    if (!g || casados.has(k)) { sinPareja.push(br); continue; }
+    casar(br, k, g);
+  }
+  // v80 (spec82, jueces): 2ª pasada, solo para lo que no casó exacto: «SPX» ⇄ «SPXW» del mismo strike, lado, fecha y bróker cuando la
+  // fecha no puede ser el mensual AM (claveCarteraOtraRaiz). Con O3 la cartera de E*TRADE puede decir «SPXW» donde el libro tiene una
+  // ficha «SPX» (de «Registrar mi fill» o adoptada antes de v80): sin esto salía «ya no está en el bróker» y, al lado, la misma
+  // posición «sin registrar» (adoptarla la duplicaba). El tercer viernes no se cruzan (son dos contratos distintos).
+  for (const br of sinPareja) {
+    const k2 = claveCarteraOtraRaiz(br), g2 = k2 ? grupos.get(k2) : null;
+    if (g2 && !casados.has(k2)) casar(br, k2, g2); else soloBroker.push(br);
   }
   libro.forEach(p => {
     const k = clave(p);

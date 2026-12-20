@@ -10,6 +10,8 @@ const vm = require('vm');
 const RUTA = process.argv[2];
 if (!RUTA) { console.error('uso: node test_posiciones_broker.js <ruta a main.js>'); process.exit(2); }
 const FUENTE = fs.readFileSync(RUTA, 'utf8');
+// v80 (spec82, jueces): casarCarteraLibro cruza SPX ⇄ SPXW fuera del mensual AM (2ª pasada): solo cableado
+const V80J = ['claveCarteraOtraRaiz', 'fechaMensualAmPosible'].filter(n => new RegExp('\\nfunction ' + n + '\\(').test(FUENTE));
 
 let verdes = 0, fallos = 0;
 function ok(msg) { verdes++; console.log('ok ' + msg); }
@@ -142,7 +144,7 @@ assert(N.claveContrato({ symbol: 'SPY', direccion: 'CALL', strike: '', expiracio
 assert(N.claveContrato({ symbol: 'SPY', direccion: 'CALL', strike: 769, expiracion: null }) === '', 'sin expiración tampoco hay clave');
 
 // ════════════════ 2. CASAR bróker × libro: los tres estados ════════════════
-const C = construir(['casarCarteraLibro', 'claveCartera', 'claveContrato'], {});
+const C = construir(['casarCarteraLibro', ...V80J, 'claveCartera', 'claveContrato'], {});
 const LIBRO = [
   { id: 1, estado: 'abierta', symbol: 'SPY', direccion: 'CALL', strike: 769, expiracion: '2026-09-26', contratos: 2, prima_fill: 3.30, broker: 'etrade' },
   { id: 2, estado: 'abierta', symbol: 'META', direccion: 'PUT', strike: 700, expiracion: '2026-10-17', contratos: 1, prima_fill: 5.00, broker: 'etrade' },
@@ -336,7 +338,7 @@ const LE = construir(['leerCarteraEtrade', 'lecturaBroker', 'normalizarPosEtrade
   // ════════════════ 9. LA LISTA nunca dice «no hay nada» cuando no se pudo preguntar ════════════════
   // v55: seccionPosiciones lleva la alarma, la barra del gestor (totalesGestor) y el formato tabla/tarjetas
   const S = construir(['seccionPosiciones', 'barraTotales', 'totalesGestor', 'brokerCuadraConFicha', 'gestorVigilado', 'alarmaSinVigilancia', 'anchoVista', 'gestorFormato', 'notaGestorHtml', 'itemsCartera', 'brokersLeidos',
-    'casarCarteraLibro', 'claveCartera', 'claveContrato', 'textoLecturaBroker', 'lineaDifContratos',
+    'casarCarteraLibro', ...V80J, 'claveCartera', 'claveContrato', 'textoLecturaBroker', 'lineaDifContratos',
     'tarjetaSinRegistrar', 'tarjetaSoloLibro', 'diasAlVencimiento', 'textoVencimiento', 'durTxt',
     'carteraLeidaAt', 'haceCuanto', 'claveSlug', 'lineaValorBroker', 'armarFilasGestor', 'gananciaTotalesHtml', 'comisionesTotalesHtml', 'sublineaTotalesHtml', 'esVivo'], { aplicarVivoLista: () => 0, VIVO_FRESCA_MS: 15000,  textoVivoEstado: () => '', 
     esc, usd, colUtil, BROKER_NOMBRE, hoyNY, CART_FRESCO_MS: 30 * 60000,
@@ -355,7 +357,7 @@ const LE = construir(['leerCarteraEtrade', 'lecturaBroker', 'normalizarPosEtrade
   assert(/Sin posiciones abiertas/.test(h2) && /confirman que no hay ninguna/.test(h2), 'vacío DE VERDAD: se dice que los brókeres lo confirman', h2.slice(0, 220));
   // sin ningún bróker conectado en este equipo: se invita a conectar, no se miente
   const S0 = construir(['seccionPosiciones', 'barraTotales', 'totalesGestor', 'brokerCuadraConFicha', 'gestorVigilado', 'alarmaSinVigilancia', 'anchoVista', 'gestorFormato', 'notaGestorHtml', 'itemsCartera', 'brokersLeidos',
-    'casarCarteraLibro', 'claveCartera', 'claveContrato', 'textoLecturaBroker', 'lineaDifContratos',
+    'casarCarteraLibro', ...V80J, 'claveCartera', 'claveContrato', 'textoLecturaBroker', 'lineaDifContratos',
     'tarjetaSinRegistrar', 'tarjetaSoloLibro', 'diasAlVencimiento', 'textoVencimiento', 'durTxt',
     'carteraLeidaAt', 'haceCuanto', 'claveSlug', 'lineaValorBroker', 'armarFilasGestor', 'gananciaTotalesHtml', 'comisionesTotalesHtml', 'sublineaTotalesHtml', 'esVivo'], { aplicarVivoLista: () => 0, VIVO_FRESCA_MS: 15000,  textoVivoEstado: () => '', 
     esc, usd, colUtil, BROKER_NOMBRE, hoyNY, CART_FRESCO_MS: 30 * 60000,
