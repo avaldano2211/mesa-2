@@ -17122,8 +17122,15 @@ const MOTOR_IDB = { db: 'mesa2motor', store: 'equipo', clave: 'yo' };
 
 // ---------- PURAS ----------
 // ¿El interruptor de configuración está encendido? (config.js: MOTOR_ACTIVO; por defecto false = la app es la v80)
+// Y SOLO para el dueño del motor: config.js MOTOR_DUENO_UID (el mismo uid que public.motor_dueno() de la 0028).
+// A los amigos con usuario nunca les sale la pestaña, la barra, el reloj ni el bloqueo de E*TRADE (J-C8).
 function motorActivo() {
-  try { return !!(typeof window === 'object' && window && window.MESA2 && window.MESA2.MOTOR_ACTIVO === true); } catch (_) { return false; }
+  try {
+    const c = typeof window === 'object' && window ? window.MESA2 : null;
+    if (!c || c.MOTOR_ACTIVO !== true) return false;
+    const uid = typeof planUid === 'function' ? planUid() : null;
+    return typeof c.MOTOR_DUENO_UID === 'string' && c.MOTOR_DUENO_UID.length > 0 && uid === c.MOTOR_DUENO_UID;
+  } catch (_) { return false; }
 }
 // PURA: ¿la operación ocupa «una en total»? (los 6 estados no terminales, CONTRATO §6.1)
 function motorNoTerminal(op) {

@@ -35,9 +35,9 @@ const estadoVacio = () => ({ alcanzable: null, estado: null, accesos: null, arra
   equipo: null, ticket: null, ajEdit: null, ajErr: '', aplicarPend: null, huErr: '', enVuelo: {}, etArranque: null, sonadas: {}, estadoMs: 0 });
 // Las puras con su interruptor (activo = window.MESA2.MOTOR_ACTIVO) y su estado en memoria
 function mk(activo, m) {
-  const win = { MESA2: activo === undefined ? {} : { MOTOR_ACTIVO: activo } };
+  const win = { MESA2: activo === undefined ? {} : { MOTOR_ACTIVO: activo, MOTOR_DUENO_UID: 'u1' } };
   const _motor = m || estadoVacio();
-  const P = construir(PURAS, { esc, window: win, _motor }, { consts: CONSTS });
+  const P = construir(PURAS, { esc, window: win, _motor, planUid: () => 'u1' }, { consts: CONSTS });
   P.win = win; P._motor = _motor;
   return P;
 }
@@ -53,25 +53,28 @@ const opAbierta = (x) => Object.assign({ id: 'op1', broker: 'moomoo', simbolo: '
     ['http://127.0.0.1:8790', 'https://avaldano2211.github.io', 1, 'MESA2-MOTOR-V1', 10000, 6000, 10000], 'base 127.0.0.1:8790, Origin exacto, contrato 1, preámbulo, 10 s sin latido, 6 s de flujo mudo, 10 s de reserva');
   igual(P.MOTOR_ESTADOS, ['ELIGIENDO', 'COMPRANDO', 'CANCELANDO_COMPRA', 'ABIERTA', 'VENDIENDO', 'CERRADA', 'ERROR', 'HUERFANA'], 'los 8 estados');
   igual(P.MOTOR_AJUSTES_FABRICA, { modo: 'TRAILING', sl_pct: 50, act_pct: 40, trail_pct: 30, esc_bajo: 40, esc_alto: 50 }, 'ajustes de fábrica (spec83 (9), P24, P25)');
-  const PY = path.resolve(RAIZ, '..', 'wt-motor', 'motor', 'mesa2motor', 'contrato.py');
-  if (fs.existsSync(PY)) {
-    const py = fs.readFileSync(PY, 'utf8');
-    const dic = (nombre) => {
-      const i = py.indexOf('\n' + nombre + ' = {'); if (i < 0) return null;
-      const f = py.indexOf('\n}', i); const cuerpo = py.slice(i, f);
-      const out = {}; const re = /"(\w+)":\s*\(?(?:\d+,\s*)?"((?:[^"\\]|\\.)*)"/g; let m;
-      while ((m = re.exec(cuerpo))) out[m[1]] = m[2];
-      return out;
-    };
-    const motivos = Object.assign({}, dic('MOTIVOS_NO_COMPRA'), dic('MOTIVOS_OTROS'));
-    igual(P.MOTOR_MOTIVOS, motivos, 'MOTIVOS (no compra + otros) = contrato.py, texto por texto');
-    igual(P.MOTOR_CIERRE, dic('MOTIVOS_CIERRE'), 'MOTIVOS_CIERRE = contrato.py');
-    igual(P.MOTOR_HUERFANA, dic('MOTIVOS_HUERFANA'), 'MOTIVOS_HUERFANA = contrato.py');
-    igual(P.MOTOR_ALARMAS, dic('ALARMAS'), 'ALARMAS = contrato.py');
-    igual(P.MOTOR_ERRORES, dic('ERRORES_HTTP'), 'ERRORES_HTTP (textos) = contrato.py');
-    igual(P.MOTOR_TEXTO_ESTADO, dic('TEXTO_ESTADO'), 'TEXTO_ESTADO = contrato.py');
-    assert(/PUERTO = 8790/.test(py) && /ORIGEN_APP = "https:\/\/avaldano2211\.github\.io"/.test(py) && /PREAMBULO_FIRMA = "MESA2-MOTOR-V1"/.test(py), 'puerto, origen y preámbulo iguales que el motor');
-  } else console.log('nota: sin ../wt-motor/motor/mesa2motor/contrato.py: se omite la comparación texto por texto');
+  // J-C9: la app se compara SIEMPRE con la copia fija tests/contrato_motor_v1.json (sacada de contrato.py con
+  // tests/generar_contrato_motor.py). Si el motor está al lado (../wt-motor), además se comprueba que la copia fija
+  // sigue siendo la de contrato.py. Sin el motor al lado, la suite FALLA salvo MESA2_SIN_MOTOR=1 (nada se omite en silencio).
+  const K = JSON.parse(fs.readFileSync(path.join(__dirname, 'contrato_motor_v1.json'), 'utf8'));
+  // el orden de las claves no es contrato: se comparan con las claves ordenadas
+  const canon = (x) => Array.isArray(x) ? x.map(canon) : (x && typeof x === 'object') ? Object.keys(x).sort().reduce((o, k) => { o[k] = canon(x[k]); return o; }, {}) : x;
+  igual(canon(P.MOTOR_MOTIVOS), canon(K.MOTIVOS), 'MOTIVOS (no compra + otros) = contrato v1, texto por texto');
+  igual(canon(P.MOTOR_CIERRE), canon(K.MOTIVOS_CIERRE), 'MOTIVOS_CIERRE = contrato v1');
+  igual(canon(P.MOTOR_HUERFANA), canon(K.MOTIVOS_HUERFANA), 'MOTIVOS_HUERFANA = contrato v1');
+  igual(canon(P.MOTOR_ALARMAS), canon(K.ALARMAS), 'ALARMAS = contrato v1');
+  igual(canon(P.MOTOR_ERRORES), canon(K.ERRORES_HTTP), 'ERRORES_HTTP (textos) = contrato v1');
+  igual(canon(P.MOTOR_TEXTO_ESTADO), canon(K.TEXTO_ESTADO), 'TEXTO_ESTADO = contrato v1');
+  igual([P.MOTOR_CONTRATO, P.MOTOR_BASE, P.MOTOR_ORIGEN, P.MOTOR_PREAMBULO], [K.VERSION_CONTRATO, 'http://127.0.0.1:' + K.PUERTO, K.ORIGEN_APP, K.PREAMBULO_FIRMA], 'versión, puerto, origen y preámbulo = contrato v1');
+  igual(canon([P.MOTOR_ESTADOS.slice().sort(), P.MOTOR_AJUSTES_FABRICA, P.MOTOR_LIMITES]), canon([K.ESTADOS.slice().sort(), K.AJUSTES_FABRICA, K.LIMITES_AJUSTES]), 'estados, ajustes de fábrica y límites = contrato v1');
+  const MOTOR_DIR = path.resolve(RAIZ, '..', 'wt-motor', 'motor');
+  if (fs.existsSync(path.join(MOTOR_DIR, 'mesa2motor', 'contrato.py'))) {
+    let vivo = null;
+    try { vivo = execFileSync('python3', ['-I', path.join(__dirname, 'generar_contrato_motor.py'), MOTOR_DIR, '--comprobar'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }); }
+    catch (e) { C.falla('no pude leer contrato.py con generar_contrato_motor.py: ' + ((e && e.message) || e)); }
+    if (vivo != null) igual(canon(JSON.parse(vivo)), canon(K), 'la copia fija contrato_motor_v1.json = contrato.py del motor (si no: python3 -I tests/generar_contrato_motor.py ../wt-motor/motor)');
+  } else if (process.env.MESA2_SIN_MOTOR === '1') console.log('nota: MESA2_SIN_MOTOR=1: sin el motor al lado; la app se comparó solo con la copia fija');
+  else C.falla('no encuentro ../wt-motor/motor/mesa2motor/contrato.py para comprobar la copia fija (si es a propósito: MESA2_SIN_MOTOR=1)');
 }
 
 // ════════════════ 2. formatos ENTEROS (centavos, milésimas de centavo, puntos básicos) y el OCC ════════════════
@@ -284,7 +287,7 @@ async function seguir() {
     const m = op.m || estadoVacio();
     const llamadas = [], toasts = [], ins = [];
     const fetchM = op.fetch || (async () => ({ status: 200, data: { ok: true } }));
-    const deps = { esc, window: { MESA2: { MOTOR_ACTIVO: op.activo !== false } }, _motor: m, toast: (t) => toasts.push(t), motorPintarVista() {}, motorRepintar() {},
+    const deps = { esc, window: { MESA2: { MOTOR_ACTIVO: op.activo !== false, MOTOR_DUENO_UID: 'u1' } }, _motor: m, toast: (t) => toasts.push(t), motorPintarVista() {}, motorRepintar() {},
       motorGuardarAjustesSb() {}, localStorage: op.ls || localStorageFalso(), confirm: op.confirm || (() => true), prompt: op.prompt || (() => null),
       sesionActiva: { access_token: 'JWT' }, planUid: () => 'u1', sha256Hex: async (t) => nodeCrypto.createHash('sha256').update(t).digest('hex'),
       etCreds: op.etCreds || (() => ({ token: 'TOK', token_secret: 'SEC' })), etDiaVencido: () => false, plataformaDiaActual: op.dia || (() => ({ plataforma: 'moomoo' })),
@@ -573,12 +576,23 @@ async function tramo3() {
 {
   const cfg = fs.readFileSync(path.join(RAIZ, 'config.js'), 'utf8');
   assert(/MOTOR_ACTIVO:\s*false/.test(cfg), 'config.js: MOTOR_ACTIVO: false por defecto');
+  assert(/MOTOR_DUENO_UID:\s*""/.test(cfg), 'config.js: MOTOR_DUENO_UID vacío por defecto (J-C8: para nadie)');
+  {
+    // J-C8: encendido, el motor es solo del dueño
+    const Q = (uidCfg, uidSes) => { const X = mk(true); X.win.MESA2.MOTOR_DUENO_UID = uidCfg; return construir(['motorActivo', 'tabsNav'], { esc, window: X.win, _motor: estadoVacio(), planUid: () => uidSes }, { consts: CONSTS }); };
+    igual([Q('u1', 'u1').motorActivo(), Q('u1', 'amigo').motorActivo(), Q('', 'u1').motorActivo(), Q(undefined, 'u1').motorActivo(), Q('u1', null).motorActivo(), Q('u1', 'amigo').tabsNav().length],
+      [true, false, false, false, false, 5], 'J-C8: motorActivo solo para el dueño (MOTOR_DUENO_UID = uid de la sesión); un amigo, sin uid o sin sesión → apagado');
+  }
   const OFF = mk(false), SIN = mk(undefined);
   igual([OFF.motorActivo(), SIN.motorActivo(), mk(true).motorActivo(), mk('true').motorActivo()], [false, false, true, false], 'motorActivo: solo con === true');
   igual([OFF.tabsNav() === OFF.TABS, mk(true).tabsNav().map(t => t.id)], [true, ['informe', 'tickers', 'copiloto', 'cuentas', 'disciplina', 'motor']], 'pestañas: las de la v80; encendido, + «Motor»');
   let F80 = null;
   try { F80 = execFileSync('git', ['-C', RAIZ, 'show', '35ee0d5:app/main.js'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] }); }
-  catch (_) { console.log('nota: sin el main.js de la v80 (git show 35ee0d5): se omite la comparación con la v80'); }
+  catch (_) {
+    // J-C9: sin la v80 no se puede comprobar «apagado = v80»: eso es un FALLO, salvo que se pida a propósito
+    if (process.env.MESA2_SIN_V80 === '1') console.log('nota: MESA2_SIN_V80=1: sin el main.js de la v80 (35ee0d5), no se compara con la v80');
+    else C.falla('no encuentro el main.js de la v80 (git show 35ee0d5): la comparación «apagado = v80» no puede omitirse (si es a propósito: MESA2_SIN_V80=1)');
+  }
   if (F80) {
     const casa = require(path.join(__dirname, 'casa_pruebas.js'))(process.argv[2], 'v80', { auxiliar: true, fuente: F80 });
     // cada función con gancho: quitadas las líneas del gancho (todas empiezan por «if (typeof motor…» o llevan «typeof motor…» en un ||),
@@ -609,7 +623,12 @@ async function tramo3() {
     igual(['motorComprar', 'motorSalirYa', 'motorAplicar', 'motorRetoma', 'motorYaVendi', 'motorRegistrar', 'motorDesbloqueo', 'motorSesionEtrade', 'motorBorrarSesionEtrade', 'motorTicket'].map(k => typeof M.win.MZ[k]), Array(10).fill('function'), 'window.MZ: las acciones del motor');
     igual(['abrirCuenta', 'adoptar', 'etOlvidar', 'olvidar'].map(k => typeof M.win.MZ[k]), Array(4).fill('function'), '…sin pisar lo de antes');
     igual([M.ev('motorActivo()'), M.ev('tabsNav().length'), M.ev('pintarBarraMotor()'), M.ev('_motor.timer')], [false, 5, '', null], 'apagado: sin pestaña, sin barra, sin reloj');
-    M.ev("window.MESA2.MOTOR_ACTIVO = true; _motor.op = { id: 'o', broker: 'etrade', estado: 'ABIERTA', occ: 'TSLA  261221C00500000' };");
+    // J-C8: encendido pero sin ser el dueño (otro usuario o sin MOTOR_DUENO_UID) = apagado
+    M.ev("window.MESA2.MOTOR_ACTIVO = true; sesionActiva = { user: { id: 'amigo' }, access_token: 'J' }; _motor.op = { id: 'o', broker: 'etrade', estado: 'ABIERTA', occ: 'TSLA  261221C00500000' };");
+    igual([M.ev('motorActivo()'), M.ev('tabsNav().length'), M.ev('motorBloqueaEtradeApp()')], [false, 5, false], 'J-C8: MOTOR_ACTIVO sin MOTOR_DUENO_UID → apagado (ni pestaña ni bloqueo de E*TRADE)');
+    M.ev("window.MESA2.MOTOR_DUENO_UID = 'u1';");
+    igual([M.ev('motorActivo()'), M.ev('tabsNav().length'), M.ev('motorBloqueaEtradeApp()')], [false, 5, false], 'J-C8: un amigo con usuario (otro uid) → apagado');
+    M.ev("sesionActiva = { user: { id: 'u1' }, access_token: 'J' };");
     igual([M.ev('motorActivo()'), M.ev('tabsNav().length'), M.ev('motorBloqueaEtradeApp()')], [true, 6, true], 'encendido (en el mismo módulo): pestaña Motor y E*TRADE bloqueado con la operación');
     // la navegación y la pestaña de verdad: dibujarNav y ruta() con #/motor pintan la pestaña y la vista del motor
     const nodos = {};
@@ -618,6 +637,9 @@ async function tramo3() {
     M.win.document.head = nodo();
     M.ev('dibujarNav()');
     assert(/href="#\/motor"/.test(nodos['#nav'].innerHTML) && /<span>Motor<\/span>/.test(nodos['#nav'].innerHTML), 'dibujarNav encendido: la pestaña «Motor»');
+    // el arranque del módulo pide la sesión (getSession del supabase de juguete: null) y llama a arrancar(null) en una
+    // microtarea: se deja pasar ANTES de poner la sesión del dueño, o ruta() la vería borrada a mitad (J-C8: el motor es del dueño)
+    await C.respirar(); await C.respirar();
     M.ev("_motor.op = null; sesionActiva = { user: { id: 'u1' }, access_token: 'J' }; location.hash = '#/motor';");
     try { await M.ev('ruta()'); } catch (e) { C.falla('ruta() con #/motor: ' + (e && e.message)); }
     assert(/Ticket del motor/.test(nodos['#vista'].innerHTML) && /Este equipo y los accesos/.test(nodos['#vista'].innerHTML) && /Ajustes/.test(nodos['#vista'].innerHTML), 'ruta() con #/motor: la vista del motor (ticket, ajustes, equipo y accesos)');

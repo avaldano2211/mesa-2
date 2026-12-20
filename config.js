@@ -10,5 +10,7 @@ window.MESA2 = {
   VAPID_PUBLIC_KEY: "BBeuYBHA_5UY83jBzX8RZs2tAuFp_mDlwbySAEtej_nXy-56683fuZVKjICIzMRSLyxPhNK6mOMIKLDd3rY8ijo",
   // v81 · spec83: el motor de la Mac (http://127.0.0.1:8790/motor). false = la app es la v80 (salvo la regla de
   // las 10:30, quitada en toda la app, P33). Se enciende a mano cuando el motor esté probado.
-  MOTOR_ACTIVO: false
+  MOTOR_ACTIVO: false,
+  // …y aun encendido, SOLO para este usuario (el mismo uid que public.motor_dueno() de sql/0028). Vacío = para nadie.
+  MOTOR_DUENO_UID: ""
 };

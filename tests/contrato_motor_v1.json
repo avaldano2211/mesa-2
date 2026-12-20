@@ -1,0 +1,154 @@
+{
+ "AJUSTES_FABRICA": {
+  "act_pct": 40,
+  "esc_alto": 50,
+  "esc_bajo": 40,
+  "modo": "TRAILING",
+  "sl_pct": 50,
+  "trail_pct": 30
+ },
+ "ALARMAS": {
+  "CANCELA_Y_VENDE": "CANCELA TÚ LA ORDEN Y VENDE",
+  "CIERRE_PENDIENTE": "Pasó el cierre forzado y sigue algo abierto.",
+  "MAC_A_DORMIR": "LA MAC SE VA A DORMIR CON UNA OPERACIÓN ABIERTA",
+  "MAC_DURMIO": "La Mac se durmió con una operación abierta.",
+  "OPEND_PIDE_LOGIN": "OpenD pide entrar en tu cuenta.",
+  "ORDEN_AJENA": "Hay otra orden reservando los contratos de esta operación.",
+  "SIN_PRECIO": "Sin precio fiable desde hace {segundos} s con una operación abierta.",
+  "VENDE_TU_ETRADE": "VENDE TÚ EN E*TRADE",
+  "VENDE_TU_MOOMOO": "VENDE TÚ EN LA APP DE MOOMOO",
+  "VENTAS_FALLIDAS": "Tres ventas fallidas seguidas.",
+  "VENTA_EN_ESPERA": "Venta en espera por el límite de moomoo ({segundos} s)."
+ },
+ "ERRORES_HTTP": {
+  "ajuste_fuera_de_rango": "Un ajuste está fuera de su rango.",
+  "aplicar_dispararia": "Con estos ajustes vende ya: confirma con un segundo toque.",
+  "codigo_emparejamiento_invalido": "Código de emparejamiento incorrecto o caducado.",
+  "comando_caducado": "El comando llegó tarde y no se hizo.",
+  "comando_repetido_distinto": "Ese comando_id ya se usó con otro contenido.",
+  "cuerpo_grande": "Petición demasiado grande.",
+  "cuerpo_invalido": "Petición mal formada.",
+  "demasiadas_peticiones": "Demasiadas peticiones: espera un momento.",
+  "equipo_desconocido": "Este equipo no está registrado en el motor.",
+  "equipo_revocado": "Este equipo fue quitado del motor.",
+  "error_interno": "Error del motor: resultado desconocido.",
+  "estado_no_admite": "La operación no está en un estado que admita esto.",
+  "firma_invalida": "La firma del equipo no es válida.",
+  "host_no_permitido": "Host no permitido.",
+  "marca_tiempo_fuera": "La hora del equipo y la del motor no coinciden.",
+  "metodo_no_permitido": "Método no permitido.",
+  "motor_arrancando": "El motor está arrancando.",
+  "motor_sin_manos": "El motor todavía no puede operar en ese bróker.",
+  "operacion_desconocida": "No conozco esa operación.",
+  "origen_no_permitido": "Origen no permitido.",
+  "posicion_sigue": "Todavía veo contratos de esta operación en el bróker.",
+  "ruta_desconocida": "Ruta desconocida.",
+  "sin_token": "Falta la sesión de la Mesa.",
+  "tipo_no_json": "La petición tiene que ser JSON.",
+  "token_caducado": "La sesión de la Mesa caducó: recarga la app.",
+  "token_invalido": "La sesión de la Mesa no es válida.",
+  "usuario_no_permitido": "Este motor solo obedece a su dueño.",
+  "version_vieja": "La operación cambió: revisa y vuelve a tocar."
+ },
+ "ESTADOS": [
+  "ELIGIENDO",
+  "COMPRANDO",
+  "CANCELANDO_COMPRA",
+  "ABIERTA",
+  "VENDIENDO",
+  "CERRADA",
+  "ERROR",
+  "HUERFANA"
+ ],
+ "LIMITES_AJUSTES": {
+  "act_pct": [
+   40,
+   null
+  ],
+  "esc_alto": [
+   41,
+   null
+  ],
+  "esc_bajo": [
+   40,
+   null
+  ],
+  "sl_pct": [
+   1,
+   99
+  ],
+  "trail_pct": [
+   1,
+   95
+  ]
+ },
+ "MOTIVOS": {
+  "contrato_cambio": "El contrato cambió desde que lo viste. Revisa el nuevo y toca COMPRAR otra vez.",
+  "cuenta_no_margen": "La cuenta fijada de {broker} no es de margen: no compro.",
+  "entorno_distinto": "El motor está en modo {modo} y el ticket pedía {pedido}. No compro.",
+  "etrade_bloquea_0dte": "E*TRADE no deja abrir el 0DTE de {simbolo} hoy (aviso 1557). No cambio de vencimiento ni de bróker.",
+  "etrade_proxy_inalcanzable": "No llego al proxy de E*TRADE (¿FortiClient conectado o Tailscale apagado?).",
+  "etrade_sin_sesion": "E*TRADE sin sesión en el motor: entra a E*TRADE en la Mesa de esta Mac.",
+  "etrade_token_invalido": "E*TRADE rechazó la sesión: vuelve a entrar.",
+  "fuera_de_horario": "Fuera de horario de compra: de 9:30 a 15:30 ET (en días de cierre temprano, hasta 30 min antes del cierre).",
+  "huerfana_pendiente": "Hay una operación HUÉRFANA: resuélvela con «retoma» o «ya vendí» antes de comprar.",
+  "limite_broker": "Límite de órdenes de {broker}: espera {segundos} s.",
+  "monto_insuficiente": "El monto no alcanza ni para 1 contrato de un strike en rango con spread de 10 % o menos (el más barato cuesta {costo} por contrato).",
+  "moomoo_desbloqueo_caducado": "Tu confirmación del desbloqueo de moomoo caducó. Mira la ventana de OpenD y vuelve a confirmar.",
+  "moomoo_desbloqueo_invalidado": "moomoo perdió el desbloqueo ({detalle}). Desbloquea en la ventana de OpenD y vuelve a confirmar.",
+  "moomoo_sin_desbloqueo": "moomoo sin desbloqueo confirmado. Desbloquea en la ventana de OpenD y confírmalo en la Mesa.",
+  "motor_reconciliando": "El motor está revisando sus operaciones tras arrancar. Espera unos segundos.",
+  "ninguno_en_rango": "Ningún strike {lado} de {simbolo} tiene la prima (ask) dentro del rango {rango}.",
+  "opend_desconectado": "OpenD de la Mac no responde.",
+  "operacion_abierta": "Ya hay una operación abierta. Una en total, moomoo y E*TRADE juntos.",
+  "rechazo_broker": "{broker} rechazó la compra: {detalle}.",
+  "simbolo_sin_rango": "{simbolo} no está en la tabla de rangos de la academia.",
+  "sin_cotizacion": "Ningún contrato tiene una cotización válida (bid y ask > 0, bid ≤ ask).",
+  "sin_fuente_disparo": "Sin precio de disparo: no hay una fuente de precio viva y probada para vigilar la venta.",
+  "sin_poder_compra": "El monto ({costo}) supera el poder de compra de la cuenta fijada de {broker}.",
+  "sin_precio_subyacente": "Sin precio de {simbolo}: no puedo saber qué strike está más cerca.",
+  "sin_vencimiento": "No hay vencimientos disponibles para {simbolo}.",
+  "spread_alto": "Todos los strikes en rango tienen spread de más del 10 % ({saltados}).",
+  "supabase_no_disponible": "Supabase no responde: sin registro no compro. Las ventas siguen funcionando."
+ },
+ "MOTIVOS_CIERRE": {
+  "CIERRE_FORZADO": "Vendida por el cierre forzado.",
+  "ESCALON_PISO": "Vendida por el piso del escalón.",
+  "ESCALON_TP": "Vendida por el escalón alto (take profit).",
+  "MANUAL": "Vendida a mano en el bróker.",
+  "NO_LLENO": "La compra no entró.",
+  "SALIR_YA": "Vendida con SALIR YA.",
+  "SL": "Vendida por el stop.",
+  "TRAILING": "Vendida por el trailing.",
+  "YA_VENDI": "Cerrada con «ya vendí»."
+ },
+ "MOTIVOS_HUERFANA": {
+  "cancelacion_imposible": "No pude cancelar la compra.",
+  "confirmacion_requerida": "El bróker pide confirmar la orden a mano.",
+  "etrade_caido": "E*TRADE o su proxy no responden.",
+  "etrade_sin_sesion": "El motor no tiene sesión de E*TRADE.",
+  "force_logout": "moomoo cerró la sesión de OpenD.",
+  "kicked_out": "moomoo expulsó la sesión de OpenD.",
+  "opend_caido": "OpenD no responde.",
+  "opend_reiniciado": "OpenD se reinició o reconectó.",
+  "posicion_no_cuadra": "La posición del bróker no cuadra con lo que compró el motor.",
+  "rechazo_venta": "El bróker rechazó la venta.",
+  "trade_pwd_changed": "Cambió la contraseña de trading.",
+  "unlock_needed": "moomoo pidió desbloquear.",
+  "venta_ajena_viva": "Hay otra venta viva de este contrato que no es del motor."
+ },
+ "ORIGEN_APP": "https://avaldano2211.github.io",
+ "PREAMBULO_FIRMA": "MESA2-MOTOR-V1",
+ "PUERTO": 8790,
+ "TEXTO_ESTADO": {
+  "ABIERTA": "Abierta: vigilando",
+  "CANCELANDO_COMPRA": "Cancelando lo que no entró…",
+  "CERRADA": "Cerrada",
+  "COMPRANDO": "Comprando…",
+  "ELIGIENDO": "Eligiendo contrato…",
+  "ERROR": "No compró (sin órdenes ni contratos)",
+  "HUERFANA": "HUÉRFANA: VENDE TÚ",
+  "VENDIENDO": "Vendiendo…"
+ },
+ "VERSION_CONTRATO": 1
+}
