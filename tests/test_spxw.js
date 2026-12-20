@@ -39,6 +39,7 @@ const V76S = ['simboloEnLista', 'mismoSimbolo'].filter(tiene);
 const BASE = ['normSimboloSenal', 'rangoValido', 'componerRango'];
 const V79_F = ['subyacenteSchwab', 'raizContratoSchwab', 'simboloAccionBroker', 'desOsi', 'subyacenteEtrade', 'raizContratoEtrade', 'simboloOpcionEtrade', 'claveContrato', 'parsearCotizacionesEtrade', 'markDeCotizacion'].filter(tiene);   // v80: spec82   // v79: spec81 (cadena de Schwab)
 const V79_C = /\nconst INDICES_VIVO = /.test(C.FUENTE) ? ['INDICES_VIVO'] : [];
+const V80 = ['mensualAmDeOrden'].filter(tiene);   // v80 (spec82 C1): pintarAvisosOrden la llama (cableado; no cambia ninguna aserción)
 const fmtFechaNY = (iso) => new Intl.DateTimeFormat('es-ES', { timeZone: 'America/New_York', day: 'numeric', month: 'short' }).format(new Date(iso));
 const FILA_SPX = [400, 600, 380, 620, '2026-05-19'];
 // la fila de SPX que publica el worker (ticker_estado): método de la academia $350–$520 y referencia por delta $310–$470
@@ -91,7 +92,7 @@ const RANGOS = RC.rangosContextoOrden(EST);   // _ord.ctx.rangos tal como lo arm
     const nodos = { '#oRango': nodo(), '#oAvisos': nodo(), '#oCadena': nodo(), '#oOverride': { checked: false } };
     Object.keys(campos).forEach(k => { nodos['#' + k] = nodo({ value: campos[k] }); });
     const M = construir(['pintarRangoOrden', 'pintarAvisosOrden', 'pintarCadena', 'leerFormOrden', 'textoRangoOrden', 'bandaDelDia', 'avisosOrden', 'semaforoRango',
-      'enRangoCadena', 'spreadPct'].concat(BASE, V76, V76S),
+      'enRangoCadena', 'spreadPct'].concat(BASE, V76, V76S, V80),
     { $: (s) => nodos[s] || null, esc, BROKER_NOMBRE, fmtFechaNY, usd: C.usd, diaSemanaNY: () => 1, horaNY: () => '10:31', pintarContraOrden: () => {}, spreadDeForm: () => null, fueraVentanaNY: () => false },
     { consts: ['RANGOS_TABLA', 'RANGOS_TABLA_ANALISIS', 'DIAS_ES', 'PLANES', 'TICKERS', 'OPS_SEMANA', 'TAMANO_PCT', 'SPREAD_MAX_PCT'],
       prefijo: 'let _ord = null; function __setOrd(v) { _ord = v; }', extras: ['__setOrd'] });
@@ -381,7 +382,7 @@ const RANGOS = RC.rangosContextoOrden(EST);   // _ord.ctx.rangos tal como lo arm
       return { data: [], error: null };
     });
     const M = construir(['ordenPreview', 'pintarAvisosOrden', 'avisosOrden', 'leerFormOrden', 'validarOrden', 'requiereOverride', 'propositoDe', 'construirOrden', 'clientOrderIdNuevo',
-      'semaforoRango', 'mensajeError', 'etError', 'filaOrdenDe', 'recortarJson', 'textoBotonPreview'].concat(BASE, V76, V76S),
+      'semaforoRango', 'mensajeError', 'etError', 'filaOrdenDe', 'recortarJson', 'textoBotonPreview'].concat(BASE, V76, V76S, V80),
     { $: (q) => nodos[q] || null, esc, usd: C.usd, BROKER_NOMBRE, TICKERS: E.tickers, pintarContraOrden: () => {}, spreadDeForm: () => null, fueraVentanaNY: () => false,
       ordenPreviewSchwab: async (f, av) => { reg.schwab.push({ symbol: f.symbol, av }); }, etCreds: () => ({ token: 't', token_secret: 's' }), etDiaVencido: () => false,
       sesionActiva: { user: { id: 'u1' } }, pintarArmadoOrden: () => {}, planActivo: () => ({ id: E.plan }), etCuentaKey: async () => 'KEY',

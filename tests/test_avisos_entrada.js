@@ -555,7 +555,9 @@ const P = construir(PURAS, { esc }, { consts: ['VALIDEZ_SENAL_MIN', 'ESTRATEGIAS
       // Sin comentarios y con esas dos comparaciones deshechas, sigue byte a byte como en la v73 (los textos de los avisos, iguales)
       const deshacerV76 = (t) => [['!simboloEnLista(sym, TICKERS)', '!TICKERS.includes(sym)'], ['!mismoSimbolo(sym, ctx.focoHoy)', 'sym !== ctx.focoHoy'],
         ['`);   // v76: spec78 7 · SPXW = SPX', '`);']].reduce((x, [de, a]) => cambiar(x, de, a), sinCom(t));
-      igual(deshacerV76(extraer('avisosOrden')) === sinCom(C73.extraer('avisosOrden')), true, '(v76) avisosOrden: como en la v73 salvo las dos comparaciones normalizadas (catálogo y compañía de hoy)');
+      // v80 (spec82 C1): avisosOrden suma A PROPÓSITO el aviso del mensual AM (la línea de ctx.mensualAm); sin ella, lo de arriba
+      const sinV80 = (t) => t.split('\n').filter(l => !/ctx\.mensualAm\) av\.push\(/.test(l)).join('\n');
+      igual(deshacerV76(sinV80(extraer('avisosOrden'))) === sinCom(C73.extraer('avisosOrden')), true, '(v76) avisosOrden: como en la v73 salvo las dos comparaciones normalizadas (catálogo y compañía de hoy) y (v80) el aviso del mensual AM');
       assert(/!simboloEnLista\(sym, TICKERS\)/.test(extraer('avisosOrden')) && /!mismoSimbolo\(sym, ctx\.focoHoy\)/.test(extraer('avisosOrden')), '(v76) …que sí cambiaron');
       // v76 (spec78 7, rev jueces): unirOperaciones, sin comentarios y con el bloque de las dos pasadas deshecho, byte a byte la v73
       {

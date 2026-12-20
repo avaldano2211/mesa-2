@@ -66,4 +66,10 @@ function etReadFalso(reg, opc) {
     return Promise.resolve({ status: 404, data: {} });
   };
 }
-module.exports = { osi, par, cadena, quoteSPX, invalido200, invalido400, vencsSPX, quoteOpcion, etReadFalso };
+// v80 (spec82 C1): la lista de vencimientos de Schwab de «$SPX» con optionRoots (como test_spxw §12): el 12-18 sale dos veces, la
+// del SPX AM (expirationType S, settlementType A) y la del SPXW PM (W, P)
+const swVencsSPX = { status: 200, data: { expirationList: [
+  { expirationDate: '2026-12-15', expirationType: 'W', daysToExpiration: 1, optionRoots: 'SPXW' },
+  { expirationDate: '2026-12-18', expirationType: 'S', daysToExpiration: 4, settlementType: 'A', optionRoots: 'SPX' },
+  { expirationDate: '2026-12-18', expirationType: 'W', daysToExpiration: 4, settlementType: 'P', optionRoots: 'SPXW' }] } };
+module.exports = { osi, par, cadena, quoteSPX, invalido200, invalido400, vencsSPX, quoteOpcion, etReadFalso, swVencsSPX };

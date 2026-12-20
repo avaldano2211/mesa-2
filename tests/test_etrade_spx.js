@@ -194,5 +194,117 @@ const RANGOS = { SPX: { lo: 400, hi: 600, exp: '2026-12-15', fuente: 'tabla' } }
     igual([R.rangoDeCtx(RANGOS, 'SPXW') && R.rangoDeCtx(RANGOS, 'SPXW').lo, R.simboloEnLista('SPXW', ['AAPL', 'SPX']), R.mismoSimbolo('SPXW', 'SPX'), R.simboloEnLista('TSLA', ['AAPL', 'SPX'])], [400, true, true, false],
       'con «SPXW» el formulario toma el rango de SPX, la ve en el catálogo y como compañía de hoy (v76); control: TSLA no está en ese catálogo');
   }
+
+  // ════════ 9. v80 (spec82 C1): una ENTRADA en «SPX» sobre el mensual AM pide «Entiendo, rompo la regla» (E*TRADE y Schwab) ════════
+  if (tiene('mensualAmDeOrden')) {
+    const MA = construir(['mensualAmDeOrden']);
+    const f = (x) => Object.assign({ symbol: 'SPX', tipo: 'CALL', accion: 'compra', expiracion: '2026-12-18' }, x || {});
+    const vencsEt = [{ ymd: '2026-12-15', tipo: 'WEEKLY' }, { ymd: '2026-12-18', tipo: 'MONTHLY' }];
+    const et = (x) => Object.assign({ broker: 'etrade', vencsSub: 'SPX', vencs: vencsEt, cadena: null, cadenaClave: '' }, x || {});
+    igual([MA.mensualAmDeOrden(f(), et()), MA.mensualAmDeOrden(f({ expiracion: '2026-12-15' }), et()), MA.mensualAmDeOrden(f({ symbol: 'SPXW' }), et()),
+      MA.mensualAmDeOrden(f({ accion: 'venta' }), et()), MA.mensualAmDeOrden(f({ tipo: 'EQ' }), et()), MA.mensualAmDeOrden(f({ expiracion: '' }), et())],
+    [true, false, false, false, false, false], 'E*TRADE: «SPX» compra en el 12-18 MONTHLY → mensual AM; la diaria 12-15, SPXW, una venta, acciones o sin fecha → no');
+    igual([MA.mensualAmDeOrden(f(), et({ vencsSub: 'TSLA' })), MA.mensualAmDeOrden(f(), et({ vencs: [] })), MA.mensualAmDeOrden(f(), {}), MA.mensualAmDeOrden(f(), et({ broker: 'moomoo' }))],
+      [false, false, false, false], 'sin la lista del índice (la de otro símbolo o vacía) ni cadena, u otro bróker: NO se bloquea con suposiciones');
+    const filasAm = { filas: [{ strike: 6985, call: { bid: 82.1, ask: 82.9 }, put: null }], otraRaiz: ['SPXW'] };
+    igual([MA.mensualAmDeOrden(f(), et({ vencs: [], cadenaClave: 'SPX|2026-12-18', cadena: filasAm })),
+      MA.mensualAmDeOrden(f(), et({ vencs: [], cadenaClave: 'SPX|2026-12-18', cadena: Object.assign({}, filasAm, { otraRaiz: [] }) })),
+      MA.mensualAmDeOrden(f(), et({ vencs: [], cadenaClave: 'SPX|2026-12-18', cadena: { filas: [], otraRaiz: ['SPXW'] } })),
+      MA.mensualAmDeOrden(f(), et({ vencs: [], cadenaClave: 'SPXW|2026-12-18', cadena: filasAm })), MA.mensualAmDeOrden(f(), et({ vencs: [], cadenaClave: 'SPX|2026-12-15', cadena: filasAm }))],
+    [true, true, false, false, false], 'E*TRADE sin lista: la cadena de «SPX» de ESA fecha con contratos (solo quedan los de la raíz SPX) lo prueba; vacía, de otro símbolo o de otra fecha, no');
+    const sw = (x) => Object.assign({ broker: 'schwab', cadenaSym: 'SPX', vencsOtraRaiz: 2, vencs: [{ ymd: '2026-12-18', tipo: 'S' }], cadena: null, cadenaClave: '' }, x || {});
+    igual([MA.mensualAmDeOrden(f(), sw()), MA.mensualAmDeOrden(f({ expiracion: '2026-12-15' }), sw()), MA.mensualAmDeOrden(f(), sw({ vencsOtraRaiz: 0 })), MA.mensualAmDeOrden(f(), sw({ cadenaSym: 'SPXW' })),
+      MA.mensualAmDeOrden(f(), sw({ vencsOtraRaiz: 0, cadenaClave: 'SPX|2026-12-18', cadena: filasAm })), MA.mensualAmDeOrden(f({ accion: 'venta' }), sw()), MA.mensualAmDeOrden(f({ symbol: 'SPXW' }), sw())],
+    [true, false, false, false, true, false, false], 'Schwab: «SPX» con la fecha en la lista filtrada de la raíz SPX → mensual AM; sin optionRoots (nada filtrado) o con la lista de SPXW, solo si la cadena de «SPX» trae contratos; venta o SPXW no');
+
+    // avisosOrden: el aviso y el override
+    const A = construir(['avisosOrden', 'semaforoRango', 'requiereOverride', 'normSimboloSenal', 'rangoValido', 'componerRango', 'simboloEnLista', 'mismoSimbolo'],
+      { usd: C.usd, TICKERS: ['AAPL', 'TSLA', 'SPX'] }, { consts: ['PLANES', 'OPS_SEMANA', 'TAMANO_PCT', 'SPREAD_MAX_PCT'] });
+    const P35 = A.PLANES.PLAN_35;
+    const fo = (x) => Object.assign({ symbol: 'SPX', tipo: 'CALL', accion: 'compra', strike: '6985', expiracion: '2026-12-18', cantidad: '1', priceType: 'LIMIT', limitPrice: '5.00' }, x || {});
+    const avAm = A.avisosOrden(fo(), { plan: P35, mensualAm: true });
+    igual(avAm, ['«SPX» 2026-12-18 es el contrato MENSUAL AM: se negocia hasta el cierre del día hábil anterior y liquida con la apertura de ese día. Las señales y las diarias son «SPXW» (PM): escribe SPXW en el símbolo'],
+      'avisosOrden: entrada «SPX» en el mensual AM → el aviso de doctrina (contrato MENSUAL AM, deja de negociarse el día hábil anterior, liquida con la apertura; las señales y diarias son SPXW)');
+    igual(A.requiereOverride(avAm), true, '…y pide «Entiendo, rompo la regla»');
+    igual([A.avisosOrden(fo({ symbol: 'SPXW' }), { plan: P35, mensualAm: true }), A.avisosOrden(fo({ accion: 'venta' }), { plan: P35, mensualAm: true, posicionId: 5 }),
+      A.avisosOrden(fo(), { plan: P35, mensualAm: false }), A.avisosOrden(fo({ tipo: 'EQ' }), { plan: P35, mensualAm: true })], [[], [], [], []],
+    'sin aviso: SPXW (aunque llegue mensualAm), una venta (GTC, Cortar, Vender), sin mensualAm, o acciones');
+
+    // de punta a punta: pintarAvisosOrden + ordenPreview reales, E*TRADE y Schwab
+    const PV = construir(['parsearVencimientos', 'parsearVencimientosSchwab', 'normSimboloSenal'], {}, { consts: ['INDICES_VIVO'] });
+    const armarPrev = (E) => {
+      E = Object.assign({ sym: 'SPX', broker: 'etrade', acc: 'compra', exp: '2026-12-18', override: false, ord: {}, pre: { proposito: 'entrada' } }, E || {});
+      const reg = { posts: [], inserts: [], schwab: [] };
+      const campos = { oSym: E.sym, oTipo: 'CALL', oAcc: E.acc, oStrike: '6985', oExp: E.exp, oQty: '1', oTerm: 'DAY', oPt: 'LIMIT', oPrecio: '5.00' };
+      const nodos = { '#oAvisos': nodo(), '#oContra': nodo(), '#oErr': nodo(), '#oBtnPrev': nodo({ tagName: 'BUTTON' }), '#oOverride': { checked: E.override }, '#oGtcAuto': { checked: false } };
+      Object.keys(campos).forEach(k => { nodos['#' + k] = nodo({ value: campos[k] }); });
+      const sb = C.sbFalso((tabla, cadena) => {
+        if (cadena[0][0] === 'insert') { reg.inserts.push(cadena[0][1][0]); return { data: { id: 500 + reg.inserts.length }, error: null }; }
+        return { data: [], error: null };
+      });
+      const M = construir(['ordenPreview', 'pintarAvisosOrden', 'avisosOrden', 'mensualAmDeOrden', 'leerFormOrden', 'validarOrden', 'requiereOverride', 'propositoDe', 'construirOrden', 'clientOrderIdNuevo',
+        'semaforoRango', 'mensajeError', 'etError', 'filaOrdenDe', 'recortarJson', 'textoBotonPreview', 'rangoDeCtx', 'filaTablaRango', 'simboloEnLista', 'mismoSimbolo', 'normSimboloSenal', 'rangoValido', 'componerRango'],
+      { $: (q) => nodos[q] || null, esc, usd: C.usd, BROKER_NOMBRE, TICKERS: ['AAPL', 'TSLA', 'SPX'], pintarContraOrden: () => {}, spreadDeForm: () => null, fueraVentanaNY: () => false,
+        ordenPreviewSchwab: async (fm, av) => { reg.schwab.push({ symbol: fm.symbol, av }); }, etCreds: () => ({ token: 't', token_secret: 's' }), etDiaVencido: () => false,
+        sesionActiva: { user: { id: 'u1' } }, pintarArmadoOrden: () => {}, planActivo: () => ({ id: 'PLAN_35' }), etCuentaKey: async () => 'KEY',
+        etPost: async (cr, p, body) => { reg.posts.push([p, body]); return { status: 200, data: { PreviewOrderResponse: { PreviewIds: [{ previewId: 88 }] } } }; },
+        texto401Ordenes: (m) => m, sb, pintarPreviewOrden: () => {}, bloquearFormOrden: () => {} },
+      { consts: ['PREVIEW_SEG', 'PRICE_TYPES', 'PLANES', 'OPS_SEMANA', 'TAMANO_PCT', 'SPREAD_MAX_PCT', 'RANGOS_TABLA'], prefijo: 'let _ord = null; function __setOrd(v) { _ord = v; }', extras: ['__setOrd'] });
+      const o = Object.assign({ pre: E.pre, broker: E.broker, avisos: [], orden: null, previewIds: null,
+        ctx: { rangos: RANGOS, opsSemana: 0, opsHoy: 0, saldo: 0, saldoBroker: null, antes1030: false, plan: M.PLANES.PLAN_35, focoHoy: null, expHoyTras1030: null } }, E.ord);
+      M.__setOrd(o);
+      return { M, reg, nodos, o };
+    };
+    const FRENO = 'Hay avisos de doctrina: marca «Entiendo, rompo la regla» para seguir, o corrige la orden.';
+    const ordEt = { cadenaSym: 'SPX', vencsSub: 'SPX', vencs: PV.parsearVencimientos(FX.vencsSPX) };
+    {
+      const X = armarPrev({ ord: ordEt });
+      await X.M.ordenPreview();
+      igual([X.nodos['#oErr'].textContent, X.reg.posts.length, X.reg.inserts.length], [FRENO, 0, 0], 'E*TRADE: «SPX» 12-18 (MONTHLY en su lista) sin marcar el override → se frena antes de la vista previa (nada a E*TRADE ni a la bitácora)');
+      assert(/contrato MENSUAL AM/.test(X.nodos['#oAvisos'].innerHTML) && /Entiendo, rompo la regla/.test(X.nodos['#oAvisos'].innerHTML), 'y la caja de avisos de doctrina lo dice, con su casilla', X.nodos['#oAvisos'].innerHTML);
+      const Y = armarPrev({ ord: ordEt, override: true });
+      await Y.M.ordenPreview();
+      igual([Y.nodos['#oErr'].textContent, Y.reg.posts.length, (Y.reg.inserts[0] || {}).overrides && Y.reg.inserts[0].overrides.some(t => /MENSUAL AM/.test(t))], ['', 1, true], 'con «Entiendo, rompo la regla» marcado sigue a la vista previa y queda anotado en ordenes.overrides');
+      const Z = armarPrev({ sym: 'SPXW', ord: ordEt });
+      await Z.M.ordenPreview();
+      igual([Z.nodos['#oErr'].textContent, Z.reg.posts.length, (Z.reg.inserts[0] || {}).overrides], ['', 1, []], '«SPXW» 12-18 (la PM): sin aviso, la vista previa sale sin override');
+      const V = armarPrev({ acc: 'venta', ord: ordEt, pre: { proposito: 'salida_corte', posicion_id: 5, broker: 'etrade' } });
+      await V.M.ordenPreview();
+      igual([V.nodos['#oErr'].textContent, V.reg.posts.length, V.o.avisos], ['', 1, []], 'la VENTA de una «SPX» 12-18 (salida: GTC, Cortar, Vender) no pide override');
+      const T = armarPrev({ sym: 'TSLA', ord: { cadenaSym: 'TSLA', vencsSub: 'TSLA', vencs: [{ ymd: '2026-12-18', tipo: 'MONTHLY' }] } });
+      await T.M.ordenPreview();
+      igual([T.nodos['#oErr'].textContent, T.reg.posts.length, T.o.avisos], ['', 1, []], 'control: TSLA en su mensual sale como siempre');
+      const S0 = armarPrev({ ord: { cadenaSym: null, vencsSub: null, vencs: [] } });
+      await S0.M.ordenPreview();
+      igual([S0.nodos['#oErr'].textContent, S0.reg.posts.length], ['', 1], 'sin la lista ni la cadena todavía (recién escrito): no se bloquea (sin suposiciones; ver §14 de spec82)');
+    }
+    {
+      const vs = PV.parsearVencimientosSchwab(FX.swVencsSPX, 'SPX'), todos = PV.parsearVencimientosSchwab(FX.swVencsSPX);
+      const ordSw = { cadenaSym: 'SPX', vencs: vs, vencsTodos: todos, vencsOtraRaiz: todos.length - vs.length };
+      const X = armarPrev({ broker: 'schwab', ord: ordSw });
+      await X.M.ordenPreview();
+      igual([X.nodos['#oErr'].textContent, X.reg.schwab.length], [FRENO, 0], 'Schwab: «SPX» 12-18 (en la lista de la raíz SPX) sin override → se frena (el OSI con «SPX» es siempre el AM)');
+      const Y = armarPrev({ broker: 'schwab', ord: ordSw, override: true });
+      await Y.M.ordenPreview();
+      igual([Y.reg.schwab.length, Y.reg.schwab[0] && Y.reg.schwab[0].av.some(t => /MENSUAL AM/.test(t))], [1, true], 'marcado: sigue a la revisión de Schwab con el aviso en sus overrides');
+      const vsW = PV.parsearVencimientosSchwab(FX.swVencsSPX, 'SPXW');
+      const Z = armarPrev({ broker: 'schwab', sym: 'SPXW', ord: { cadenaSym: 'SPXW', vencs: vsW, vencsTodos: todos, vencsOtraRaiz: todos.length - vsW.length } });
+      await Z.M.ordenPreview();
+      igual([Z.nodos['#oErr'].textContent, Z.reg.schwab.map(x => [x.symbol, x.av])], ['', [['SPXW', []]]], '«SPXW» 12-18 por Schwab: sin aviso');
+      const V = armarPrev({ broker: 'schwab', acc: 'venta', ord: ordSw, pre: { proposito: 'salida_gtc', posicion_id: 5, broker: 'schwab' } });
+      await V.M.ordenPreview();
+      igual([V.nodos['#oErr'].textContent, V.reg.schwab.length, V.o.avisos], ['', 1, []], 'la venta por Schwab tampoco');
+    }
+    // por la cadena REAL de E*TRADE: cargarCadena deja la lista del índice etiquetada (vencsSub «SPX»), que vale para SPX y SPXW
+    {
+      const a = armar('SPX', '2026-12-18'); await a.M.cargarCadena(false);
+      const b = armar('SPXW', '2026-12-18'); await b.M.cargarCadena(false);
+      const c = armar('SPX', '2026-12-15'); await c.M.cargarCadena(false);
+      igual([a.o.vencsSub, MA.mensualAmDeOrden(f(), a.o), MA.mensualAmDeOrden(f({ symbol: 'SPXW' }), b.o), MA.mensualAmDeOrden(f({ expiracion: '2026-12-15' }), c.o)], ['SPX', true, false, false],
+        'tras cargarCadena por E*TRADE: «SPX» 12-18 → mensual AM; «SPXW» 12-18 y «SPX» 12-15 → no');
+      b.o.cadenaSym = null;   // el formulario pasa de SPXW a SPX (el «change» de #oSym anula cadenaSym; la cadena sigue siendo la de SPXW)
+      igual(MA.mensualAmDeOrden(f(), b.o), true, 'de SPXW a «SPX» en el 12-18: el aviso sale YA, sin esperar la recarga (la lista de E*TRADE es la del índice)');
+    }
+  } else C.falla('mensualAmDeOrden no existe', 'falta C1 (spec82)');
   C.resumen();
 })().catch(e => { C.falla('excepción inesperada', String(e && e.stack || e)); C.resumen(); });

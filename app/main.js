@@ -11021,6 +11021,25 @@ function totalOrden(f) {
   if (!(qty > 0) || !(precio > 0)) return null;
   return Math.round(qty * precio * (f.tipo === 'EQ' ? 1 : 100) * 100) / 100;
 }
+// v80 (spec82 C1): PURA · ¿la orden es una ENTRADA en «SPX» (exactamente; no SPXW) sobre el vencimiento MENSUAL AM? f =
+// leerFormOrden(), o = _ord. Solo con datos que ya tiene el formulario, sin suponer nada:
+//  · E*TRADE: la lista de vencimientos del índice (pedida con «SPX»: es la misma para SPX y SPXW, o.vencsSub) marca esa fecha
+//    MONTHLY, o la cadena cargada de «SPX» en esa fecha trae contratos (parsearCadena solo deja los de la raíz SPX, y la raíz SPX
+//    solo tiene los AM: los PM son SPXW).
+//  · Schwab: con «SPX» el OSI es siempre de la raíz SPX (AM): basta que la fecha esté en la lista filtrada por raíz (la de
+//    optionRoots: vencsOtraRaiz > 0, como avisoRaiz) o que la cadena de «SPX» en esa fecha traiga contratos.
+// Sin esos datos (recién escrito el símbolo, antes de que vuelvan la lista o la cadena; Schwab sin optionRoots y sin cadena) da
+// false: no se bloquea con suposiciones. Nunca en ventas (GTC, Cortar, Vender) ni en acciones.
+function mensualAmDeOrden(f, o) {
+  f = f || {}; o = o || {};
+  const exp = String(f.expiracion || '');
+  if (f.symbol !== 'SPX' || f.tipo === 'EQ' || f.accion === 'venta' || !/^\d{4}-\d{2}-\d{2}$/.test(exp)) return false;
+  const brk = o.broker || 'etrade', vs = Array.isArray(o.vencs) ? o.vencs : [];
+  const conFilas = String(o.cadenaClave || '') === 'SPX|' + exp && !!o.cadena && Array.isArray(o.cadena.filas) && o.cadena.filas.length > 0;
+  if (brk === 'schwab') return conFilas || (o.cadenaSym === 'SPX' && Number(o.vencsOtraRaiz) > 0 && vs.some(v => v && v.ymd === exp));
+  if (brk === 'etrade') return conFilas || (o.vencsSub === 'SPX' && vs.some(v => v && v.ymd === exp && String(v.tipo || '').toUpperCase() === 'MONTHLY'));
+  return false;
+}
 // ctx.plan (PLANES.*) decide cupo, tamaño, hora y compañía; SIN plan (o Plan 35%)
 // los textos y conteos son los de siempre. Plan 10%: ctx.opsHoy, ctx.fueraVentana
 // (fuera de 9:30–9:45 ET), ctx.focoHoy (compañía de hoy o null) y
@@ -11041,6 +11060,8 @@ function avisosOrden(f, ctx) {
   // v76: spec78 7 · contra el catálogo NORMALIZADO (SPXW con SPX en tus tickers no avisa); el aviso nombra el símbolo tal cual
   if (sym && !simboloEnLista(sym, TICKERS) && !(f.accion === 'venta' && ctx.posicionId)) av.push(`${sym} no está en tus ${TICKERS.length} tickers (${TICKERS.join(', ')})`);
   if (!esEntrada) return av;
+  // v80 (spec82 C1): una ENTRADA en «SPX» sobre el mensual AM (ctx.mensualAm = mensualAmDeOrden) pide «Entiendo, rompo la regla»
+  if (esOpt && sym === 'SPX' && ctx.mensualAm) av.push(`«SPX» ${String(f.expiracion || '')} es el contrato MENSUAL AM: se negocia hasta el cierre del día hábil anterior y liquida con la apertura de ese día. Las señales y las diarias son «SPXW» (PM): escribe SPXW en el símbolo`);
   // semaforoRango ya devuelve null con un rango que no vale (rangoValido): un rango invertido jamás se pinta en el aviso
   if (esOpt && precio > 0 && ctx.rango && ctx.rango.lo != null && semaforoRango(precio, ctx.rango) === 'alto') {
     av.push(`Prima $${(precio * 100).toFixed(0)} FUERA del rango óptimo $${Math.round(ctx.rango.lo)}–$${Math.round(ctx.rango.hi)} — así se perdió en agosto`);
@@ -11492,6 +11513,7 @@ async function cargarCadena(forzar) {
         o.cotiz = parsearCotizacionSchwab(rq, subS); o.vencs = parsearVencimientosSchwab(rv, sym); o.cadenaSym = sym;
         o.vencsTodos = parsearVencimientosSchwab(rv);                     // v79: la lista sin filtrar por raíz (ver la elección de exp)
         o.vencsOtraRaiz = o.vencsTodos.length - o.vencs.length;           // v79: los de la otra raíz (aviso «SPX = mensuales»)
+        o.vencsSub = subS;                                                // v80 (spec82 C1): con qué subyacente se pidió la lista
       } else if (forzar) {
         const rq = await swRead('/marketdata/v1/quotes', { symbols: subS });
         if (!vigente()) return descartar();
@@ -11507,6 +11529,7 @@ async function cargarCadena(forzar) {
       const e1 = etError(rq) || etError(rv); if (e1) throw new Error(e1);
       o.cotiz = parsearCotizacion(rq); o.vencs = parsearVencimientos(rv); o.cadenaSym = sym;
       o.vencsTodos = null; o.vencsOtraRaiz = 0;                         // v79: el filtro por raíz es solo de Schwab
+      o.vencsSub = subE;                                                // v80 (spec82 C1): la lista del índice («SPX») vale para SPX y SPXW
     } else if (forzar) {
       const rq = await etRead(cr, `/v1/market/quote/${encodeURIComponent(subE)}.json`, { detailFlag: 'INTRADAY' });
       if (!vigente()) return descartar();
@@ -11789,6 +11812,7 @@ function pintarAvisosOrden() {
   const av = c ? avisosOrden(f, { rango: rangoDeCtx(c.rangos, f.symbol), opsSemana: c.opsSemana, saldo: c.saldo, saldoBroker: c.saldoBroker, antes1030: c.antes1030, spread: spreadDeForm(f, cad),
     plan: c.plan, opsHoy: c.opsHoy, focoHoy: c.focoHoy, expHoyTras1030: c.expHoyTras1030,
     posicionId: (_ord.pre && _ord.pre.posicion_id) || null,
+    mensualAm: mensualAmDeOrden(f, _ord),   // v80 (spec82 C1): entrada «SPX» en el mensual AM
     fueraVentana: (c.plan && c.plan.ventanaMin) ? fueraVentanaNY(c.plan.ventanaMin) : c.fueraVentana }) : [];   // la ventana se mira con el reloj de AHORA
   _ord.avisos = av;
   const txt = av.join('\n');
