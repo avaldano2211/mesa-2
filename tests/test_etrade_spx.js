@@ -49,11 +49,12 @@ const RANGOS = { SPX: { lo: 400, hi: 600, exp: '2026-12-15', fuente: 'tabla' } }
   }
 
   // ════════ 3. cargarCadena por E*TRADE ════════
+  const V80_CAD = ['strikesCercanos'].filter(tiene);   // v80 (spec82 O2): cargarCadena la llama con el índice
   const armar = (sym, exp, opc, ordExtra) => {
     const reg = [], nodos = { '#oCadena': nodo(), '#oExp': nodo({ value: exp }), '#modalOrden': nodo(), '#oSym': nodo({ value: sym }) };
     const form = () => ({ symbol: nodos['#oSym'].value, tipo: 'CALL', accion: 'compra', strike: '6985', expiracion: nodos['#oExp'].value });
     const M = construir(['cargarCadena', 'parsearCotizacion', 'parsearVencimientos', 'parsearCadena', 'etError', 'errorCadena401', 'textoErrorCadena',
-      'swMensajeError', 'parsearCotizacionSchwab', 'parsearVencimientosSchwab', 'parsearCadenaSchwab', 'rangoDeCtx', 'filaTablaRango'].concat(BASE), {
+      'swMensajeError', 'parsearCotizacionSchwab', 'parsearVencimientosSchwab', 'parsearCadenaSchwab', 'rangoDeCtx', 'filaTablaRango'].concat(BASE, V80_CAD), {
       $: (s) => nodos[s] || null, leerFormOrden: form, swCreds: () => null, etCreds: () => ({ token: 't', token_secret: 's' }), swVencido: () => false, etDiaVencido: () => false,
       BROKER_NOMBRE, esc, hoyNY: () => '2026-12-14', pintarCadena: () => {}, pintarAvisosOrden: () => {}, setInterval: () => 1,
       etRead: FX.etReadFalso(reg, opc), swRead: () => Promise.reject(new Error('no Schwab')),
@@ -401,5 +402,45 @@ const RANGOS = { SPX: { lo: 400, hi: 600, exp: '2026-12-15', fuente: 'tabla' } }
       W.ev('cerrarOrden()');
     } else C.falla('el módulo entero no cargó', W.error);
   } else C.falla('avisoBidCorte no existe', 'falta C6 (spec82)');
+
+  // ════════ 13. v80 (spec82 C10/O2): el índice por E*TRADE pide el doble de strikes y se queda con los 14 más cercanos al spot ════════
+  if (tiene('strikesCercanos')) {
+    const SC = construir(['strikesCercanos']);
+    const fs = [6950, 6960, 6970, 6980, 6990, 7000, 7010].map(k => ({ strike: k }));
+    igual(SC.strikesCercanos(fs, 6987, 3).map(r => r.strike), [6980, 6990, 7000], 'strikesCercanos: los n más cercanos al spot, en su orden');
+    igual([SC.strikesCercanos(fs, 6985, 2).map(r => r.strike), SC.strikesCercanos(fs, 6955, 1).map(r => r.strike)], [[6980, 6990], [6950]], 'empate de distancia: el que venía primero (el strike menor)');
+    igual([SC.strikesCercanos(fs, null, 3) === fs, SC.strikesCercanos(fs, 6990, 7) === fs, SC.strikesCercanos(fs, 6990, 0) === fs, SC.strikesCercanos(null, 6990, 3)], [true, true, true, []],
+      'sin spot, con n filas o menos, o sin n: tal cual');
+    igual(SC.strikesCercanos([{ strike: 'x' }, { strike: 6990 }, { strike: 7000 }], 6990, 2).map(r => r.strike), [6990, 7000], 'un strike ilegible va al final');
+    // por la cadena real (el fixture respeta noOfStrikes: los N pares más cercanos a strikePriceNear)
+    const rango = (a, b) => { const r = []; for (let k = a; k <= b; k += 5) r.push(k); return r; };
+    const nos = (reg) => reg.filter(r => /optionchains/.test(r.path)).map(r => r.query.noOfStrikes);
+    const d = armar('SPXW', '2026-12-15', { porStrikes: true }); await d.M.cargarCadena(false);
+    igual([nos(d.reg), d.o.cadena && d.o.cadena.filas.map(r => r.strike)], [[28], rango(6960, 7025)], 'diaria «SPXW»: pide 28 strikes y pinta los 14 más cercanos a 6990.12 (6960…7025)');
+    for (const [sym, orden] of [['SPX', 'AM'], ['SPXW', 'PM']]) {
+      const t = armar(sym, '2026-12-18', { porStrikes: true, orden }); await t.M.cargarCadena(false);
+      const f6990 = t.o.cadena && t.o.cadena.filas.find(r => r.strike === 6990);
+      igual([nos(t.reg), t.o.cadena && t.o.cadena.filas.map(r => r.strike), f6990 && f6990.call.bid], [[28], rango(6960, 7025), sym === 'SPX' ? 79.1 : 84.8],
+        `tercer viernes «${sym}»: 28 pares (14 strikes × SPX y SPXW) → los 14 strikes de su raíz (antes 7)`);
+    }
+    const sinSpot = armar('SPXW', '2026-12-15', { porStrikes: true }, { cadenaSym: 'SPXW', vencs: [], cotiz: null }); await sinSpot.M.cargarCadena(false);
+    igual([sinSpot.reg.length, sinSpot.reg[0] && sinSpot.reg[0].query.strikePriceNear, sinSpot.o.cadena && sinSpot.o.cadena.filas.map(r => r.strike)], [1, undefined, rango(6955, 7020)],
+      'sin el spot del índice: los 14 más cercanos al nearPrice de E*TRADE (6990; empate 6955/7025 → 6955)');
+    // control: TSLA sigue pidiendo 14 y no se recorta
+    const reg = [], nodos = { '#oCadena': nodo(), '#oExp': nodo({ value: '2026-12-18' }), '#modalOrden': nodo() };
+    const pares = rango(380, 470).map(k => ({ Call: { symbol: 'TSLA', strikePrice: k, bid: 1, ask: 2 } }));
+    const M = construir(['cargarCadena', 'parsearCotizacion', 'parsearVencimientos', 'parsearCadena', 'etError', 'errorCadena401', 'textoErrorCadena',
+      'swMensajeError', 'parsearCotizacionSchwab', 'parsearVencimientosSchwab', 'parsearCadenaSchwab', 'rangoDeCtx', 'filaTablaRango', 'strikesCercanos'].concat(BASE), {
+      $: (s) => nodos[s] || null, leerFormOrden: () => ({ symbol: 'TSLA', tipo: 'CALL', accion: 'compra', strike: '420', expiracion: '2026-12-18' }), swCreds: () => null, etCreds: () => ({ token: 't' }),
+      swVencido: () => false, etDiaVencido: () => false, BROKER_NOMBRE, esc, hoyNY: () => '2026-12-14', pintarCadena: () => {}, pintarAvisosOrden: () => {}, setInterval: () => 1,
+      etRead: (cr, p, q) => { reg.push({ path: p, query: q }); return Promise.resolve(/quote/.test(p) ? { status: 200, data: { QuoteResponse: { QuoteData: [{ All: { lastTrade: 421 }, quoteStatus: 'REALTIME' }] } } }
+        : /expiredate/.test(p) ? { status: 200, data: { OptionExpireDateResponse: { ExpirationDate: [{ year: 2026, month: 12, day: 18, expiryType: 'MONTHLY' }] } } }
+        : { status: 200, data: { OptionChainResponse: { OptionPair: pares, SelectedED: { year: 2026, month: 12, day: 18 } } } }); },
+      swRead: () => Promise.reject(new Error('x')) }, { consts: ['CADENA_STRIKES', 'num2', 'INDICES_VIVO', 'RANGOS_TABLA'], prefijo: 'let _ord = null; function __setOrd(v) { _ord = v; }', extras: ['__setOrd'] });
+    const o = { pre: {}, broker: 'etrade', ctx: null, cadena: null, cadenaSym: null, cadenaClave: '', cadenaGen: 0, vencs: [] }; M.__setOrd(o);
+    await M.cargarCadena(false);
+    igual([nos(reg), o.cadena && o.cadena.filas.length], [[14], 19], 'control: TSLA pide 14 strikes y pinta lo que llegue (sin recorte)');
+  } else C.falla('strikesCercanos no existe', 'falta O2 (spec82 C10)');
+
   C.resumen();
 })().catch(e => { C.falla('excepción inesperada', String(e && e.stack || e)); C.resumen(); });

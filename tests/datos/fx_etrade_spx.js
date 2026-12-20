@@ -48,6 +48,20 @@ function quoteOpcion(simbolo) {
   return { status: 200, data: { QuoteResponse: { QuoteData: [{ Option: { bid, ask: bid + 0.8, lastTrade: bid, osiKey: osi(root, ymd, cp === 'PUT' ? 'P' : 'C', Number(k)) }, quoteStatus: 'CLOSING', dateTimeUTC: 1797282000,
     Product: { symbol: root, securityType: 'OPTN', callPut: cp, strikePrice: Number(k), expiryYear: Number(y), expiryMonth: Number(m), expiryDay: Number(d) } }] } } };
 }
+// v80 (spec82 C10/O2): una cadena que respeta noOfStrikes como E*TRADE: los noOfStrikes PARES más cercanos a strikePriceNear
+// (sin él, a 6990; empate: el strike menor). En el tercer viernes cada strike trae SPX y SPXW (gasta dos pares); el resto, solo SPXW.
+function cadenaPorStrikes(ymd, q, orden) {
+  const [y, m, d] = ymd.split('-').map(Number), n = Number(q.noOfStrikes) || 14, near = Number(q.strikePriceNear) || 6990;
+  const tercer = ymd === '2026-12-18', todos = [];
+  for (let k = 6840; k <= 7140; k += 5) {
+    if (tercer) {
+      const am = par('SPX', ymd, k, Math.max(0.05, Math.round((82.1 - (k - 6985) * 0.6) * 100) / 100), 60), pm = par('SPXW', ymd, k, Math.max(0.05, Math.round((87.8 - (k - 6985) * 0.6) * 100) / 100), 64);
+      if (orden === 'PM') todos.push(pm, am); else todos.push(am, pm);
+    } else todos.push(par('SPXW', ymd, k, Math.max(0.05, Math.round((24 - (k - 6990) * 0.5) * 100) / 100), 10));
+  }
+  const pares = todos.map((p, i) => ({ p, i, dd: Math.abs(p.Call.strikePrice - near) })).sort((a, b) => (a.dd - b.dd) || (a.i - b.i)).slice(0, n).sort((a, b) => a.i - b.i).map(x => x.p);
+  return { status: 200, data: { OptionChainResponse: { OptionPair: pares, quoteType: 'CLOSING', nearPrice: 6990, SelectedED: { year: y, month: m, day: d } } } };
+}
 // etRead falso: SPXW es inválido en quote (200 + Messages), optionexpiredate y optionchains (400)
 function etReadFalso(reg, opc) {
   opc = opc || {};
@@ -61,6 +75,7 @@ function etReadFalso(reg, opc) {
       const ymd = `${q.expiryYear}-${String(q.expiryMonth).padStart(2, '0')}-${String(q.expiryDay).padStart(2, '0')}`;
       if (opc.vencida === 'error' && ymd < '2026-12-14') return Promise.resolve({ status: 400, data: { Error: { message: 'Invalid expiry date' } } });
       if (opc.vencida === 'otra' && ymd < '2026-12-14') return Promise.resolve(cadena('2026-12-15', opc.orden, opc.sinRaiz));
+      if (opc.porStrikes) return Promise.resolve(cadenaPorStrikes(ymd, q, opc.orden));   // v80 (spec82 O2)
       return Promise.resolve(cadena(ymd, opc.orden, opc.sinRaiz, opc.conSel));
     }
     return Promise.resolve({ status: 404, data: {} });
@@ -72,4 +87,4 @@ const swVencsSPX = { status: 200, data: { expirationList: [
   { expirationDate: '2026-12-15', expirationType: 'W', daysToExpiration: 1, optionRoots: 'SPXW' },
   { expirationDate: '2026-12-18', expirationType: 'S', daysToExpiration: 4, settlementType: 'A', optionRoots: 'SPX' },
   { expirationDate: '2026-12-18', expirationType: 'W', daysToExpiration: 4, settlementType: 'P', optionRoots: 'SPXW' }] } };
-module.exports = { osi, par, cadena, quoteSPX, invalido200, invalido400, vencsSPX, quoteOpcion, etReadFalso, swVencsSPX };
+module.exports = { osi, par, cadena, cadenaPorStrikes, quoteSPX, invalido200, invalido400, vencsSPX, quoteOpcion, etReadFalso, swVencsSPX };

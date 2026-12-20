@@ -11497,6 +11497,14 @@ function parsearCadena(resp, raiz, expPedida) {
   const exp = (sel.year && sel.month && sel.day) ? `${Number(sel.year) < 100 ? 2000 + Number(sel.year) : sel.year}-${String(sel.month).padStart(2, '0')}-${String(sel.day).padStart(2, '0')}` : null;
   return { filas, estado: String(R.quoteType || '').toUpperCase(), near: num2(R.nearPrice), exp, otraRaiz: otraFecha ? [] : [...otras] };
 }
+// v80 (spec82 C10/O2): PURA · las n filas de strike más cercano al spot, en el orden en que venían (de menor a mayor strike).
+// Sin spot válido, sin n, o con n filas o menos: tal cual. Empate de distancia: la que venía primero (el strike menor).
+function strikesCercanos(filas, spot, n) {
+  const fs = Array.isArray(filas) ? filas : [], s = Number(spot), k = Math.floor(Number(n));
+  if (!(s > 0) || !(k > 0) || fs.length <= k) return fs;
+  const dist = (r) => { const x = Number(r && r.strike); return Number.isFinite(x) ? Math.abs(x - s) : Infinity; };
+  return fs.map((r, i) => ({ r, i, d: dist(r) })).sort((a, b) => (a.d - b.d) || (a.i - b.i)).slice(0, k).sort((a, b) => a.i - b.i).map(x => x.r);
+}
 // ¿La prima (mid × 100 por contrato) cae en el rango óptimo del ticker?
 // v66 (A2): con un rango que no vale (rangoValido) no se marca nada: con lo ≤ 0 casi toda la cadena salía «en rango».
 function enRangoCadena(o, rango) {
@@ -11583,7 +11591,9 @@ async function cargarCadena(forzar) {
     let cadena = null;
     if (exp) {
       const [y, m, d] = exp.split('-').map(Number);
-      const q = { symbol: subE, expiryYear: y, expiryMonth: m, expiryDay: d, noOfStrikes: CADENA_STRIKES,
+      // v80 (spec82 C10/O2): el índice por E*TRADE pide el DOBLE de strikes (el tercer viernes trae SPX y SPXW en el mismo strike y
+      // parsearCadena deja solo la raíz del formulario); abajo se quedan los CADENA_STRIKES más cercanos al spot. q es solo de E*TRADE.
+      const q = { symbol: subE, expiryYear: y, expiryMonth: m, expiryDay: d, noOfStrikes: indice ? 2 * CADENA_STRIKES : CADENA_STRIKES,
         includeWeekly: 'true', chainType: 'CALLPUT', priceType: 'ALL', skipAdjusted: 'true' };
       const near = o.cotiz && (o.cotiz.last || o.cotiz.bid); if (near) q.strikePriceNear = near;
       if (brk === 'schwab') {
@@ -11601,6 +11611,8 @@ async function cargarCadena(forzar) {
         // v80 (spec82): el índice pide SIEMPRE la fecha del formulario: si E*TRADE contesta con la cadena de OTRO vencimiento
         // (SelectedED), sus precios no se pintan con el rótulo de la fecha pedida.
         if (indice && cadena.exp && cadena.exp !== exp) cadena = Object.assign({}, cadena, { filas: [], otraRaiz: [] });
+        // v80 (spec82 C10/O2): ya filtrada por raíz y fecha, los CADENA_STRIKES strikes más cercanos al spot (el del índice o nearPrice)
+        if (indice && cadena.filas.length > CADENA_STRIKES) cadena = Object.assign({}, cadena, { filas: strikesCercanos(cadena.filas, near || cadena.near, CADENA_STRIKES) });
       }
     }
     Object.assign(o, { cadena, cadenaExp: exp, cadenaClave: sym + '|' + (exp || ''), cadenaTs: Date.now(), cadenaErr: null });
