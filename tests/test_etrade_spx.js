@@ -442,5 +442,45 @@ const RANGOS = { SPX: { lo: 400, hi: 600, exp: '2026-12-15', fuente: 'tabla' } }
     igual([nos(reg), o.cadena && o.cadena.filas.length], [[14], 19], 'control: TSLA pide 14 strikes y pinta lo que llegue (sin recorte)');
   } else C.falla('strikesCercanos no existe', 'falta O2 (spec82 C10)');
 
+  // ════════ 14. pruebas de la crítica (spec82 C7): X1, X3, salidas (C3), SPXW→SPX (C2) y la vista previa con solo osiKey (X4) ════════
+  {
+    // X1: el refresco forzado (cada 15 s) vuelve a pedir «SPX» y conserva el spot y strikePriceNear
+    const a = armar('SPXW', '2026-12-15'); await a.M.cargarCadena(false);
+    a.reg.length = 0; a.o.cotiz = { last: 1 };   // un spot viejo: el refresco lo tiene que poner al día
+    await a.M.cargarCadena(true);
+    igual([pedidos(a.reg), a.o.cotiz && a.o.cotiz.last, a.reg[1] && a.reg[1].query.strikePriceNear, a.o.cadena && a.o.cadena.filas.length], [['SPX', 'SPX'], 6990.12, 6990.12, 14],
+      'X1: el refresco forzado de «SPXW» pide la cotización a «SPX» (no «SPXW», inválido) y sigue con el spot y strikePriceNear');
+    // C3 y X3: pintarCadena según la acción del formulario
+    const pintF = (sym, broker, accion, extra, exp) => {
+      const nodos = { '#oCadena': nodo(), '#oSym': nodo({ value: sym }) };
+      const M = construir(['pintarCadena', 'enRangoCadena', 'spreadPct', 'rangoDeCtx', 'filaTablaRango', 'rangoValido', 'normSimboloSenal'], {
+        $: (s) => nodos[s] || null, leerFormOrden: () => ({ symbol: sym, tipo: 'CALL', accion, strike: '6985', expiracion: exp || '2026-12-18' }), esc, BROKER_NOMBRE, horaNY: () => '10:31' },
+      { consts: ['SPREAD_MAX_PCT', 'RANGOS_TABLA'], prefijo: 'let _ord = null; function __setOrd(v) { _ord = v; }', extras: ['__setOrd'] });
+      M.__setOrd(Object.assign({ broker, ctx: { rangos: RANGOS }, orden: null, cadenaClave: sym + '|' + (exp || '2026-12-18'), cadenaSym: sym, cadenaExp: exp || '2026-12-18', cadenaTs: 0, cadenaErr: null, vencs: [],
+        cotiz: { last: 6990, estado: 'REALTIME' }, cadena: { estado: 'REALTIME', filas: [{ strike: 6985, call: { bid: 82.1, ask: 82.9 }, put: null }], otraRaiz: ['SPXW'] } }, extra || {}));
+      M.pintarCadena(); return nodos['#oCadena'].innerHTML;
+    };
+    const DOS = /tiene dos contratos/;
+    const hV = pintF('SPX', 'etrade', 'venta'), hC = pintF('SPX', 'etrade', 'compra');
+    assert(DOS.test(hC) && !DOS.test(hV) && !/cadenaRaiz/.test(hV) && /MZ\.cadenaElegir\('CALL',6985/.test(hV), 'C3: la VENTA de una SPX AM (GTC, Cortar, Vender) ve la tabla sin el aviso «MENSUAL AM» ni el enlace a SPXW; la compra sí lo ve', hV);
+    const diaria = { cadenaExp: '2026-12-15', cadena: { estado: 'REALTIME', filas: [], otraRaiz: ['SPXW'] } };
+    const hDV = pintF('SPX', 'etrade', 'venta', diaria, '2026-12-15'), hDC = pintF('SPX', 'etrade', 'compra', diaria, '2026-12-15');
+    assert(/es de «SPXW», no de «SPX» \(otro contrato\)\. <a href="#" onclick="MZ\.cadenaRaiz\('SPXW'\);return false">/.test(hDV), 'C3: en una diaria el enlace de la rama otraRaiz se queda también en la venta (en una diaria no existe el AM)', hDV);
+    assert(!DOS.test(hDV) && !DOS.test(hDC), 'X3: sin contratos en la cadena no hay aviso «MENSUAL AM» (aunque otraRaiz traiga SPXW)', hDC);
+    // C2: de SPXW al SPX AM por E*TRADE, sin enlace y con texto neutro; Schwab como en v79
+    const soloAm = { cadenaExp: '2028-12-15', cadena: { estado: 'REALTIME', filas: [], otraRaiz: ['SPX'] } };
+    const hW = pintF('SPXW', 'etrade', 'compra', soloAm, '2028-12-15');
+    assert(/E\*TRADE no trajo contratos «SPXW» para el vencimiento 2028-12-15: solo de «SPX» \(otro contrato\)\./.test(hW) && !/cadenaRaiz|Cambiar el símbolo|edita la orden|es de «SPX»/.test(hW),
+      'C2: «SPXW» por E*TRADE en una fecha que solo trajo SPX: «E*TRADE no trajo contratos «SPXW»…: solo de «SPX»», sin enlace ni «es de SPX»', hW);
+    assert(/En Charles Schwab el vencimiento 2028-12-15 es de «SPX», no de «SPXW» \(otro contrato\)\. <a href="#" onclick="MZ\.cadenaRaiz\('SPX'\);return false">/.test(pintF('SPXW', 'schwab', 'compra', soloAm, '2028-12-15')),
+      'control: en Schwab (lista filtrada por raíz) el cambio de SPXW a SPX sigue como en v79');
+    const r = armar('SPXW', '2028-12-15'); await r.M.cargarCadena(false);
+    igual([r.o.cadena && r.o.cadena.filas.length, r.o.cadena && r.o.cadena.otraRaiz], [0, ['SPX']], 'por la cadena real: «SPXW» en el 2028-12-15 (solo SPX AM) llega vacía con otraRaiz SPX (la de la prueba de arriba)');
+    // X4: la vista previa con solo osiKey enseña ese contrato
+    const box = nodo(); const PVO = construir(['pintarPreviewOrden'], { $: (s) => s === '#oPrev' ? box : null, esc, setInterval: () => 1, clearInterval: () => {}, expirarPreviewHuerfana: () => {} },
+      { prefijo: 'let _ord = { caduca: Date.now() + 60000 };' });
+    PVO.pintarPreviewOrden({ estimatedTotalAmount: 2460, Order: [{ Instrument: [{ osiKey: 'SPXW--261215C06990000', Product: { symbol: 'SPX' } }] }] });
+    assert(/Contrato \(según E\*TRADE\)<\/span><b class="mono">SPXW--261215C06990000<\/b>/.test(box.innerHTML), 'X4: sin symbolDescription, la vista previa enseña el osiKey del contrato', box.innerHTML);
+  }
   C.resumen();
 })().catch(e => { C.falla('excepción inesperada', String(e && e.stack || e)); C.resumen(); });

@@ -11665,7 +11665,10 @@ function pintarCadena() {
     // v80 (spec82): también en E*TRADE (la cadena de «SPX» en una diaria trae solo SPXW)
     const otra = c.otraRaiz[0];
     const sinEnlace = (_ord.broker || 'etrade') === 'etrade' && otra !== 'SPXW';
-    h += `<div class="mut" style="font-size:11.5px">En ${esc(BROKER_NOMBRE[_ord.broker || 'etrade'] || _ord.broker)} el vencimiento ${esc(_ord.cadenaExp || '')} es de «${esc(otra)}», no de «${esc(f.symbol)}» (otro contrato). ${sinEnlace ? '' : _ord.orden ? `Para cambiar el símbolo a ${esc(otra)}, edita la orden.` : `<a href="#" onclick="MZ.cadenaRaiz('${esc(otra)}');return false">Cambiar el símbolo a ${esc(otra)}</a>`}</div>`;   // rev 3: con la orden revisada, sin enlace
+    // v80 (spec82 C2): en E*TRADE, de «SPXW» al SPX AM no se ofrece el cambio y se dice solo lo que E*TRADE trajo (con las dos
+    // raíces en esa fecha, «es de SPX» sería falso: la cadena viene recortada por strikes).
+    if (sinEnlace) h += `<div class="mut" style="font-size:11.5px">E*TRADE no trajo contratos «${esc(f.symbol)}» para el vencimiento ${esc(_ord.cadenaExp || '')}: solo de «${esc(otra)}» (otro contrato).</div>`;
+    else h += `<div class="mut" style="font-size:11.5px">En ${esc(BROKER_NOMBRE[_ord.broker || 'etrade'] || _ord.broker)} el vencimiento ${esc(_ord.cadenaExp || '')} es de «${esc(otra)}», no de «${esc(f.symbol)}» (otro contrato). ${_ord.orden ? `Para cambiar el símbolo a ${esc(otra)}, edita la orden.` : `<a href="#" onclick="MZ.cadenaRaiz('${esc(otra)}');return false">Cambiar el símbolo a ${esc(otra)}</a>`}</div>`;   // rev 3: con la orden revisada, sin enlace
   }
   else if (!c.filas.length) h += `<div class="mut" style="font-size:11.5px">${esc(BROKER_NOMBRE[_ord.broker || 'etrade'] || _ord.broker)} no devolvió strikes ${normSimboloSenal(f.symbol) === 'SPX' ? 'de ' + esc(f.symbol) + ' ' : ''}para ese vencimiento.</div>`;
   else {
