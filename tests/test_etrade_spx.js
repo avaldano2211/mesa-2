@@ -485,5 +485,80 @@ const RANGOS = { SPX: { lo: 400, hi: 600, exp: '2026-12-15', fuente: 'tabla' } }
     PVO.pintarPreviewOrden({ estimatedTotalAmount: 2460, Order: [{ Instrument: [{ osiKey: 'SPXW--261215C06990000', Product: { symbol: 'SPX' } }] }] });
     assert(/Contrato \(según E\*TRADE\)<\/span><b class="mono">SPXW--261215C06990000<\/b>/.test(box.innerHTML), 'X4: sin symbolDescription, la vista previa enseña el osiKey del contrato', box.innerHTML);
   }
+
+  // ════════ 15. jueces de v80 (dinero y cadena) ════════
+  // 15a. C1: la barrera del mensual AM que llega DESPUÉS de la vista previa frena «Enviar» (E*TRADE y Schwab), también si llega
+  //      mientras se teclea el PIN. Escenario del juez: «SPX» es lo último que se escribe → la vista previa sale con la lista de otro
+  //      símbolo (sin aviso) y luego llega la del índice.
+  if (tiene('mensualAmDeOrden')) {
+    const PVx = construir(['parsearVencimientos', 'parsearVencimientosSchwab', 'normSimboloSenal'], {}, { consts: ['INDICES_VIVO'] });
+    const VE = PVx.parsearVencimientos(FX.vencsSPX);
+    const swVs = PVx.parsearVencimientosSchwab(FX.swVencsSPX, 'SPX'), swTodos = PVx.parsearVencimientosSchwab(FX.swVencsSPX);
+    const armarEnv = (E) => {
+      E = Object.assign({ sym: 'SPX', broker: 'etrade', override: false, ord: {}, alPin: null }, E || {});
+      const reg = { posts: [], swPlace: 0, swPrev: 0, inserts: [] };
+      const campos = { oSym: E.sym, oTipo: 'CALL', oAcc: 'compra', oStrike: '6985', oExp: '2026-12-18', oQty: '1', oTerm: 'DAY', oPt: 'LIMIT', oPrecio: '5.00' };
+      const nodos = { '#oAvisos': nodo(), '#oContra': nodo(), '#oErr': nodo(), '#oBtnPrev': nodo({ tagName: 'BUTTON' }), '#oBtnPlace': nodo({ tagName: 'BUTTON' }), '#oOverride': { checked: E.override }, '#oGtcAuto': { checked: false } };
+      Object.keys(campos).forEach(k => { nodos['#' + k] = nodo({ value: campos[k] }); });
+      const sb = C.sbFalso((tabla, cadena) => {
+        if (cadena[0][0] === 'insert') { reg.inserts.push(cadena[0][1][0]); return { data: { id: 700 + reg.inserts.length }, error: null }; }
+        return { data: null, error: null };
+      });
+      let M = null;
+      M = construir(['ordenPreview', 'ordenPlace', 'pintarAvisosOrden', 'avisosOrden', 'mensualAmDeOrden', 'leerFormOrden', 'validarOrden', 'requiereOverride', 'propositoDe', 'construirOrden', 'clientOrderIdNuevo',
+        'semaforoRango', 'mensajeError', 'etError', 'filaOrdenDe', 'recortarJson', 'textoBotonPreview', 'rangoDeCtx', 'filaTablaRango', 'simboloEnLista', 'mismoSimbolo', 'normSimboloSenal', 'rangoValido', 'componerRango'],
+      { $: (q) => nodos[q] || null, esc, usd: C.usd, BROKER_NOMBRE, TICKERS: ['AAPL', 'TSLA', 'SPX'], pintarContraOrden: () => {}, spreadDeForm: () => null, fueraVentanaNY: () => false,
+        ordenPreviewSchwab: async (fm) => { reg.swPrev++; Object.assign(M.__o(), { f: fm, orden: { schwab: 1 }, previewIds: [{ local: true }], filaId: 9, caduca: Date.now() + 60000 }); },
+        ordenPlaceSchwab: async () => { reg.swPlace++; },
+        etCreds: () => ({ token: 't', token_secret: 's' }), etDiaVencido: () => false, sesionActiva: { user: { id: 'u1' } }, pintarArmadoOrden: () => {}, planActivo: () => ({ id: 'PLAN_35' }), etCuentaKey: async () => 'KEY',
+        etPost: async (cr, p, body) => { reg.posts.push(p); return /preview/.test(p) ? { status: 200, data: { PreviewOrderResponse: { PreviewIds: [{ previewId: 88 }] } } } : { status: 200, data: { PlaceOrderResponse: { OrderIds: [{ orderId: 555 }] } } }; },
+        texto401Ordenes: (m) => m, sb, pintarPreviewOrden: () => {}, bloquearFormOrden: () => {},
+        armadoHasta: () => 0, pedirPin: async () => { if (E.alPin) E.alPin(M); return true; }, toast: () => {}, cerrarOrden: () => {}, ruta: () => {}, alert: () => {} },
+      { consts: ['PREVIEW_SEG', 'PRICE_TYPES', 'PLANES', 'OPS_SEMANA', 'TAMANO_PCT', 'SPREAD_MAX_PCT', 'RANGOS_TABLA'],
+        prefijo: 'let _ord = null; let _escriturasBroker = 0; function __setOrd(v) { _ord = v; } function __o() { return _ord; }', extras: ['__setOrd', '__o'] });
+      const o = Object.assign({ pre: { proposito: 'entrada' }, broker: E.broker, avisos: [], orden: null, previewIds: null,
+        ctx: { rangos: RANGOS, opsSemana: 0, opsHoy: 0, saldo: 0, saldoBroker: null, antes1030: false, plan: M.PLANES.PLAN_35, focoHoy: null, expHoyTras1030: null } }, E.ord);
+      M.__setOrd(o);
+      return { M, reg, nodos, o };
+    };
+    // el formulario venía de TSLA: la lista que hay es la de TSLA y la carga de «SPX» está en vuelo (cadenaSym null)
+    const enVueloEt = { cadenaSym: null, vencsSub: 'TSLA', vencs: [{ ymd: '2026-12-18', tipo: 'MONTHLY' }], cadena: null, cadenaClave: 'TSLA|2026-12-18' };
+    const llegaEt = (M) => { Object.assign(M.__o(), { cadenaSym: 'SPX', vencsSub: 'SPX', vencs: VE }); M.pintarAvisosOrden(); };   // cargarCadena termina → pintarAvisosOrden
+    const TARDE = /«SPX» 2026-12-18 es el contrato MENSUAL AM \(lo supe después de la vista previa\): no se envió nada\. Toca «Editar la orden» y vuelve a previsualizar/;
+    {
+      const X = armarEnv({ ord: enVueloEt });
+      await X.M.ordenPreview();
+      igual([X.reg.posts, X.o.avisos], [['/etrade/orden/preview'], []], 'carrera (E*TRADE): con la lista de TSLA todavía, la vista previa de «SPX» 12-18 sale sin aviso (sin datos no se bloquea)');
+      llegaEt(X.M);
+      await X.M.ordenPlace();
+      assert(X.reg.posts.length === 1 && TARDE.test(X.nodos['#oErr'].textContent), '…llega la lista del índice (12-18 MONTHLY) y «Enviar» NO coloca la orden: «es el contrato MENSUAL AM (lo supe después…): no se envió nada»', JSON.stringify([X.reg.posts, X.nodos['#oErr'].textContent]));
+      const P = armarEnv({ ord: enVueloEt, alPin: llegaEt });
+      await P.M.ordenPreview(); await P.M.ordenPlace();
+      assert(P.reg.posts.length === 1 && TARDE.test(P.nodos['#oErr'].textContent), 'la lista llega MIENTRAS se teclea el PIN: tampoco se envía', JSON.stringify([P.reg.posts, P.nodos['#oErr'].textContent]));
+      const O = armarEnv({ ord: { cadenaSym: 'SPX', vencsSub: 'SPX', vencs: VE }, override: true });
+      await O.M.ordenPreview(); llegaEt(O.M); await O.M.ordenPlace();
+      igual([O.reg.posts, O.nodos['#oErr'].textContent], [['/etrade/orden/preview', '/etrade/orden/place'], ''], 'con el aviso ya en la vista previa y «Entiendo, rompo la regla» marcado, «Enviar» sale (decide Andrés)');
+      const W = armarEnv({ sym: 'SPXW', ord: enVueloEt });
+      await W.M.ordenPreview(); llegaEt(W.M); await W.M.ordenPlace();
+      igual(W.reg.posts, ['/etrade/orden/preview', '/etrade/orden/place'], 'control: «SPXW» 12-18 (la PM) se envía igual cuando llega la lista');
+      const N = armarEnv({ ord: enVueloEt });
+      await N.M.ordenPreview(); await N.M.ordenPlace();
+      igual(N.reg.posts, ['/etrade/orden/preview', '/etrade/orden/place'], 'sin que llegue nada (sin datos) no se bloquea: el hueco que ya decía §14.2');
+    }
+    {
+      const enVueloSw = { cadenaSym: null, vencs: [], vencsOtraRaiz: 0, cadena: null, cadenaClave: '' };
+      const llegaSw = (M) => { Object.assign(M.__o(), { cadenaSym: 'SPX', vencs: swVs, vencsTodos: swTodos, vencsOtraRaiz: swTodos.length - swVs.length }); M.pintarAvisosOrden(); };
+      const X = armarEnv({ broker: 'schwab', ord: enVueloSw });
+      await X.M.ordenPreview();
+      igual([X.reg.swPrev, X.o.avisos], [1, []], 'carrera (Schwab, de SPXW a «SPX»): la revisión sale sin aviso con la carga en vuelo');
+      llegaSw(X.M);
+      await X.M.ordenPlace();
+      assert(X.reg.swPlace === 0 && TARDE.test(X.nodos['#oErr'].textContent), '…llega la lista filtrada de la raíz SPX y «Enviar» no va a Schwab', JSON.stringify([X.reg.swPlace, X.nodos['#oErr'].textContent]));
+      const N = armarEnv({ broker: 'schwab', ord: enVueloSw });
+      await N.M.ordenPreview(); await N.M.ordenPlace();
+      igual(N.reg.swPlace, 1, 'control Schwab: sin la barrera, «Enviar» sigue a ordenPlaceSchwab');
+    }
+  } else C.falla('mensualAmDeOrden no existe', 'falta C1 (spec82)');
+
   C.resumen();
 })().catch(e => { C.falla('excepción inesperada', String(e && e.stack || e)); C.resumen(); });
