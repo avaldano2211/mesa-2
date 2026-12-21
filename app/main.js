@@ -19,7 +19,8 @@ const esc = (v) => String(v == null ? '' : v).replace(/[&<>"]/g, c => (
 const TICKERS_RESPALDO = ['AAPL', 'TSLA', 'NVDA', 'SPY', 'META'];
 let TICKERS = TICKERS_RESPALDO.slice();
 // Versión que está corriendo: el ?v= con que index.html cargó este archivo. Sirve
-// para detectar que se publicó otra y recargar sola (ver buscarVersionNueva).
+// para detectar que se publicó otra y AVISAR (v82: ya no se recarga sola; «Actualizar»
+// del aviso recarga — ver buscarVersionNueva y avisarVersionNueva).
 const VERSION_APP = (() => {
   try { const m = /[?&]v=(\d+)/.exec((document.currentScript && document.currentScript.src) || ''); return m ? Number(m[1]) : 0; }
   catch (_) { return 0; }
