@@ -718,8 +718,9 @@ async function tramo3() {
 // ════════════════ 15. MOTOR_ACTIVO = false: la app es la v80 ════════════════
 {
   const cfg = fs.readFileSync(path.join(RAIZ, 'config.js'), 'utf8');
-  assert(/MOTOR_ACTIVO:\s*false/.test(cfg), 'config.js: MOTOR_ACTIVO: false por defecto');
-  assert(/MOTOR_DUENO_UID:\s*""/.test(cfg), 'config.js: MOTOR_DUENO_UID vacío por defecto (J-C8: para nadie)');
+  assert(/MOTOR_ACTIVO:\s*(false|true)\s*,/.test(cfg), 'config.js: MOTOR_ACTIVO es un booleano (v82: true, por orden de Andrés)');
+  assert(/MOTOR_DUENO_UID:\s*""/.test(cfg) || /MOTOR_DUENO_UID:\s*"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"/.test(cfg), 'config.js: MOTOR_DUENO_UID vacío o UN solo uid (J-C8: solo el dueño)');
+  assert(!/MOTOR_ACTIVO:\s*true/.test(cfg) || /MOTOR_DUENO_UID:\s*"[0-9a-f-]{36}"/.test(cfg), 'config.js: encendido SOLO con dueño (nunca para todos)');
   {
     // J-C8: encendido, el motor es solo del dueño
     const Q = (uidCfg, uidSes) => { const X = mk(true); X.win.MESA2.MOTOR_DUENO_UID = uidCfg; return construir(['motorActivo', 'tabsNav'], { esc, window: X.win, _motor: estadoVacio(), planUid: () => uidSes }, { consts: CONSTS }); };
@@ -761,7 +762,7 @@ async function tramo3() {
     igual([sinExp(P80), P80.PLAN_10.avisoExpHoy, 'avisoExpHoy' in P81.PLAN_10, P80.PLAN_35.ventana, P81.PLAN_35.ventana], [P81, true, false, 'no_antes_1030', null], 'PLANES = los de la v80 sin avisoExpHoy (P33) y (v82) sin la ventana de las 10:30 del Plan 35');
   }
   // el módulo entero carga; apagado no hay pestaña ni barra ni reloj del motor
-  const M = C.cargarModuloEntero({ src: './app/main.js?v=81' });
+  const M = C.cargarModuloEntero({ src: './app/main.js?v=82' });
   assert(M.cargo, 'el módulo entero carga', M.error);
   if (M.cargo) {
     igual(['motorComprar', 'motorSalirYa', 'motorAplicar', 'motorRetoma', 'motorYaVendi', 'motorRegistrar', 'motorDesbloqueo', 'motorSesionEtrade', 'motorBorrarSesionEtrade', 'motorTicket'].map(k => typeof M.win.MZ[k]), Array(10).fill('function'), 'window.MZ: las acciones del motor');

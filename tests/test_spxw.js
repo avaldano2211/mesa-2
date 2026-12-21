@@ -631,7 +631,7 @@ const RANGOS = RC.rangosContextoOrden(EST);   // _ord.ctx.rangos tal como lo arm
         return { data: [], error: null };
       });
       const canal = (nombre) => { const c = { nombre, on() { return c; }, subscribe() { return c; } }; return c; };
-      const mod = C.cargarModuloEntero({ src: './app/main.js?v=81', supabase: { createClient: () => ({ from: sbM.from, channel: canal, auth: { onAuthStateChange() {}, getSession: () => Promise.resolve({ data: { session: null } }) } }) } });
+      const mod = C.cargarModuloEntero({ src: './app/main.js?v=82', supabase: { createClient: () => ({ from: sbM.from, channel: canal, auth: { onAuthStateChange() {}, getSession: () => Promise.resolve({ data: { session: null } }) } }) } });
       assert(mod.cargo, 'main.js carga con el supabase de juguete', mod.error);
       if (mod.cargo) {
         mod.ev("sesionActiva = { user: { id: 'u' } }; _hbUltimo = null;");
@@ -953,12 +953,12 @@ const RANGOS = RC.rangosContextoOrden(EST);   // _ord.ctx.rangos tal como lo arm
 
   // ════════════════ 9. el módulo entero carga · la versión v80 ════════════════
   {
-    const W = C.cargarModuloEntero({ src: './app/main.js?v=81' });
+    const W = C.cargarModuloEntero({ src: './app/main.js?v=82' });
     assert(W.cargo, 'app/main.js entero se evalúa en el DOM de juguete', W.error);
     const fs = require('fs'), raiz = path.join(path.dirname(process.argv[2]), '..');
     let INDEX = '', SW = '';
     try { INDEX = fs.readFileSync(path.join(raiz, 'index.html'), 'utf8'); SW = fs.readFileSync(path.join(raiz, 'sw.js'), 'utf8'); } catch (_) {}
-    assert(/config\.js\?v=81"/.test(INDEX) && /app\/main\.js\?v=81"/.test(INDEX) && /const VER = 'mesa2-v70';/.test(SW), 'la versión es la v81 (index ?v=81 en config.js y app/main.js, sw mesa2-v70)');
+    assert(/config\.js\?v=82"/.test(INDEX) && /app\/main\.js\?v=82"/.test(INDEX) && /const VER = 'mesa2-v71';/.test(SW), 'la versión es la v81 (index ?v=82 en config.js y app/main.js, sw mesa2-v71)');
   }
   C.resumen();
 })().catch(e => { C.falla('excepción inesperada', String(e && e.stack || e)); C.resumen(); });

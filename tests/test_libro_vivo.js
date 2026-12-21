@@ -809,8 +809,8 @@ function armarLibro(canon, op) {
   {
     const raiz = path.join(path.dirname(process.argv[2]), '..');
     const html = fs.readFileSync(path.join(raiz, 'index.html'), 'utf8'), sw = fs.readFileSync(path.join(raiz, 'sw.js'), 'utf8');
-    assert(/config\.js\?v=81/.test(html) && /app\/main\.js\?v=81/.test(html), 'index.html carga config.js?v=81 y app/main.js?v=81');
-    assert(/const VER = 'mesa2-v70';/.test(sw), 'sw.js VER mesa2-v70');
+    assert(/config\.js\?v=82/.test(html) && /app\/main\.js\?v=82/.test(html), 'index.html carga config.js?v=82 y app/main.js?v=82');
+    assert(/const VER = 'mesa2-v71';/.test(sw), 'sw.js VER mesa2-v71');
   }
 
   C.resumen();
