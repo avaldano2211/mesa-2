@@ -17115,6 +17115,9 @@ const MOTOR_BROKERS = ['moomoo', 'etrade'];
 const MOTOR_BROKER_TXT = { moomoo: 'moomoo', etrade: 'E*TRADE' };
 const MOTOR_MODOS = ['TRAILING', 'ESCALON'];
 const MOTOR_ENTORNO_TXT = { REAL: 'REAL', SIMULACION: 'SIMULACIÓN', SOMBRA: 'SOMBRA' };
+// v82: los modos de PAPEL del motor (SIMULACION y SOMBRA corren en el SIMULATE de moomoo: D-SOMBRA; «SIMULATE» por si el
+// motor un día lo dice con el nombre del SDK). Fuera de REAL el motor VETA E*TRADE (no tiene papel: D-ETPAPEL).
+const MOTOR_PAPEL = ['SIMULACION', 'SOMBRA', 'SIMULATE'];
 // Ajustes de fábrica (spec83 (9): TP 40 / SL 50, trailing 30; P24 modo TRAILING; P25 escalón 40/50) y sus límites
 // (P25: activación y piso ≥ 40, trailing 1–95; sl 1–99 y escalón alto > bajo son técnicos: DUDAS.md D-RANGOS del motor).
 const MOTOR_AJUSTES_FABRICA = { modo: 'TRAILING', sl_pct: 50, act_pct: 40, trail_pct: 30, esc_bajo: 40, esc_alto: 50 };
@@ -17135,6 +17138,8 @@ const MOTOR_MOTIVOS = {
   etrade_sin_sesion: 'E*TRADE sin sesión en el motor: entra a E*TRADE en la Mesa de esta Mac.',
   etrade_proxy_inalcanzable: 'No llego al proxy de E*TRADE (¿FortiClient conectado o Tailscale apagado?).',
   etrade_bloquea_0dte: 'E*TRADE no deja abrir el 0DTE de {simbolo} hoy (aviso 1557). No cambio de vencimiento ni de bróker.',
+  // v82 (D-ETPAPEL, juez 21-dic): fuera de REAL el motor veta E*TRADE (no tiene cuenta de papel): ni sesión, ni compra, ni SALIR YA
+  etrade_fuera_de_real: 'E*TRADE no tiene cuenta de papel: con el motor en {modo} no compro ni vendo en E*TRADE.',
   supabase_no_disponible: 'Supabase no responde: sin registro no compro. Las ventas siguen funcionando.',
   cuenta_no_margen: 'La cuenta fijada de {broker} no es de margen: no compro.',
   simbolo_sin_rango: '{simbolo} no está en la tabla de rangos de la academia.',
@@ -17211,6 +17216,7 @@ const MOTOR_TXT_APP = {
   comprando: 'Comprando…',
   sin_simbolo: 'Elige el ticker.',
   et_bloqueada: 'El motor está operando E*TRADE: la app no consulta E*TRADE por su cuenta mientras la operación siga abierta.',
+  entorno_desconocido: 'No sé si el motor está en PAPEL o en REAL: no compro hasta que lo diga.',
 };
 const MOTOR_K = { monto: 'mz_motor_monto', ajustes: 'mz_motor_ajustes' };
 const MOTOR_IDB = { db: 'mesa2motor', store: 'equipo', clave: 'yo' };
@@ -17432,6 +17438,36 @@ function motorPonSalir(m, s) {
   if (vendia && !vende && Array.isArray(m.alarmas)) m.alarmas = m.alarmas.filter(a => !MOTOR_ALARMAS_SALIR.includes(a.codigo));
   return m;
 }
+// PURA (v82): ¿el motor está en PAPEL? (SIMULACION / SOMBRA / SIMULATE). Un modo que no se sabe NO es papel.
+function motorEnPapel(modo) { return MOTOR_PAPEL.includes(String(modo == null ? '' : modo).toUpperCase()); }
+// PURA (v82): ¿se sabe si es PAPEL o REAL? Sin saberlo, COMPRAR queda en gris (entorno_desconocido).
+function motorEntornoConocido(modo) { return modo === 'REAL' || motorEnPapel(modo); }
+// PURA (v82): el modo que se sabe del motor: el de su estado (esta Mac) o, si no, el de su latido (Supabase)
+function motorModo(m) {
+  const e = m && m.estado && m.estado.motor && m.estado.motor.modo_ordenes;
+  return e || (m && m.sb && m.sb.latido && m.sb.latido.modo_ordenes) || null;
+}
+// PURA (v82): los 4 últimos dígitos de la cuenta de moomoo del motor (GET /motor/estado → motor.cuentas_fin.moomoo) o null
+function motorCuentaFin(m) {
+  const f = m && m.estado && m.estado.motor && m.estado.motor.cuentas_fin && m.estado.motor.cuentas_fin.moomoo;
+  return typeof f === 'string' && /^\d{4}$/.test(f) ? f : null;
+}
+// PURA (v82): la marca grande e inconfundible del entorno, arriba de la pestaña Motor y junto a COMPRAR y SALIR YA.
+// PAPEL: «PAPEL · cuenta de práctica moomoo …NNNN (sin dinero real)»; REAL: «REAL · dinero real»; sin saberlo, lo dice.
+// chica: la versión de junto a los botones (misma marca, menos alto).
+function motorEntornoMarcaHtml(modo, fin, chica) {
+  const c = chica ? ' mtchica' : '';
+  if (motorEnPapel(modo)) return `<div class="mtent mtpapel${c}" data-mt="papel">PAPEL · cuenta de práctica moomoo${fin ? ' …' + esc(fin) : ''} (sin dinero real)</div>`;
+  if (modo === 'REAL') return `<div class="mtent mtreal${c}" data-mt="real">REAL · dinero real</div>`;
+  return `<div class="mtent mtdesc${c}" data-mt="entorno_desconocido">¿PAPEL o REAL? El motor no lo ha dicho: no compro.</div>`;
+}
+// PURA (v82, D-ETPAPEL): con el motor en PAPEL, E*TRADE no está en SALIR YA (no tiene cuenta de práctica): la vista sale sin
+// él y `brokers` dice cuáles cuentan (motorSalirNadaSeguro no espera una vista de E*TRADE que nunca va a llegar).
+function motorSalirDelModo(salir, modo) {
+  if (!salir || !motorEnPapel(modo)) return salir;
+  const vista = Object.assign({}, salir.vista || {}); delete vista.etrade;
+  return Object.assign({}, salir, { vista, brokers: MOTOR_BROKERS.filter(b => b !== 'etrade') });
+}
 // PURA: la vista de SALIR YA de un bróker si sirve para prometer algo: no vieja (con `ahoraMs`) y leída
 function motorVistaFresca(v, ahoraMs) {
   if (!v || typeof v !== 'object') return false;
@@ -17454,7 +17490,7 @@ function motorSalirVende(op, salir, ahoraMs) {
     partes.push(`${motorN ? motorN + ' ' : ''}${txt(op.raiz || op.simbolo, op.lado, op.strike_c)} (motor)`);
     usa(op.broker);
   }
-  MOTOR_BROKERS.forEach(b => {
+  (salir && Array.isArray(salir.brokers) ? salir.brokers : MOTOR_BROKERS).forEach(b => {
     const v = vista[b];
     if (v && v.sin_acceso) {        // ahí SALIR YA no puede vender: no se promete (con lo que tienes, si se pudo leer)
       const largas = motorVistaFresca(v, ahoraMs) && Array.isArray(v.largas) ? v.largas : [];
@@ -17490,17 +17526,18 @@ function motorTuyosMismo(op, salir, ahoraMs) {
   return Math.max(0, (Number(p.cantidad) || 0) - Math.max(0, (Number(op.contratos_llenos) || 0) - (Number(op.contratos_vendidos) || 0)));
 }
 // PURA: lo que se sabe de SALIR YA: el flujo del motor local; si no trae vista (iPhone, Mac sin flujo), la del latido
+// v82: con el motor en PAPEL, sin E*TRADE (motorSalirDelModo): ni «Vende: … E*TRADE» ni «VENDE TÚ allí» por E*TRADE.
 function motorSalirActual(m) {
-  const s = m && m.salir;
-  if (s && s.vista && Object.keys(s.vista).length) return s;
+  const s = m && m.salir, modo = motorModo(m);
+  if (s && s.vista && Object.keys(s.vista).length) return motorSalirDelModo(s, modo);
   const l = m && m.sb && m.sb.latido && m.sb.latido.salir_ya;
-  if (l && typeof l === 'object') return { vista: l.vista && typeof l.vista === 'object' ? l.vista : {}, vendiendo: l.vendiendo || {} };
-  return s || null;
+  if (l && typeof l === 'object') return motorSalirDelModo({ vista: l.vista && typeof l.vista === 'object' ? l.vista : {}, vendiendo: l.vendiendo || {} }, modo);
+  return motorSalirDelModo(s || null, modo);
 }
 // PURA: ¿el motor sabe (con vistas frescas de todos sus brókeres) que no hay ninguna opción larga que vender?
 function motorSalirNadaSeguro(salir, ahoraMs) {
   const vista = (salir && salir.vista) || {};
-  return MOTOR_BROKERS.every(b => motorVistaFresca(vista[b], ahoraMs) && !(Array.isArray(vista[b].largas) && vista[b].largas.length));
+  return (salir && Array.isArray(salir.brokers) ? salir.brokers : MOTOR_BROKERS).every(b => motorVistaFresca(vista[b], ahoraMs) && !(Array.isArray(vista[b].largas) && vista[b].largas.length));
 }
 // PURA: pone (o reemplaza) una alarma por código + operación
 function motorPonAlarma(m, a) {
@@ -17516,10 +17553,19 @@ function motorPonAlarma(m, a) {
   if (i >= 0) m.alarmas[i] = nueva; else m.alarmas.push(nueva);
   return m;
 }
-// PURA: las alarmas que siguen valiendo: las de la operación viva (o sin operación), no las de una operación ya cerrada
+// PURA: las alarmas que siguen valiendo: las de la operación viva (o sin operación), no las de una operación ya cerrada.
+// v82 (D-ETPAPEL): con el motor en PAPEL y sin operación suya en E*TRADE, ninguna alarma de E*TRADE («VENDE TÚ EN E*TRADE»,
+// «SALIR YA no puede vender en E*TRADE…»): E*TRADE no tiene cuenta de práctica y el motor no la toca.
 function motorAlarmasVigentes(m) {
   const op = m && m.op;
-  return (m && Array.isArray(m.alarmas) ? m.alarmas : []).filter(a => !a.operacion_id || (op && op.id === a.operacion_id && motorNoTerminal(op)));
+  const sinEt = motorEnPapel(motorModo(m)) && !(op && op.broker === 'etrade' && motorNoTerminal(op));
+  return (m && Array.isArray(m.alarmas) ? m.alarmas : []).filter(a => (!a.operacion_id || (op && op.id === a.operacion_id && motorNoTerminal(op)))
+    && !(sinEt && motorAlarmaDeEtrade(a)));
+}
+// PURA (v82): ¿la alarma es de E*TRADE? (VENDE_TU_ETRADE, o una de SALIR YA que nombra a E*TRADE)
+const MOTOR_ALARMAS_BROKER = ['SALIR_NO_VENDE', 'SALIR_SIN_LECTURA', 'SALIR_COMPRA_TUYA'];
+function motorAlarmaDeEtrade(a) {
+  return !!a && (a.codigo === 'VENDE_TU_ETRADE' || (MOTOR_ALARMAS_BROKER.includes(a.codigo) && /E\*TRADE/.test(String(a.texto || ''))));
 }
 // PURA: los contratos que lleva el motor ahora ({broker, occ} de las operaciones no terminales: la local y la de Supabase)
 function motorContratosVivos(m) {
@@ -17594,6 +17640,8 @@ function motorComprarEstado(c) {
   if (!c.latidoOk) return no('sin_latido', MOTOR_TXT_APP.sin_latido);
   const e = c.estado;
   if (!e || !e.motor) return no('sin_estado', MOTOR_TXT_APP.sin_estado);
+  // v82: sin saber si es PAPEL o REAL no se compra (el motor, además, rechaza un entorno distinto del suyo: entorno_distinto)
+  if (!motorEntornoConocido(e.motor.modo_ordenes)) return no('entorno_desconocido', MOTOR_TXT_APP.entorno_desconocido);
   if (e.motor.listo === false) return no('motor_reconciliando', MOTOR_MOTIVOS.motor_reconciliando);
   if (motorNoTerminal(c.op)) return c.op.estado === 'HUERFANA' ? no('huerfana_pendiente', MOTOR_MOTIVOS.huerfana_pendiente) : no('operacion_abierta', MOTOR_MOTIVOS.operacion_abierta);
   const pc = e.puede_comprar && e.puede_comprar[c.broker];
@@ -17629,10 +17677,11 @@ function motorBajoBotonHtml(b) {
     <div class="fresco">precio de ${esc(cand.fuente || '—')}${Number.isInteger(cand.edad_ms) ? ` · hace ${esc((cand.edad_ms / 1000).toFixed(1))} s` : ''}${Number.isInteger(cand.subyacente_c) ? ` · ${esc(cand.simbolo || '')} ${esc(motorFmtC(cand.subyacente_c))}` : ''}</div>${salt}`;
 }
 // PURA: el botón COMPRAR (gris con su motivo)
-function motorBotonComprarHtml(est, t, entorno) {
+// v82: con la marca PAPEL / REAL justo encima del botón (fin = los 4 últimos dígitos de la cuenta de moomoo, si el motor los da)
+function motorBotonComprarHtml(est, t, entorno, fin) {
   t = t || {}; est = est || {};
   const ent = MOTOR_ENTORNO_TXT[entorno] ? ` · ${MOTOR_ENTORNO_TXT[entorno]}` : '';
-  return `<button type="button" id="mtComprar" class="mtcomprar${est.ok ? '' : ' mtgris'}" ${est.ok ? '' : 'disabled'} onclick="MZ.motorComprar()">COMPRAR ${esc(t.lado || '')} ${esc(t.simbolo || '')}${esc(ent)}</button>`
+  return motorEntornoMarcaHtml(entorno, fin, true) + `<button type="button" id="mtComprar" class="mtcomprar${est.ok ? '' : ' mtgris'}" ${est.ok ? '' : 'disabled'} onclick="MZ.motorComprar()">COMPRAR ${esc(t.lado || '')} ${esc(t.simbolo || '')}${esc(ent)}</button>`
     + (est.ok ? '' : `<div class="mtporque" data-mt="gris">${esc(est.texto || '')}</div>`);
 }
 // PURA: el ticket (lo que no cambia con cada precio; #mtBoton y #mtBajo se repintan en sitio)
@@ -17650,7 +17699,7 @@ function motorTicketHtml(t) {
     <input id="mtMonto" inputmode="decimal" autocomplete="off" placeholder="500" value="${esc(t.montoTxt || '')}" oninput="MZ.motorTicket('monto', this.value)">
     <div class="mtplat">Plataforma: <b>${esc(MOTOR_BROKER_TXT[t.broker] || '—')}</b>${t.delDia ? ' <small>(la del día)</small>' : ''}
       <button type="button" class="btnsec mtplatbtn" onclick="MZ.motorTicket('broker','${otro}')">cambiar a ${esc(MOTOR_BROKER_TXT[otro])}</button></div>
-    <div id="mtBoton">${motorBotonComprarHtml(t.est, t, t.entorno)}</div>
+    <div id="mtBoton">${motorBotonComprarHtml(t.est, t, t.entorno, t.cuentaFin)}</div>
     <div id="mtBajo" class="mtbajo">${motorBajoBotonHtml(t.bajo)}</div>
   </div>`;
 }
@@ -17676,8 +17725,9 @@ function motorNivelesHtml(op) {
   }
   return `<div class="mtniv mono">${it.join(' · ')}</div>`;
 }
-// PURA: el panel de la operación (diseño §9.1)
-function motorPanelHtml(op, precio, ahoraMs, alarmas, salir) {
+// PURA: el panel de la operación (diseño §9.1). v82: ent = { modo, fin } → la marca PAPEL / REAL junto a SALIR YA (el
+// entorno de la operación manda; si no lo trae, el del motor).
+function motorPanelHtml(op, precio, ahoraMs, alarmas, salir, ent) {
   if (!op) return '';
   const vende = motorSalirVende(op, salir, ahoraMs), tuyos = motorTuyosMismo(op, salir, ahoraMs);
   const est = MOTOR_TEXTO_ESTADO[op.estado] || op.estado || '';
@@ -17688,8 +17738,9 @@ function motorPanelHtml(op, precio, ahoraMs, alarmas, salir) {
   if (precio) fuente = `Precio: ${esc(precio.fuente || '—')}${Number.isInteger(precio.edad_ms) ? ` · hace ${esc((precio.edad_ms / 1000).toFixed(1))} s` : ''} · ${precio.valido ? '<b class="mtverde">válido</b>' : '<b class="mtrojo">NO válido: el motor no dispara con él</b>'}`;
   const fin = op.estado === 'CERRADA' ? `<div class="mtres">${esc(MOTOR_CIERRE[op.motivo_cierre] || op.motivo_cierre || 'Cerrada')}${Number.isInteger(op.ganancia_c) ? ` · resultado <b class="${op.ganancia_c >= 0 ? 'mtverde' : 'mtrojo'}">${esc(motorFmtC(op.ganancia_c))}</b> (sin comisiones)` : ''}${Number.isInteger(op.precio_venta_mc) ? ` · venta media ${esc(motorFmtMc(op.precio_venta_mc))}` : ''}</div>`
     : op.estado === 'ERROR' ? `<div class="mtres">${esc(motorTextoRespuesta(op) || MOTOR_TEXTO_ESTADO.ERROR)}</div>` : '';
+  const marca = motorEntornoMarcaHtml(op.entorno || (ent && ent.modo), ent && ent.fin, true);
   const salirBtn = MOTOR_CON_SALIR.includes(op.estado)
-    ? `<button type="button" class="mtsalir" onclick="MZ.motorSalirYa(false)">SALIR YA</button>`
+    ? marca + `<button type="button" class="mtsalir" onclick="MZ.motorSalirYa(false)">SALIR YA</button>`
       + (vende.texto ? `<div class="mtvendeya mono" data-mt="vende">${esc(vende.texto)}</div>` : '')
       + (vende.vendeTu.length ? `<div class="mtvendetu" data-mt="vendetu">SALIR YA no puede vender en ${esc(vende.vendeTu.join(' · '))}: VENDE TÚ allí.</div>` : '')
       + (precio && precio.valido === false && (op.estado === 'VENDIENDO' || op.estado === 'ABIERTA') ? `<button type="button" class="btnsec mtsinbid" onclick="MZ.motorSalirYa(true)">Vender aunque no haya bid (puede bajar hasta $0.01)</button>` : '')
@@ -17718,7 +17769,7 @@ function motorTuyosTxt(n) {
 // PURA: SALIR YA sin operación del motor (opción B). El botón sale siempre que el motor no SABE (con vistas frescas de
 // todos sus brókeres) que no hay nada: con opciones tuyas, la línea «Vende: …»; sin vista (iPhone sin latido, motor
 // mudo), «al pulsar, el motor lee y vende» (el canal de reserva lo lleva igual, con operacion_id null).
-function motorSalirTuyasHtml(salir, ahoraMs) {
+function motorSalirTuyasHtml(salir, ahoraMs, ent) {
   const v = motorSalirVende(null, salir, ahoraMs);
   const vendiendo = !!(salir && salir.vendiendo && Object.keys(salir.vendiendo).some(k => salir.vendiendo[k]));
   const nada = motorSalirNadaSeguro(salir, ahoraMs);
@@ -17726,7 +17777,7 @@ function motorSalirTuyasHtml(salir, ahoraMs) {
   if (!v.tuyas && !vendiendo && !sinSaber && !v.vendeTu.length) return '';
   const boton = v.tuyas || sinSaber || vendiendo;
   return `<div class="card mtpanel" data-mt="tuyas"><div class="fila"><h3>Tus opciones en las cuentas del motor</h3>${vendiendo ? '<span class="chip">Vendiendo…</span>' : ''}</div>
-    ${boton ? `<button type="button" class="mtsalir" onclick="MZ.motorSalirYa(false)">SALIR YA</button>` : ''}
+    ${boton ? motorEntornoMarcaHtml(ent && ent.modo, ent && ent.fin, true) + `<button type="button" class="mtsalir" onclick="MZ.motorSalirYa(false)">SALIR YA</button>` : ''}
     ${v.texto ? `<div class="mtvendeya mono" data-mt="vende">${esc(v.texto)}</div>` : ''}
     ${sinSaber && !vendiendo ? `<div class="mtvendeya" data-mt="sinsaber">No sé ahora qué opciones tienes en las cuentas del motor: al pulsar, el motor las lee y vende al bid todas las largas.</div>` : ''}
     ${v.vendeTu.length ? `<div class="mtvendetu" data-mt="vendetu">SALIR YA no puede vender en ${esc(v.vendeTu.join(' · '))}: VENDE TÚ allí.</div>` : ''}
@@ -17801,7 +17852,9 @@ function motorBarraHtml(b) {
   const fd = acc.fuente_disparo;
   if (fd) it.push(fd.viva ? `precio de disparo: <b>${esc(fd.fuente || '—')}</b>${fd.nivel ? ' ' + esc(fd.nivel) : ''}` : '<b class="mtrojo">sin precio de disparo</b>');
   if (acc.moomoo) it.push(esc(motorDesbloqueoTxt(acc.moomoo, b.ahoraMs)));
-  if (acc.etrade) it.push(acc.etrade.sesion ? 'E*TRADE en el motor hasta medianoche' : 'E*TRADE sin sesión en el motor');
+  // v82 (D-ETPAPEL): en PAPEL, E*TRADE no está (no tiene cuenta de práctica): ni «sin sesión» ni nada que alarme
+  if (motorEnPapel(b.modo)) it.push('E*TRADE fuera del papel (no tiene cuenta de práctica)');
+  else if (acc.etrade) it.push(acc.etrade.sesion ? 'E*TRADE en el motor hasta medianoche' : 'E*TRADE sin sesión en el motor');
   if (acc.mac && acc.mac.evita_reposo) it.push('la Mac no se duerme sola (operación abierta)');
   if (motorNoTerminal(b.op)) it.push(`operación: <b>${esc(MOTOR_TEXTO_ESTADO[b.op.estado] || b.op.estado)}</b>`);
   return `${ban}<div class="mtbar" role="status">${it.join(' · ')}</div>`;
@@ -17819,7 +17872,8 @@ function motorBannerMacHtml(op, alarmas) {
     : `<div class="mtban" data-mt="durmio">LA MAC SE DURMIÓ CON UNA OPERACIÓN ABIERTA<small>${esc(ultima.texto || '')} ${que}: revisa la operación en el bróker.</small></div>`;
 }
 // PURA: el cuadro del equipo y los accesos (registro P32, desbloqueo de moomoo P26, sesión de E*TRADE en el motor)
-// a = { equipo: {id, nombre}|null, alcanzable, accesos, ahoraMs, etLocal (hay sesión de E*TRADE válida en ESTE equipo) }
+// a = { equipo: {id, nombre}|null, alcanzable, accesos, ahoraMs, etLocal (hay sesión de E*TRADE válida en ESTE equipo), modo }
+// v82 (D-ETPAPEL): con el motor en PAPEL, E*TRADE dice que no tiene cuenta de práctica y no ofrece mandarle la sesión.
 function motorAccesosHtml(a) {
   a = a || {};
   const eq = a.equipo && a.equipo.id ? a.equipo : null, acc = a.accesos || {};
@@ -17830,13 +17884,15 @@ function motorAccesosHtml(a) {
     eq && a.alcanzable ? `<button type="button" class="btnsec" onclick="MZ.motorRegistrarOtro()">Registrar otro equipo (iPhone)</button>` : '',
     eq ? `<button type="button" class="btnsec" onclick="MZ.motorQuitarEquipos()">Quitar equipos</button>` : ''].filter(Boolean).join(' ');
   const mm = acc.moomoo ? motorDesbloqueoTxt(acc.moomoo, a.ahoraMs) : 'moomoo: el motor no lo dice todavía.';
-  const et = acc.etrade ? (acc.etrade.sesion ? 'E*TRADE: <b>el motor tiene la sesión del día</b> (muere a medianoche ET).' : 'E*TRADE: <b>el motor no tiene sesión</b>.') + (acc.etrade.proxy === 'INALCANZABLE' ? ' <b class="mtrojo">No llega al proxy</b> (¿FortiClient?).' : '') : 'E*TRADE: el motor no lo dice todavía.';
+  const papel = motorEnPapel(a.modo);
+  const et = papel ? 'E*TRADE: <b>no tiene cuenta de papel</b>. Con el motor en PAPEL no compra ni vende en E*TRADE (tu cuenta real de E*TRADE no se toca).'
+    : acc.etrade ? (acc.etrade.sesion ? 'E*TRADE: <b>el motor tiene la sesión del día</b> (muere a medianoche ET).' : 'E*TRADE: <b>el motor no tiene sesión</b>.') + (acc.etrade.proxy === 'INALCANZABLE' ? ' <b class="mtrojo">No llega al proxy</b> (¿FortiClient?).' : '') : 'E*TRADE: el motor no lo dice todavía.';
   return `<div class="card mtaccesos"><h3>Este equipo y los accesos</h3>
     <div class="mut">${filaEq}</div><div class="fila" style="margin-top:6px;flex-wrap:wrap;gap:6px">${botonesEq}</div>
     <div class="mut" style="margin-top:10px">${esc(mm)}</div>
     ${eq && a.alcanzable ? `<button type="button" class="btnsec" style="margin-top:6px" onclick="MZ.motorDesbloqueo()">Ya desbloqueé moomoo</button>` : ''}
     <div class="mut" style="margin-top:10px">${et}</div>
-    ${eq && a.alcanzable ? `<div class="fila" style="margin-top:6px;flex-wrap:wrap;gap:6px">${a.etLocal ? `<button type="button" class="btnsec" onclick="MZ.motorSesionEtrade()">Mandar la sesión de E*TRADE al motor</button>` : ''}<button type="button" class="btnsec" onclick="MZ.motorBorrarSesionEtrade()">Borrar sesión del servidor</button></div>` : ''}
+    ${eq && a.alcanzable && !papel ? `<div class="fila" style="margin-top:6px;flex-wrap:wrap;gap:6px">${a.etLocal ? `<button type="button" class="btnsec" onclick="MZ.motorSesionEtrade()">Mandar la sesión de E*TRADE al motor</button>` : ''}<button type="button" class="btnsec" onclick="MZ.motorBorrarSesionEtrade()">Borrar sesión del servidor</button></div>` : ''}
   </div>`;
 }
 // Texto y tarjeta de una posición del bróker que lleva el motor: sin «Crear la ficha», sin GTC automática ni «Orden lista»
@@ -18115,8 +18171,10 @@ async function motorLeerSupabase() {
   } catch (_) {}
 }
 // Con la sesión de E*TRADE válida en ESTE equipo y el motor sin ella: la manda sola, una vez por arranque del motor
+// v82 (D-ETPAPEL): con el motor en PAPEL no se manda (el motor la rechaza: E*TRADE no tiene cuenta de práctica).
 function motorEtradeAuto() {
   try {
+    if (motorEnPapel(motorModo(_motor))) return;
     const acc = _motor.accesos || {};
     if (!acc.etrade || acc.etrade.sesion || _motor.etArranque === _motor.arranqueId) return;
     const cr = etCreds(); if (!cr || etDiaVencido()) return;
@@ -18279,9 +18337,15 @@ async function motorEnviarSesionEtrade(motivo) {
   if (!_motor.alcanzable) await motorSalud();
   if (!_motor.alcanzable || !(_motor.equipo && _motor.equipo.id)) return null;
   const cr = etCreds(); if (!cr || etDiaVencido()) return null;
+  // v82 (D-ETPAPEL): en PAPEL ni se manda (al entrar, al renovar, al arrancar); el botón lo explica
+  if (motorEnPapel(motorModo(_motor))) {
+    if (motivo === 'boton') toast(MOTOR_MOTIVOS.etrade_fuera_de_real.replace('{modo}', 'PAPEL'));
+    return null;
+  }
   const r = await motorComando('/motor/etrade/sesion', { token: cr.token, token_secret: cr.token_secret });
   const d = r.data || {};
   if (d.ok) { if (motivo !== 'renovar') toast('E*TRADE: el motor tiene la sesión del día ✓'); _motor.estadoMs = 0; }
+  else if (d.motivo === 'etrade_fuera_de_real' && motivo !== 'boton') _motor.estadoMs = 0;   // v82: papel; sin aviso
   else if (motivo !== 'renovar') toast('El motor no tomó la sesión de E*TRADE: ' + (motorTextoRespuesta(d) || 'sin respuesta'));
   return r;
 }
@@ -18389,6 +18453,11 @@ const MOTOR_CSS = `.mtbar{font-size:12px;color:var(--tx2);padding:6px 12px;borde
 .mtbajo{margin-top:8px;font-size:13px}.mtcandn{font-size:12px;margin-top:2px}.mtsalto{color:var(--oro);font-size:12px;margin-top:3px}.mtno{color:var(--tx2)}
 .mtsalir{width:100%;padding:18px;font-size:22px;font-weight:900;border-radius:12px;border:0;background:var(--rojo);color:#fff;margin-top:10px;letter-spacing:.04em}
 .mtsalir.mtsalirchico{padding:10px;font-size:15px;margin-top:0}
+.mtent{font-weight:900;font-size:18px;text-align:center;padding:12px 10px;border-radius:10px;margin:8px 0;letter-spacing:.03em}
+.mtent.mtchica{font-size:14px;padding:7px 8px;margin:10px 0 0}
+.mtent.mtpapel{background:repeating-linear-gradient(135deg,rgba(58,160,255,.24) 0 12px,rgba(58,160,255,.10) 12px 24px);border:2px dashed #3aa0ff;color:#9fd0ff}
+.mtent.mtreal{background:rgba(242,109,95,.20);border:2px solid var(--rojo);color:var(--rojo)}
+.mtent.mtdesc{background:rgba(140,150,171,.16);border:2px dashed var(--oro);color:var(--oro)}
 .mtsinbid{width:100%;margin-top:6px}
 .mtvendeya{font-size:12.5px;margin-top:6px;color:var(--tx)}.mtvendetu{font-size:13px;margin-top:6px;color:var(--rojo);font-weight:800}.mttuyos{color:var(--oro);font-weight:700;margin-top:6px;font-size:13px}
 .mtgrid{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;margin:8px 0;font-size:12px;color:var(--tx2)}.mtgrid b{display:block;font-size:15px;color:var(--tx)}
@@ -18409,7 +18478,7 @@ function pintarBarraMotor() {
   try {
     const op = motorOpVista(_motor);
     html = motorBarraHtml({ activo: true, alcanzable: !!_motor.alcanzable, conFlujo: !!_motor.flujo, latidoMs: motorLatidoMs(_motor), ahoraMs: Date.now(),
-      op, accesos: _motor.accesos || motorAccesosDeSb(_motor.sb), modo: (_motor.estado && _motor.estado.motor && _motor.estado.motor.modo_ordenes) || (_motor.sb.latido && _motor.sb.latido.modo_ordenes),
+      op, accesos: _motor.accesos || motorAccesosDeSb(_motor.sb), modo: motorModo(_motor),
       deSupabase: !_motor.flujo && !!_motor.sb.latido, alarmas: motorAlarmasVigentes(_motor) }) + motorAlarmasHtml(motorAlarmasVigentes(_motor));
     motorCss();
     let el = document.getElementById('motorBarra');
@@ -18457,13 +18526,15 @@ function vistaMotor() {
   const t = motorTicketActual();
   const hay = motorNoTerminal(op);
   const entorno = _motor.estado && _motor.estado.motor && _motor.estado.motor.modo_ordenes;
+  const ent = { modo: motorModo(_motor), fin: motorCuentaFin(_motor) };   // v82: la marca PAPEL / REAL
   v.innerHTML = `<div class="mtvista">
+    <div id="mtEntorno">${motorEntornoMarcaHtml(ent.modo, ent.fin)}</div>
     <div id="mtHuer">${motorHuerfanaHtml(op, _motor.huErr)}</div>
-    <div id="mtPanel">${op ? motorPanelHtml(op, _motor.precio, Date.now(), _motor.alarmas, motorSalirActual(_motor)) : ''}</div>
-    <div id="mtTuyas">${hay || !motorLatidoMs(_motor) ? '' : motorSalirTuyasHtml(motorSalirActual(_motor), Date.now())}</div>
-    <div id="mtTicket">${hay ? '' : motorTicketHtml(Object.assign({}, t, { tickers: motorTickersTabla(TICKERS, RANGOS_TABLA), entorno, est: motorEstadoComprar(), bajo: motorBajoActual() }))}</div>
+    <div id="mtPanel">${op ? motorPanelHtml(op, _motor.precio, Date.now(), _motor.alarmas, motorSalirActual(_motor), ent) : ''}</div>
+    <div id="mtTuyas">${hay || !motorLatidoMs(_motor) ? '' : motorSalirTuyasHtml(motorSalirActual(_motor), Date.now(), ent)}</div>
+    <div id="mtTicket">${hay ? '' : motorTicketHtml(Object.assign({}, t, { tickers: motorTickersTabla(TICKERS, RANGOS_TABLA), entorno, cuentaFin: ent.fin, est: motorEstadoComprar(), bajo: motorBajoActual() }))}</div>
     <div id="mtAjustes">${motorAjustesHtml(motorAjustesActuales(), op, _motor.aplicarPend, _motor.ajErr)}</div>
-    <div id="mtAccesos">${motorAccesosHtml({ equipo: _motor.equipo, alcanzable: !!_motor.alcanzable, accesos: _motor.accesos || motorAccesosDeSb(_motor.sb), ahoraMs: Date.now(), etLocal: !!(etCreds() && !etDiaVencido()) })}</div>
+    <div id="mtAccesos">${motorAccesosHtml({ equipo: _motor.equipo, alcanzable: !!_motor.alcanzable, accesos: _motor.accesos || motorAccesosDeSb(_motor.sb), ahoraMs: Date.now(), etLocal: !!(etCreds() && !etDiaVencido()), modo: ent.modo })}</div>
     <div id="mtRegistro">${motorRegistroHtml(_motor.eventos)}</div>
   </div>`;
   v._mtOp = op ? op.id + ':' + op.version + ':' + op.estado : '';
@@ -18492,11 +18563,13 @@ function motorRepintar() {
     const foco = document.activeElement, enCampo = !!(foco && foco.closest && foco.closest('.mtticket, .mtajustes'));
     if (v._mtOp !== k && !enCampo) { vistaMotor(); return; }
     const set = (id, h) => { const el = document.getElementById(id); if (el && el._h !== h) { el.innerHTML = h; el._h = h; } };
-    set('mtPanel', op ? motorPanelHtml(op, _motor.precio, Date.now(), _motor.alarmas, motorSalirActual(_motor)) : '');
-    set('mtTuyas', motorNoTerminal(op) || !motorLatidoMs(_motor) ? '' : motorSalirTuyasHtml(motorSalirActual(_motor), Date.now()));
+    const ent = { modo: motorModo(_motor), fin: motorCuentaFin(_motor) };   // v82: la marca PAPEL / REAL
+    set('mtEntorno', motorEntornoMarcaHtml(ent.modo, ent.fin));
+    set('mtPanel', op ? motorPanelHtml(op, _motor.precio, Date.now(), _motor.alarmas, motorSalirActual(_motor), ent) : '');
+    set('mtTuyas', motorNoTerminal(op) || !motorLatidoMs(_motor) ? '' : motorSalirTuyasHtml(motorSalirActual(_motor), Date.now(), ent));
     set('mtHuer', motorHuerfanaHtml(op, _motor.huErr));
     const t = motorTicketActual();
-    set('mtBoton', motorBotonComprarHtml(motorEstadoComprar(), t, _motor.estado && _motor.estado.motor && _motor.estado.motor.modo_ordenes));
+    set('mtBoton', motorBotonComprarHtml(motorEstadoComprar(), t, _motor.estado && _motor.estado.motor && _motor.estado.motor.modo_ordenes, ent.fin));
     set('mtBajo', motorBajoBotonHtml(motorBajoActual()));
     set('mtRegistro', motorRegistroHtml(_motor.eventos));
   }, 250);

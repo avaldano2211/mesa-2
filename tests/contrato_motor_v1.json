@@ -93,6 +93,7 @@
   "cuenta_no_margen": "La cuenta fijada de {broker} no es de margen: no compro.",
   "entorno_distinto": "El motor está en modo {modo} y el ticket pedía {pedido}. No compro.",
   "etrade_bloquea_0dte": "E*TRADE no deja abrir el 0DTE de {simbolo} hoy (aviso 1557). No cambio de vencimiento ni de bróker.",
+  "etrade_fuera_de_real": "E*TRADE no tiene cuenta de papel: con el motor en {modo} no compro ni vendo en E*TRADE.",
   "etrade_proxy_inalcanzable": "No llego al proxy de E*TRADE (¿FortiClient conectado o Tailscale apagado?).",
   "etrade_sin_sesion": "E*TRADE sin sesión en el motor: entra a E*TRADE en la Mesa de esta Mac.",
   "etrade_token_invalido": "E*TRADE rechazó la sesión: vuelve a entrar.",

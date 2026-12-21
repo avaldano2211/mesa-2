@@ -21,11 +21,11 @@ const wc = globalThis.crypto;
 
 const CONSTS = ['MOTOR_BASE', 'MOTOR_ORIGEN', 'MOTOR_CONTRATO', 'MOTOR_PREAMBULO', 'MOTOR_SIN_LATIDO_MS', 'MOTOR_FLUJO_MUDO_MS', 'MOTOR_SALUD_TOPE_MS',
   'MOTOR_TOPE_MS', 'MOTOR_RESERVA_ESPERA_MS', 'MOTOR_EVENTOS_MAX', 'MOTOR_ESTADOS', 'MOTOR_TERMINALES', 'MOTOR_TEXTO_ESTADO', 'MOTOR_CON_SALIR', 'MOTOR_BROKERS',
-  'MOTOR_BROKER_TXT', 'MOTOR_MODOS', 'MOTOR_ENTORNO_TXT', 'MOTOR_AJUSTES_FABRICA', 'MOTOR_LIMITES', 'MOTOR_MOTIVOS', 'MOTOR_CIERRE', 'MOTOR_HUERFANA',
+  'MOTOR_BROKER_TXT', 'MOTOR_MODOS', 'MOTOR_ENTORNO_TXT', 'MOTOR_PAPEL', 'MOTOR_ALARMAS_BROKER', 'MOTOR_AJUSTES_FABRICA', 'MOTOR_LIMITES', 'MOTOR_MOTIVOS', 'MOTOR_CIERRE', 'MOTOR_HUERFANA',
   'MOTOR_ALARMAS', 'MOTOR_ALARMAS_SALIR', 'MOTOR_ALARMAS_BANNER', 'MOTOR_VISTA_VIEJA_MS', 'MOTOR_ERRORES', 'MOTOR_TXT_APP', 'MOTOR_K', 'MOTOR_IDB', 'MOTOR_TXT_DEL_MOTOR', 'TAB_MOTOR', 'TABS'];
 const PURAS = ['motorActivo', 'motorNoTerminal', 'motorFmtC', 'motorFmtPrima', 'motorFmtMc', 'motorFmtPbs', 'motorMontoC', 'motorStrikeTxt', 'motorOcc',
   'motorOccDe', 'motorContratoTxt', 'motorTextoFirma', 'motorB64url', 'motorCodigoNorm', 'motorValidarAjustes', 'motorTextoRespuesta', 'motorParsearNdjson',
-  'motorAplicarLinea', 'motorPonSalir', 'motorVistaFresca', 'motorSalirVende', 'motorTuyosMismo', 'motorSalirActual', 'motorSalirNadaSeguro', 'motorTuyosTxt', 'motorSalirTuyasHtml', 'motorBannerMacHtml', 'motorPonAlarma', 'motorAlarmasVigentes', 'motorContratosVivos', 'motorPoseeContrato', 'motorLatidoMs', 'motorSinLatido', 'motorOpVista',
+  'motorAplicarLinea', 'motorPonSalir', 'motorEnPapel', 'motorEntornoConocido', 'motorModo', 'motorCuentaFin', 'motorEntornoMarcaHtml', 'motorSalirDelModo', 'motorAlarmaDeEtrade', 'motorVistaFresca', 'motorSalirVende', 'motorTuyosMismo', 'motorSalirActual', 'motorSalirNadaSeguro', 'motorTuyosTxt', 'motorSalirTuyasHtml', 'motorBannerMacHtml', 'motorPonAlarma', 'motorAlarmasVigentes', 'motorContratosVivos', 'motorPoseeContrato', 'motorLatidoMs', 'motorSinLatido', 'motorOpVista',
   'motorDesbloqueoTxt', 'motorTickersTabla', 'motorComprarEstado', 'motorSaltadoTxt', 'motorBajoBotonHtml', 'motorBotonComprarHtml', 'motorTicketHtml',
   'motorSobreBid', 'motorNivelesHtml', 'motorPanelHtml', 'motorAjustesHtml', 'motorHoraMs', 'motorRegistroHtml', 'motorHuerfanaHtml', 'motorAlarmasHtml',
   'motorBarraHtml', 'motorAccesosHtml', 'motorTarjetaDelMotor', 'motorNotaOrdenLista', 'tabsNav', 'motorEsDelMotor', 'motorFiltrarPosiciones',
@@ -304,13 +304,14 @@ async function seguir() {
 // ════════════════ 7. COMPRAR en gris, cada caso con su motivo (diseño §9.1) ════════════════
 {
   const pcOk = { moomoo: { ok: true }, etrade: { ok: true } };
-  const base = { activo: true, alcanzable: true, equipoId: 'eq', latidoOk: true, estado: { motor: { listo: true }, puede_comprar: pcOk }, op: null, broker: 'moomoo',
+  const base = { activo: true, alcanzable: true, equipoId: 'eq', latidoOk: true, estado: { motor: { listo: true, modo_ordenes: 'SIMULACION' }, puede_comprar: pcOk }, op: null, broker: 'moomoo',
     simbolo: 'TSLA', montoC: 50000, candidato: { occ: OCC }, enVuelo: false };
   const g = (x) => P.motorComprarEstado(Object.assign({}, base, x));
-  const conPc = (br, pc) => ({ estado: { motor: { listo: true }, puede_comprar: Object.assign({}, pcOk, { [br]: pc }) } });
+  const conPc = (br, pc) => ({ estado: { motor: { listo: true, modo_ordenes: 'SIMULACION' }, puede_comprar: Object.assign({}, pcOk, { [br]: pc }) } });
   const casos = [
     [{ activo: false }, 'apagado'], [{ alcanzable: false }, 'no_responde'], [{ equipoId: null }, 'sin_equipo'], [{ latidoOk: false }, 'sin_latido'],
-    [{ estado: null }, 'sin_estado'], [{ estado: { motor: { listo: false }, puede_comprar: pcOk } }, 'motor_reconciliando'],
+    [{ estado: null }, 'sin_estado'], [{ estado: { motor: { listo: true }, puede_comprar: pcOk } }, 'entorno_desconocido'],
+    [{ estado: { motor: { listo: false, modo_ordenes: 'SIMULACION' }, puede_comprar: pcOk } }, 'motor_reconciliando'],
     [{ op: opAbierta() }, 'operacion_abierta'], [{ op: opAbierta({ estado: 'HUERFANA' }) }, 'huerfana_pendiente'],
     [conPc('moomoo', { ok: false, motivo: 'moomoo_sin_desbloqueo', texto: P.MOTOR_MOTIVOS.moomoo_sin_desbloqueo }), 'moomoo_sin_desbloqueo'],
     [conPc('moomoo', { ok: false, motivo: 'sin_fuente_disparo' }), 'sin_fuente_disparo'],
@@ -576,6 +577,30 @@ async function seguir() {
       await B2.X.motorBorrarSesionEtrade(false);
       igual(B2.llamadas.map(l => l.ruta), ['/motor/etrade/borrar'], '«borrar sesión del servidor»: POST /motor/etrade/borrar');
     }
+    // v82 (D-ETPAPEL): con el motor en PAPEL la sesión de E*TRADE no sale (ni al entrar, ni al renovar, ni al arrancar); el botón lo explica
+    {
+      for (const modo of ['SIMULACION', 'SOMBRA']) {
+        const m = Object.assign(estadoVacio(), { alcanzable: true, equipo: { id: 'eq', par: {} }, estado: { motor: { modo_ordenes: modo } }, accesos: { etrade: { sesion: false } }, arranqueId: 'A1' });
+        const A = montar({ m });
+        await A.X.motorEnviarSesionEtrade('login'); await A.X.motorEnviarSesionEtrade('renovar'); await A.X.motorEnviarSesionEtrade('arranque');
+        A.X.motorEtradeAuto(); await respirar(); await respirar();
+        igual([A.llamadas.length, A.toasts.length], [0, 0], `(v82) ${modo}: la sesión de E*TRADE no sale y no hay aviso`);
+        await A.X.motorEnviarSesionEtrade('boton');
+        igual([A.llamadas.length, A.toasts], [0, ['E*TRADE no tiene cuenta de papel: con el motor en PAPEL no compro ni vendo en E*TRADE.']], `(v82) ${modo}: el botón explica por qué no`);
+      }
+      // el modo aún no se sabe y el motor contesta etrade_fuera_de_real: sin toast al entrar (solo con el botón)
+      const m = Object.assign(estadoVacio(), { alcanzable: true, equipo: { id: 'eq', par: {} } });
+      const A = montar({ m, fetch: async () => ({ status: 200, data: { ok: false, motivo: 'etrade_fuera_de_real', texto: 'E*TRADE no tiene cuenta de papel: con el motor en SIMULACION no compro ni vendo en E*TRADE.' } }) });
+      await A.X.motorEnviarSesionEtrade('login');
+      igual([A.llamadas.length, A.toasts.length], [1, 0], '(v82) modo sin saber + etrade_fuera_de_real al entrar: sin aviso');
+      await A.X.motorEnviarSesionEtrade('boton');
+      igual(A.toasts, ['El motor no tomó la sesión de E*TRADE: E*TRADE no tiene cuenta de papel: con el motor en SIMULACION no compro ni vendo en E*TRADE.'], '(v82) …con el botón, el texto del motor');
+      // en REAL se manda como siempre
+      const mr = Object.assign(estadoVacio(), { alcanzable: true, equipo: { id: 'eq', par: {} }, estado: { motor: { modo_ordenes: 'REAL' } } });
+      const R = montar({ m: mr });
+      await R.X.motorEnviarSesionEtrade('login');
+      igual(R.llamadas.map(l => l.ruta), ['/motor/etrade/sesion'], '(v82) REAL: la sesión de E*TRADE sale como siempre');
+    }
     // «Ya desbloqueé moomoo» (P26 con los días de OpenD): 1 a 30, por defecto 30
     {
       let def = null;
@@ -780,6 +805,92 @@ async function tramo3() {
     await mkPin(true).etradePinEnviar('rt'); await mkPin(false).etradePinEnviar('rt');
     igual(env, ['login'], 'al entrar a E*TRADE se manda la sesión al motor (apagado: no)');
   }
+}
+
+// ════════════════ 17. v82: PAPEL bien visible y E*TRADE fuera del papel (D-ETPAPEL) ════════════════
+{
+  // el motivo nuevo, con el texto del contrato
+  igual(P.MOTOR_MOTIVOS.etrade_fuera_de_real, 'E*TRADE no tiene cuenta de papel: con el motor en {modo} no compro ni vendo en E*TRADE.', 'etrade_fuera_de_real en MOTOR_MOTIVOS (= contrato.py)');
+  igual(P.motorTextoRespuesta({ ok: false, motivo: 'etrade_fuera_de_real', texto: 'E*TRADE no tiene cuenta de papel: con el motor en SIMULACION no compro ni vendo en E*TRADE.' }),
+    'E*TRADE no tiene cuenta de papel: con el motor en SIMULACION no compro ni vendo en E*TRADE.', 'la app enseña el texto del motor (con el modo)');
+  // modos
+  igual(['SIMULACION', 'SOMBRA', 'SIMULATE', 'simulacion', 'REAL', null, undefined, '', 'OTRO'].map(P.motorEnPapel), [true, true, true, true, false, false, false, false, false], 'PAPEL = SIMULACION / SOMBRA / SIMULATE');
+  igual(['SIMULACION', 'SOMBRA', 'REAL', null, '', 'OTRO'].map(P.motorEntornoConocido), [true, true, true, false, false, false], 'entorno conocido: PAPEL o REAL');
+  const mm = (x) => Object.assign(estadoVacio(), x);
+  igual([P.motorModo(mm({ estado: { motor: { modo_ordenes: 'REAL' } }, sb: { latido: { modo_ordenes: 'SIMULACION' } } })), P.motorModo(mm({ sb: { latido: { modo_ordenes: 'SIMULACION' } } })), P.motorModo(mm({}))],
+    ['REAL', 'SIMULACION', null], 'el modo: el del estado local y, si no, el del latido');
+  igual([P.motorCuentaFin(mm({ estado: { motor: { cuentas_fin: { moomoo: '6188' } } } })), P.motorCuentaFin(mm({ estado: { motor: { cuentas_fin: { moomoo: '123456786188' } } } })), P.motorCuentaFin(mm({ estado: { motor: { cuentas_fin: { moomoo: null } } } })), P.motorCuentaFin(mm({}))],
+    ['6188', null, null, null], 'los 4 últimos dígitos (y solo 4) de motor.cuentas_fin.moomoo');
+  // la marca
+  const pa = P.motorEntornoMarcaHtml('SIMULACION', '6188'), re = P.motorEntornoMarcaHtml('REAL', '5704'), de = P.motorEntornoMarcaHtml(null, null);
+  assert(pa.includes('PAPEL · cuenta de práctica moomoo …6188 (sin dinero real)') && /data-mt="papel"/.test(pa) && /mtpapel/.test(pa), 'PAPEL: «PAPEL · cuenta de práctica moomoo …6188 (sin dinero real)»', pa);
+  assert(P.motorEntornoMarcaHtml('SOMBRA', null).includes('PAPEL · cuenta de práctica moomoo (sin dinero real)'), 'PAPEL sin los dígitos: sin «…»');
+  assert(re.includes('REAL · dinero real') && /data-mt="real"/.test(re) && !/PAPEL|práctica|5704/.test(re), 'REAL: «REAL · dinero real»', re);
+  assert(/data-mt="entorno_desconocido"/.test(de) && /no compro/.test(de) && !/PAPEL ·|REAL ·/.test(de), 'sin saber el entorno: lo dice', de);
+  assert(/\.mtent\.mtpapel\{/.test(FUENTE) && /\.mtent\.mtreal\{/.test(FUENTE), 'CSS de la marca (papel rayado azul, real en rojo)');
+  // arriba de la pestaña Motor (lo primero de la vista) y repintada en sitio; la barra y los accesos con el modo que se sabe
+  const vm0 = extraer('vistaMotor'), rp0 = extraer('motorRepintar');
+  assert(/<div class="mtvista">\s*<div id="mtEntorno">\$\{motorEntornoMarcaHtml\(ent\.modo, ent\.fin\)\}<\/div>/.test(vm0) && /ent = \{ modo: motorModo\(_motor\), fin: motorCuentaFin\(_motor\) \}/.test(vm0), 'vistaMotor: la marca ARRIBA del todo, con el modo y la cuenta del motor');
+  assert(/set\('mtEntorno', motorEntornoMarcaHtml\(ent\.modo, ent\.fin\)\)/.test(rp0) && rp0.includes('motorPanelHtml(op, _motor.precio, Date.now(), _motor.alarmas, motorSalirActual(_motor), ent)') && rp0.includes('motorSalirTuyasHtml(motorSalirActual(_motor), Date.now(), ent)'), 'motorRepintar: la marca de arriba, la del panel y la de tus opciones se repintan');
+  assert(/modo: ent\.modo \}\)/.test(vm0) && /cuentaFin: ent\.fin/.test(vm0) && /modo: motorModo\(_motor\)/.test(extraer('pintarBarraMotor')), 'accesos, ticket y barra con el modo del motor');
+  assert(/if \(motorEnPapel\(motorModo\(_motor\)\)\) return;/.test(extraer('motorEtradeAuto')), 'motorEtradeAuto: en PAPEL no manda la sesión');
+  // COMPRAR: sin entorno, gris; con PAPEL o REAL, la marca junto al botón
+  const pcOk = { moomoo: { ok: true }, etrade: { ok: true } };
+  const base = { activo: true, alcanzable: true, equipoId: 'eq', latidoOk: true, op: null, broker: 'moomoo', simbolo: 'TSLA', montoC: 50000, candidato: { occ: OCC }, enVuelo: false };
+  const g = (modo) => P.motorComprarEstado(Object.assign({}, base, { estado: { motor: { listo: true, modo_ordenes: modo }, puede_comprar: pcOk } }));
+  igual([g('SIMULACION').ok, g('REAL').ok, g(undefined).motivo, g(null).motivo, g('OTRO').motivo], [true, true, 'entorno_desconocido', 'entorno_desconocido', 'entorno_desconocido'], 'sin saber si es PAPEL o REAL: COMPRAR en gris (entorno_desconocido)');
+  igual(g(undefined).texto, P.MOTOR_TXT_APP.entorno_desconocido, '…con su texto');
+  const bp = P.motorBotonComprarHtml(g('SIMULACION'), { lado: 'CALL', simbolo: 'TSLA' }, 'SIMULACION', '6188');
+  assert(bp.indexOf('PAPEL · cuenta de práctica moomoo …6188 (sin dinero real)') >= 0 && bp.indexOf('PAPEL ·') < bp.indexOf('id="mtComprar"') && !/disabled/.test(bp), 'junto a COMPRAR (encima): la marca PAPEL con la cuenta', bp);
+  assert(P.motorBotonComprarHtml(g('REAL'), { lado: 'CALL', simbolo: 'TSLA' }, 'REAL').includes('REAL · dinero real'), 'junto a COMPRAR: REAL · dinero real');
+  const bd = P.motorBotonComprarHtml(g(undefined), { lado: 'CALL', simbolo: 'TSLA' }, undefined);
+  assert(/disabled/.test(bd) && /data-mt="entorno_desconocido"/.test(bd) && bd.includes(P.MOTOR_TXT_APP.entorno_desconocido), 'sin entorno: botón gris y la marca lo dice');
+  const tk = P.motorTicketHtml({ simbolo: 'TSLA', lado: 'CALL', broker: 'moomoo', tickers: ['TSLA'], entorno: 'SIMULACION', cuentaFin: '6188', est: g('SIMULACION'), bajo: {} });
+  assert(tk.includes('PAPEL · cuenta de práctica moomoo …6188'), 'el ticket lleva la marca junto al botón');
+  // SALIR YA: la marca junto al botón (la de la operación manda)
+  const hp = P.motorPanelHtml(opAbierta({ entorno: 'SIMULACION' }), null, 0, [], null, { modo: 'SIMULACION', fin: '6188' });
+  assert(hp.indexOf('PAPEL · cuenta de práctica moomoo …6188') >= 0 && hp.indexOf('data-mt="papel"') < hp.indexOf('>SALIR YA<'), 'junto a SALIR YA (encima): PAPEL con la cuenta', hp);
+  assert(P.motorPanelHtml(opAbierta({ entorno: 'REAL' }), null, 0, [], null, { modo: 'SIMULACION', fin: '6188' }).includes('REAL · dinero real'), 'el entorno de la operación manda sobre el del motor');
+  assert(P.motorPanelHtml(opAbierta(), null, 0, [], null, { modo: 'REAL' }).includes('REAL · dinero real'), 'operación sin entorno: el del motor');
+  igual(P.motorPanelHtml(opAbierta({ estado: 'CERRADA' }), null, 0, [], null, { modo: 'SIMULACION' }).includes('data-mt="papel"'), false, 'sin SALIR YA (cerrada), sin marca en el panel (la de arriba basta)');
+  const T = 100000, vm = { leido_ms: T, largas: [{ occ: OCC, raiz: 'TSLA', lado: 'CALL', strike_c: 50000, cantidad: 2 }], cortas: [] };
+  const ht = P.motorSalirTuyasHtml({ vista: { moomoo: vm }, vendiendo: {}, brokers: ['moomoo'] }, T, { modo: 'SIMULACION', fin: '6188' });
+  assert(ht.indexOf('PAPEL · cuenta de práctica moomoo …6188') >= 0 && ht.indexOf('data-mt="papel"') < ht.indexOf('>SALIR YA<'), 'SALIR YA de tus opciones: también con la marca', ht);
+  // D-ETPAPEL: en PAPEL, E*TRADE fuera de SALIR YA (ni «VENDE TÚ allí» por E*TRADE, ni esperar su vista)
+  const salirEt = { vista: { moomoo: vm, etrade: { leido_ms: null, largas: [], cortas: [], sin_acceso: 'sin sesión de E*TRADE en el motor' } }, vendiendo: {} };
+  const enPapel = P.motorSalirDelModo(salirEt, 'SIMULACION');
+  igual([Object.keys(enPapel.vista), enPapel.brokers, Object.keys(salirEt.vista).length], [['moomoo'], ['moomoo'], 2], 'PAPEL: la vista sin E*TRADE (sin tocar la original)');
+  igual(P.motorSalirDelModo(salirEt, 'REAL'), salirEt, 'REAL: tal cual');
+  igual(P.motorSalirDelModo(salirEt, null), salirEt, 'modo sin saber: tal cual (se promete lo menos)');
+  igual(P.motorSalirVende(null, enPapel, T).vendeTu, [], 'PAPEL: ningún «VENDE TÚ allí» por E*TRADE');
+  assert(P.motorSalirVende(null, salirEt, T).vendeTu.some(x => /E\*TRADE/.test(x)), '(en REAL sí: ahí SALIR YA no puede vender)');
+  const htP = P.motorSalirTuyasHtml(enPapel, T, { modo: 'SIMULACION' });
+  assert(!/VENDE TÚ|E\*TRADE/.test(htP) && htP.includes('Vende: 2 TSLA 500C (tuyas) · moomoo'), 'PAPEL: SALIR YA de tus opciones solo con moomoo, sin «VENDE TÚ allí»', htP);
+  const nadaP = P.motorSalirDelModo({ vista: { moomoo: { leido_ms: T, largas: [], cortas: [] } }, vendiendo: {} }, 'SIMULACION');
+  igual([P.motorSalirNadaSeguro(nadaP, T), P.motorSalirTuyasHtml(nadaP, T, { modo: 'SIMULACION' })], [true, ''], 'PAPEL: con moomoo fresca y vacía el motor SABE que no hay nada (no espera una vista de E*TRADE que no llega)');
+  igual(P.motorSalirNadaSeguro({ vista: { moomoo: { leido_ms: T, largas: [], cortas: [] } }, vendiendo: {} }, T), false, '(sin el filtro de papel, falta E*TRADE: no lo sabe)');
+  const mS = mm({ salir: salirEt, estado: { motor: { modo_ordenes: 'SIMULACION' } } });
+  igual(Object.keys(P.motorSalirActual(mS).vista), ['moomoo'], 'motorSalirActual en PAPEL: sin E*TRADE (flujo local)');
+  const mL = mm({ sb: { latido: { modo_ordenes: 'SOMBRA', salir_ya: salirEt } } });
+  igual(Object.keys(P.motorSalirActual(mL).vista), ['moomoo'], '…y desde el latido (iPhone)');
+  igual(Object.keys(P.motorSalirActual(mm({ salir: salirEt, estado: { motor: { modo_ordenes: 'REAL' } } })).vista), ['moomoo', 'etrade'], 'en REAL, con E*TRADE');
+  // alarmas de E*TRADE: fuera en PAPEL (sin operación del motor en E*TRADE)
+  const al = [{ codigo: 'VENDE_TU_ETRADE', texto: 'VENDE TÚ EN E*TRADE' }, { codigo: 'SALIR_NO_VENDE', texto: 'SALIR YA no puede vender en E*TRADE (sin sesión): VENDE TÚ allí tus opciones.' },
+    { codigo: 'SALIR_NO_VENDE', texto: 'SALIR YA no puede vender en moomoo (OpenD): VENDE TÚ allí tus opciones.', operacion_id: null, x: 1 }, { codigo: 'OPEND_PIDE_LOGIN', texto: 'OpenD pide entrar en tu cuenta.' }];
+  igual([P.motorAlarmaDeEtrade(al[0]), P.motorAlarmaDeEtrade(al[1]), P.motorAlarmaDeEtrade(al[2]), P.motorAlarmaDeEtrade(al[3])], [true, true, false, false], 'qué alarma es de E*TRADE');
+  const cods = (m) => P.motorAlarmasVigentes(m).map(a => a.codigo + (/E\*TRADE/.test(a.texto) ? '·ET' : ''));
+  igual(cods(mm({ alarmas: al, estado: { motor: { modo_ordenes: 'SIMULACION' } } })), ['SALIR_NO_VENDE', 'OPEND_PIDE_LOGIN'], 'PAPEL: sin alarmas de E*TRADE (las de moomoo siguen)');
+  igual(cods(mm({ alarmas: al, sb: { latido: { modo_ordenes: 'SOMBRA' } } })), ['SALIR_NO_VENDE', 'OPEND_PIDE_LOGIN'], '…también con el modo del latido (iPhone)');
+  igual(cods(mm({ alarmas: al, estado: { motor: { modo_ordenes: 'REAL' } } })), ['VENDE_TU_ETRADE·ET', 'SALIR_NO_VENDE·ET', 'SALIR_NO_VENDE', 'OPEND_PIDE_LOGIN'], 'REAL: todas');
+  igual(cods(mm({ alarmas: al })), ['VENDE_TU_ETRADE·ET', 'SALIR_NO_VENDE·ET', 'SALIR_NO_VENDE', 'OPEND_PIDE_LOGIN'], 'modo sin saber: todas (nunca se calla una alarma a ciegas)');
+  igual(cods(mm({ alarmas: [Object.assign({ operacion_id: 'op1' }, al[0])], op: opAbierta({ broker: 'etrade' }), estado: { motor: { modo_ordenes: 'SIMULACION' } } })), ['VENDE_TU_ETRADE·ET'], 'con una operación del motor en E*TRADE viva, su alarma sale aunque diga papel');
+  // la barra y los accesos: en PAPEL E*TRADE no dice «sin sesión» ni ofrece mandarla
+  const barra = (modo) => P.motorBarraHtml({ activo: true, alcanzable: true, conFlujo: true, latidoMs: 1000, ahoraMs: 1500, op: null, modo, accesos: { etrade: { sesion: false } } });
+  assert(barra('SIMULACION').includes('E*TRADE fuera del papel') && !/sin sesión/.test(barra('SIMULACION')), 'barra PAPEL: «E*TRADE fuera del papel», no «sin sesión»');
+  assert(barra('REAL').includes('E*TRADE sin sesión en el motor'), 'barra REAL: como siempre');
+  const acc = (modo) => P.motorAccesosHtml({ equipo: { id: 'eq', nombre: 'Mac' }, alcanzable: true, accesos: { etrade: { sesion: false } }, ahoraMs: 0, etLocal: true, modo });
+  assert(acc('SIMULACION').includes('no tiene cuenta de papel') && !/motorSesionEtrade|motorBorrarSesionEtrade|el motor no tiene sesión/.test(acc('SIMULACION')), 'accesos PAPEL: E*TRADE sin cuenta de papel y sin botones de sesión');
+  assert(/MZ\.motorSesionEtrade\(\)/.test(acc('REAL')) && acc('REAL').includes('el motor no tiene sesión'), 'accesos REAL: como siempre');
 }
 
 // ════════════════ 16. P33: la regla de las 10:30 («pasar al vencimiento siguiente») fuera de TODA la app ════════════════
