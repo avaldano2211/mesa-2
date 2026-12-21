@@ -15,6 +15,7 @@
   "OPEND_PIDE_LOGIN": "OpenD pide entrar en tu cuenta.",
   "ORDEN_AJENA": "Hay otra orden reservando los contratos de esta operación.",
   "POSICION_CORTA": "Posición corta {contrato}: el motor no la toca.",
+  "SALIR_COMPRA_TUYA": "Tu orden de compra de {contrato} en {broker} no se dejó cancelar: si entra, SALIR YA también vende lo comprado.",
   "SALIR_NO_VENDE": "SALIR YA no puede vender en {broker} ({motivo}): VENDE TÚ allí tus opciones.",
   "SALIR_ORDEN_TUYA": "Tu orden de venta de {contrato} no se dejó cancelar: el motor vende solo lo libre ({libre}).",
   "SALIR_SIN_BID": "SALIR YA: {contrato} sin bid válido. La venta mantiene su último precio.",
