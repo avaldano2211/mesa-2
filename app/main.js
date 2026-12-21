@@ -161,39 +161,52 @@ window.addEventListener('hashchange', ruta);
 // Al volver del fondo (iOS congela la PWA y corta los fetch en vuelo): si estuvo
 // oculta más de 30 s se redibuja la vista y, si hay un formulario de orden
 // abierto, se recarga la cadena.
-// ---- actualización sola ----
+// ---- versión nueva: el AVISO y «Actualizar» ----
 // En el iPhone la PWA NO se recarga al volver a abrirla: sigue corriendo el
 // código que tenía en memoria aunque haya una versión nueva publicada. El
 // 2026-09-14 los charts de v45/v46 no le salían a Andrés por eso (la base no
 // registró ni una lectura de ticker_velas desde la app). Se compara la versión
-// que corre con la que publica index.html y, si hay una más nueva, se recarga
-// en cuanto no haya ningún cuadro abierto: jamás a mitad de una orden.
+// que corre con la que publica index.html.
 // v66 (A1, «no lo veo publicado», Andrés 2026-10-31: la v65 se publicó el 30-oct y en la computadora seguía la v64). En la
-// computadora la pestaña o la PWA pasa horas o días VISIBLE (no hay visibilitychange) y la recarga podía quedarse esperando
-// sin decir nada. Ahora:
+// computadora la pestaña o la PWA pasa horas o días VISIBLE (no hay visibilitychange). Desde entonces:
 //   · se pregunta al arrancar (5 s), cada 5 min con la Mesa a la vista, al volver (visibilitychange), en focus, en online y
 //     en pageshow desde el bfcache; un mínimo de 15 s entre preguntas que contestaron (al volver llegan tres eventos juntos)
-//   · nunca se recarga sola con un cuadro abierto (.modal), con una salida en curso (corte o venta con cancelación), con una
-//     orden en vuelo ni con un campo de texto enfocado con algo escrito: entonces una franja discreta lo dice («Hay una
-//     versión nueva (vNN): se actualiza al cerrar el cuadro») con «Actualizar ahora», y la cabecera, junto a la fecha,
-//     «v65 → v66» (solo mientras haya una pendiente). ⚙ Tu cuenta dice siempre qué versión corre y desde cuándo.
-//   · sin bucles: si tras recargar sigue la vieja (caché del navegador o del service worker), como mucho 1 recarga por
-//     versión cada 10 min (sessionStorage); a la segunda se pide al service worker que se actualice y se dice «Cierra y
-//     vuelve a abrir la Mesa para la vNN».
+//   · la cabecera, junto a la fecha, lleva «v65 → v66» (solo mientras haya una pendiente) y ⚙ Tu cuenta dice siempre qué
+//     versión corre y desde cuándo.
+//   · sin bucles: si tras recargar sigue la vieja (caché del navegador o del service worker), se pide al service worker que
+//     se actualice y se dice «Cierra y vuelve a abrir la Mesa para la vNN» (sessionStorage: 1 recarga por versión / 10 min).
+// v82 («Tienes que hacer que me salga un mensaje para actualizarla cuando hay versiones actualizadas», Andrés 2026-12-21: usa
+// la Mesa instalada como app en la Mac y en el iPhone). Hasta la v81 la Mesa se RECARGABA SOLA en cuanto no había un cuadro,
+// una orden, una salida ni un texto a medias, y solo si algo la frenaba salía una franja discreta: Andrés no se enteraba.
+// Ahora, con la app abierta, NO se recarga sola nunca:
+//   · sale un AVISO fijo arriba, en todas las pestañas y por encima de un cuadro abierto (que se aparta para no quedar
+//     tapado): «Hay una versión nueva de la Mesa (v82). Tienes la v81.» con «Actualizar» y ✕.
+//   · ✕ lo oculta, pero vuelve a salir al volver a la app (visibilitychange, focus, pageshow) o a los 30 min mientras siga
+//     pendiente (y enseguida si se publica OTRA).
+//   · «Actualizar» (actualizarAhora) es el toque de Andrés: recarga aunque haya un cuadro o un texto (los pierde a sabiendas),
+//     pero NUNCA con una salida o una orden esperando al bróker ni sobre el formulario de una orden: entonces lo dice
+//     («Espera a que termine la orden…») y no recarga. Pide al service worker que mire sw.js (registration.update(); el SW
+//     nuevo ya hace skipWaiting y clients.claim) con un tope de 1,5 s y recarga; al dispararse VUELVE A MIRAR (rev68: lo que
+//     empiece en ese hueco —un corte, la GTC automática— no se corta).
+//   · tras actualizar, «Mesa actualizada a la vNN» (avisoVersionActualizada). Al abrir la app en frío carga lo publicado,
+//     como siempre.
 const VERSION_CADA_MS = 5 * 60000;               // con la Mesa a la vista
 const VERSION_MIN_MS = 15000;                    // entre dos preguntas que contestaron
-const VERSION_ESPERA_MS = 15000;                 // con la recarga bloqueada, se vuelve a mirar cada 15 s
-const VERSION_RECARGA_K = 'mz_recarga_version';  // sessionStorage: { v, ts } de la última recarga por versión nueva
-const VERSION_RECARGA_VENTANA_MS = 10 * 60000;   // como mucho 1 recarga por versión cada 10 min
+const VERSION_REAPARECE_MS = 30 * 60000;         // v82: el aviso cerrado con ✕ vuelve a salir a los 30 min (o al volver a la app)
+const VERSION_RECARGA_TOPE_MS = 1500;            // v82: «Actualizar» espera al service worker como mucho 1,5 s antes de recargar
+const VERSION_RECARGA_K = 'mz_recarga_version';  // sessionStorage: { v, ts, avisada? } de la última recarga por versión nueva
+const VERSION_RECARGA_VENTANA_MS = 10 * 60000;   // «atascada»: ya se recargó por esa versión hace < 10 min y sigue la vieja
+const VERSION_VISTA_K = 'mz_version_vista';      // v82, localStorage: la última versión que corrió en este aparato
 function versionPublicada(html) {
   const m = /app\/main\.js\?v=(\d+)/.exec(String(html || ''));
   return m ? Number(m[1]) : 0;
 }
 let _buscandoVersion = false, _versionPendiente = 0;
-// ultima: cuándo contestó la última pregunta · timer: la re-comprobación de 15 s ya programada (una sola) · atascada: la
-// versión por la que ya se recargó hace < 10 min y sigue sin llegar (se pidió al SW que se actualice) · oculta: «vNN|estado»
-// de la franja que Andrés cerró con ✕ (vuelve a salir si cambia la versión o el motivo; la marca de la cabecera se queda)
-const _verEstado = { ultima: 0, timer: 0, atascada: 0, oculta: '', recargando: 0 };   // rev68: recargando = la recarga de 700 ms ya programada
+// ultima: cuándo contestó la última pregunta · timer: el regreso del aviso a los 30 min ya programado (uno solo) · atascada:
+// la versión por la que ya se recargó hace < 10 min y sigue sin llegar (se pidió al SW que se actualice) · oculta / ocultaHasta:
+// la versión cuyo aviso Andrés cerró con ✕ y hasta cuándo (v82: 30 min; al volver a la app se olvida) · recargando: la
+// recarga de «Actualizar» ya en marcha (una sola)
+const _verEstado = { ultima: 0, timer: 0, atascada: 0, oculta: 0, ocultaHasta: 0, recargando: 0 };
 async function buscarVersionNueva() {
   if (_buscandoVersion || !VERSION_APP) return;
   if (_verEstado.ultima && Date.now() - _verEstado.ultima < VERSION_MIN_MS) return;   // v66: focus + pageshow + visibilitychange = una
@@ -203,13 +216,20 @@ async function buscarVersionNueva() {
     if (!r.ok) return;
     const v = versionPublicada(await r.text());
     _verEstado.ultima = Date.now();               // solo una respuesta buena cuenta para el mínimo: sin red se reintenta
-    if (v > VERSION_APP) { _versionPendiente = v; recargarSiSePuede(); }
+    if (v > VERSION_APP) { _versionPendiente = v; avisarVersionNueva(); }   // v82: el aviso, NO la recarga
   } catch (_) {
     // sin red: se vuelve a mirar en la próxima ocasión
   } finally { _buscandoVersion = false; }
 }
+// v82 · Al volver a la app (visibilitychange → visible, focus, pageshow del bfcache): el aviso cerrado con ✕ vuelve a salir
+// si sigue pendiente, y se pregunta otra vez por si hay una más nueva.
+function versionAlVolver() {
+  _verEstado.oculta = 0; _verEstado.ocultaHasta = 0;
+  if (_versionPendiente) avisarVersionNueva();
+  buscarVersionNueva();
+}
 // v66 · ¿Hay algo escrito en el campo enfocado? Un input de texto (no casillas ni botones), un textarea o un contenteditable
-// con algo que no sea espacio. Recargar ahí se lo come. PURA.
+// con algo que no sea espacio. PURA.
 function campoConTexto(el) {
   if (!el) return false;
   const tag = String(el.tagName || '').toUpperCase();
@@ -221,16 +241,17 @@ function campoConTexto(el) {
   }
   return !!el.isContentEditable && String(el.textContent || '').trim() !== '';
 }
-// v66 · Lo que impide recargar SOLA ahora: 'corte' (un corte o una venta con cancelación esperando al bróker), 'orden' (una
-// orden en vuelo o con respuesta indeterminada), 'cuadro' (.modal abierto), 'texto' (campo enfocado con algo escrito) o ''.
-// Los dos primeros tampoco los salta «Actualizar ahora»: la recarga mataría la espera de la cancelación o de la respuesta.
+// v66 · Lo que hay en marcha ahora: 'corte' (un corte o una venta con cancelación esperando al bróker), 'orden' (una orden en
+// vuelo o con respuesta indeterminada), 'cuadro' (.modal abierto), 'texto' (campo enfocado con algo escrito) o ''.
+// Los dos primeros no los salta «Actualizar»: la recarga mataría la espera de la cancelación o de la respuesta. Los otros dos
+// sí (es el toque de Andrés).
 // v66 rev68 · Las escrituras al bróker EN VUELO (enviar una orden o cancelarla, en E*TRADE o Schwab), hasta que su respuesta
 // queda anotada en `ordenes`. El revisor de A1: motivoNoRecargar solo miraba el formulario global (_ord), pero «Cancelar»
-// sigue activo mientras el POST de la orden está en vuelo (el POST no tiene tope) y cerrarOrden pone _ord = null: la
-// re-comprobación de 15 s recargaba con la orden aún en el aire, la fila se quedaba en «preview» (ni «enviada» ni «error»)
-// y no salía el «Verifica en E*TRADE si esa orden entró». Igual al cancelar una orden desde la lista del Copiloto, que no
-// abre cuadro. Este contador no depende de ningún formulario: lo suben ordenPlace, ordenPlaceSchwab, cancelarOrden y
-// cancelarOrdenSchwab al salir hacia el bróker y lo bajan al terminar (finally), con la anotación ya hecha.
+// sigue activo mientras el POST de la orden está en vuelo (el POST no tiene tope) y cerrarOrden pone _ord = null: una
+// recarga entonces dejaba la fila en «preview» (ni «enviada» ni «error») y no salía el «Verifica en E*TRADE si esa orden
+// entró». Igual al cancelar una orden desde la lista del Copiloto, que no abre cuadro. Este contador no depende de ningún
+// formulario: lo suben ordenPlace, ordenPlaceSchwab, cancelarOrden y cancelarOrdenSchwab al salir hacia el bróker y lo bajan
+// al terminar (finally), con la anotación ya hecha.
 let _escriturasBroker = 0;
 function motivoNoRecargar() {
   if ((typeof _corte !== 'undefined' && _corte && _corte.enCurso) || (typeof _venta !== 'undefined' && _venta && _venta.enCurso)) return 'corte';
@@ -240,8 +261,18 @@ function motivoNoRecargar() {
   if (campoConTexto(document.activeElement)) return 'texto';
   return '';
 }
+// v82 · Por qué «Actualizar» NO puede recargar ahora ('' = sí puede): una salida o una orden esperando al bróker, o el
+// FORMULARIO DE UNA ORDEN abierto (rev68: en un corte se abre con las ventas vivas ya canceladas —motivo «cuadro», no
+// «corte»— y recargar ahí dejaba la posición sin GTC ni venta al bid). Las mismas reglas que «Actualizar ahora» de la v66.
+function porQueNoActualizar() {
+  const m = motivoNoRecargar();
+  if (m === 'corte') return 'Espera a que termine la salida en curso: luego toca «Actualizar».';
+  if (m === 'orden') return 'Espera a que termine la orden (el bróker aún no contesta): luego toca «Actualizar».';
+  if ($('#modalOrden')) return 'Cierra antes el formulario de la orden: luego toca «Actualizar».';
+  return '';
+}
 // v66 · El freno del bucle (sessionStorage, por pestaña): ¿ya se recargó por la versión v hace menos de 10 min? Si seguimos
-// en la vieja es que la recarga trajo la vieja (caché): no se insiste. Sin sessionStorage (bloqueado), como antes.
+// en la vieja es que la recarga trajo la vieja (caché). Sin sessionStorage (bloqueado), como si no.
 function recargaYaIntentada(v) {
   try {
     const r = JSON.parse(sessionStorage.getItem(VERSION_RECARGA_K) || 'null');
@@ -251,65 +282,47 @@ function recargaYaIntentada(v) {
 }
 function anotarRecarga(v) { try { sessionStorage.setItem(VERSION_RECARGA_K, JSON.stringify({ v: Number(v), ts: Date.now() })); } catch (_) {} }
 // v66 · Que el service worker vuelva a mirar sw.js ya (no al día siguiente): con la v55 del SW la navegación va con no-cache.
+// v82: devuelve una promesa que SIEMPRE se cumple (sin SW, con error o cuando update() termina): «Actualizar» la espera.
 function pedirActualizarSW() {
   try {
-    if (!navigator.serviceWorker || !navigator.serviceWorker.getRegistration) return;
-    navigator.serviceWorker.getRegistration().then(r => { if (r && r.update) return r.update(); }).catch(() => {});
-  } catch (_) {}
+    if (!navigator.serviceWorker || !navigator.serviceWorker.getRegistration) return Promise.resolve();
+    return navigator.serviceWorker.getRegistration().then(r => { if (r && r.update) return r.update(); }).then(() => {}, () => {});
+  } catch (_) { return Promise.resolve(); }
 }
-function recargarSiSePuede() {
-  if (!_versionPendiente) return;
-  const motivo = motivoNoRecargar();
-  if (motivo) {                                   // cuadro, salida, orden o texto: esperar (una sola re-comprobación a la vez)
-    franjaVersion(motivo);
-    if (!_verEstado.timer) _verEstado.timer = setTimeout(() => { _verEstado.timer = 0; recargarSiSePuede(); }, VERSION_ESPERA_MS);
-    return;
+// v82 · Hay una versión pendiente: el aviso (o «Cierra y vuelve a abrir…» si ya se recargó por ella y sigue la vieja), salvo
+// que Andrés lo haya cerrado con ✕ hace menos de 30 min (entonces solo la marca de la cabecera). NUNCA recarga.
+function avisarVersionNueva() {
+  const v = _versionPendiente;
+  if (!v || v <= VERSION_APP) { franjaVersion(''); return; }
+  let estado = 'nueva';
+  if (recargaYaIntentada(v)) {                    // ya se recargó por ella y sigue la vieja: nada de bucles
+    estado = 'atascada';
+    if (_verEstado.atascada !== v) { _verEstado.atascada = v; pedirActualizarSW(); }
   }
-  if (recargaYaIntentada(_versionPendiente)) {    // ya se recargó por ella y sigue la vieja: nada de bucles
-    if (_verEstado.atascada !== _versionPendiente) { _verEstado.atascada = _versionPendiente; pedirActualizarSW(); }
-    franjaVersion('atascada');
-    return;
-  }
-  // v66 rev68 (revisor de A1): la recarga ya decidida VUELVE A MIRAR al dispararse. En esos 700 ms puede empezar algo que
-  // no se puede cortar: en la computadora un clic sobre «Cortar» o «Vender» para volver a la ventana lanza la pregunta
-  // (focus), contesta rápido y llega el clic; el corte confirmado se perdía en su primera espera sin decir que no cortó. Y
-  // la GTC automática se marca en localStorage antes de abrir su formulario: recargar antes de su envío (900 ms) la daba
-  // por hecha para siempre. Si al dispararse hay motivo, no se recarga: se espera como cualquier otra vez (franja y
-  // re-comprobación). La recarga se anota (el freno del bucle) solo cuando de verdad sale; una sola programada a la vez.
-  if (_verEstado.recargando) return;
-  toast('Actualizando la Mesa a la versión ' + _versionPendiente + '…');
-  _verEstado.recargando = setTimeout(() => {
-    _verEstado.recargando = 0;
-    if (motivoNoRecargar()) { recargarSiSePuede(); return; }
-    anotarRecarga(_versionPendiente);
-    location.reload();
-  }, 700);
+  if (_verEstado.oculta === v && Date.now() < _verEstado.ocultaHasta) { pintarVersionCab(); return; }
+  franjaVersion(estado);
 }
-// v66 · La franja discreta de arriba, debajo de la cabecera (no tapa ⚙ ni la calculadora) y encima de un cuadro abierto
-// (z-index sobre .modal), y la marca de la cabecera. estado: un motivoNoRecargar, 'atascada' o '' (la quita). «Actualizar
-// ahora» no sale mientras una salida o una orden esperan; ✕ la oculta (ocultarFranjaVersion).
+// v66 · El aviso de arriba, debajo de la cabecera (no tapa ⚙ ni la calculadora) y encima de un cuadro abierto (z-index sobre
+// .modal), y la marca de la cabecera. estado: 'nueva', 'atascada' o '' (lo quita). v82: más visible (ya no es «discreto»:
+// es EL aviso), con la versión que corre y la nueva, y «Actualizar» siempre (si no se puede, el toque lo dice).
 function franjaVersion(estado) {
   let el = $('#verNueva');
   const v = _versionPendiente;
-  if (!estado || !v || _verEstado.oculta === v + '|' + estado) { if (el) el.remove(); marcarFranjaVersion(null); pintarVersionCab(); return; }
-  const cuando = { cuadro: 'se actualiza al cerrar el cuadro', texto: 'se actualiza al terminar de escribir',
-    corte: 'se actualiza al terminar la salida en curso', orden: 'se actualiza cuando el bróker conteste a la orden' }[estado];
-  const txt = estado === 'atascada' ? `Cierra y vuelve a abrir la Mesa para la v${v}` : `Hay una versión nueva (v${v}): ${cuando || 'se actualiza en cuanto se pueda'}`;
-  // rev68: tampoco sobre el FORMULARIO DE UNA ORDEN (#modalOrden): en un corte se abre con las ventas vivas ya canceladas
-  // (motivo «cuadro», no «corte») y un toque ahí dejaba la posición sin GTC ni venta al bid; se cierra y se actualiza sola
-  const enOrden = estado === 'cuadro' && !!$('#modalOrden');
-  const boton = (estado === 'corte' || estado === 'orden' || enOrden) ? '' : '<button type="button" onclick="MZ.actualizarAhora()">Actualizar ahora</button>';
-  const html = `<span>${esc(txt)}</span>${boton}<button type="button" class="vercerrar" onclick="MZ.ocultarFranjaVersion('${esc(estado)}')" aria-label="Ocultar este aviso">✕</button>`;
+  if (!estado || !v) { if (el) el.remove(); marcarFranjaVersion(null); pintarVersionCab(); return; }
+  const titulo = estado === 'atascada' ? `Cierra y vuelve a abrir la Mesa para la v${v}.` : `Hay una versión nueva de la Mesa (v${v}).`;
+  const sub = estado === 'atascada' ? `Sigue cargando la v${VERSION_APP}.` : `Tienes la v${VERSION_APP}.`;
+  const html = `<span><b>${esc(titulo)}</b> ${esc(sub)}</span><button type="button" onclick="MZ.actualizarAhora()">Actualizar</button>` +
+    `<button type="button" class="vercerrar" onclick="MZ.ocultarFranjaVersion()" aria-label="Ocultar este aviso">✕</button>`;
   if (!el) { el = document.createElement('div'); el.id = 'verNueva'; el.className = 'vernueva'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
-  if (el.innerHTML !== html) el.innerHTML = html;   // cada 15 s llega lo mismo: no se repinta (ni se pierde el foco del botón)
+  if (el.innerHTML !== html) el.innerHTML = html;   // cada 5 min llega lo mismo: no se repinta (ni se pierde el foco del botón)
   marcarFranjaVersion(el);
   pintarVersionCab();
 }
-// v66 rev68 (revisor de A1) · La franja sale justo cuando hay un cuadro abierto y está fija a 64 px bajo la muesca, encima
-// del .modal: tapaba la primera banda de las hojas altas (.hoja llega al 92dvh y empieza en y ≈ 65 px a 375×812): el ✕ de
-// la calculadora quedaba debajo del ✕ de la franja, y el título y el subtítulo del formulario de orden debajo de la
-// franja. Con la franja a la vista, el body lleva .con-vernueva y --vernueva-alto (su alto medido): el CSS baja el borde
-// de arriba del cuadro por debajo de la franja (padding del .modal) y la hoja cabe en lo que queda. el = null la quita.
+// v66 rev68 (revisor de A1) · El aviso está fijo a 64 px bajo la muesca, encima del .modal: tapaba la primera banda de las
+// hojas altas (.hoja llega al 92dvh y empieza en y ≈ 65 px a 375×812): el ✕ de la calculadora quedaba debajo del ✕ del aviso,
+// y el título y el subtítulo del formulario de orden debajo del aviso. Con el aviso a la vista, el body lleva .con-vernueva y
+// --vernueva-alto (su alto medido): el CSS baja el borde de arriba del cuadro por debajo del aviso (padding del .modal) y la
+// hoja cabe en lo que queda. el = null lo quita.
 function marcarFranjaVersion(el) {
   try {
     const b = document.body, r = document.documentElement;
@@ -327,21 +340,53 @@ function pintarVersionCab() {
   el.textContent = hay ? `v${VERSION_APP} → v${_versionPendiente}` : '';
   el.classList.toggle('oculto', !hay);
 }
-// ✕ de la franja: la oculta para esta versión y este motivo (la marca «vNN → vMM» de la cabecera sigue a la vista).
-function ocultarFranjaVersion(estado) {
-  _verEstado.oculta = _versionPendiente + '|' + String(estado || '');
+// ✕ del aviso: lo oculta para esta versión durante 30 min (al volver a la app vuelve antes: versionAlVolver); la marca
+// «vNN → vMM» de la cabecera sigue a la vista. Un solo regreso programado a la vez.
+function ocultarFranjaVersion() {
+  _verEstado.oculta = _versionPendiente;
+  _verEstado.ocultaHasta = Date.now() + VERSION_REAPARECE_MS;
   const el = $('#verNueva'); if (el) el.remove();
   marcarFranjaVersion(null);   // rev68: el cuadro vuelve a su sitio
+  if (!_verEstado.timer) _verEstado.timer = setTimeout(() => { _verEstado.timer = 0; avisarVersionNueva(); }, VERSION_REAPARECE_MS);
 }
-// «Actualizar ahora» (la franja): es el toque de Andrés, así que recarga aunque haya un cuadro o un texto (los pierde a
-// sabiendas), pero NUNCA con una salida o una orden esperando al bróker.
+// «Actualizar» (el aviso): es el toque de Andrés, así que recarga aunque haya un cuadro o un texto (los pierde a sabiendas),
+// pero NUNCA con una salida o una orden esperando al bróker ni sobre el formulario de una orden: lo dice y no recarga.
+// v82: pide al service worker que se actualice y recarga cuando conteste (como mucho 1,5 s); al dispararse vuelve a mirar
+// (rev68: un corte o la GTC automática que empiezan en el hueco no se cortan: no recarga y lo dice). La recarga se anota
+// (el freno del bucle) solo cuando de verdad sale.
 function actualizarAhora() {
-  const m = motivoNoRecargar();
-  if (m === 'corte' || m === 'orden') { toast('Espera a que termine lo que está esperando al bróker: luego la Mesa se actualiza sola.'); return; }
-  // rev68: ni con el formulario de una orden abierto (la franja ya no ofrece el botón ahí; esto cubre una franja pintada antes)
-  if ($('#modalOrden')) { toast('Cierra antes el formulario de la orden: la Mesa se actualiza sola al cerrarlo.'); return; }
-  if (_versionPendiente) anotarRecarga(_versionPendiente);
-  location.reload();
+  const por = porQueNoActualizar();
+  if (por) { toast(por); return; }
+  if (_verEstado.recargando) return;              // dos toques seguidos = una recarga
+  const v = _versionPendiente;
+  toast('Actualizando la Mesa' + (v ? ' a la v' + v : '') + '…');
+  let hecho = false;
+  const ir = () => {
+    if (hecho) return;
+    hecho = true; _verEstado.recargando = 0;
+    const p = porQueNoActualizar();
+    if (p) { toast(p); return; }
+    if (v) anotarRecarga(v);
+    location.reload();
+  };
+  _verEstado.recargando = setTimeout(ir, VERSION_RECARGA_TOPE_MS) || 1;
+  pedirActualizarSW().then(ir, ir);
+}
+// v82 · Al arrancar: ¿esta carga es una actualización? Sí si este aparato corrió antes una versión MENOR (localStorage) o si
+// esta pestaña se recargó por ESTA versión con «Actualizar» y aún no se avisó (sessionStorage: la otra pestaña de la Mac ya
+// pudo anotar la nueva en localStorage). Devuelve «Mesa actualizada a la vNN» o ''. Anota la versión que corre.
+function avisoVersionActualizada() {
+  if (!VERSION_APP) return '';
+  let antes = 0, porToque = false;
+  try { antes = Number(localStorage.getItem(VERSION_VISTA_K)) || 0; localStorage.setItem(VERSION_VISTA_K, String(VERSION_APP)); } catch (_) {}
+  try {
+    const r = JSON.parse(sessionStorage.getItem(VERSION_RECARGA_K) || 'null');
+    if (r && Number(r.v) === VERSION_APP && !r.avisada) {
+      porToque = true;
+      sessionStorage.setItem(VERSION_RECARGA_K, JSON.stringify(Object.assign({}, r, { avisada: true })));
+    }
+  } catch (_) {}
+  return (antes > 0 && VERSION_APP > antes) || porToque ? `Mesa actualizada a la v${VERSION_APP}` : '';
 }
 // ⚙ Tu cuenta: la versión que corre (el número sale de VERSION_APP, no escrito a mano) y cuándo se cargó, en hora NY.
 function textoVersionApp(ahora) {
@@ -350,7 +395,7 @@ function textoVersionApp(ahora) {
   let s = `Mesa 2.0 · ${VERSION_APP ? 'versión ' + VERSION_APP : 'versión sin número'} · cargada ${dia === hoy ? 'hoy' : 'el ' + fechaCorta(dia)} a las ${horaNY(t)} ET`;
   if (_versionPendiente > VERSION_APP) {
     s += _verEstado.atascada === _versionPendiente ? ` · ya está la v${_versionPendiente}: cierra y vuelve a abrir la Mesa`
-      : ` · hay una nueva (v${_versionPendiente}): se actualiza al cerrar este cuadro`;
+      : ` · hay una nueva (v${_versionPendiente}): toca «Actualizar» en el aviso de arriba`;
   }
   return s;
 }
@@ -358,7 +403,7 @@ function textoVersionApp(ahora) {
 let _ocultaDesde = 0;
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') { _ocultaDesde = Date.now(); return; }
-  buscarVersionNueva();                                   // al volver a la app: ¿hay versión nueva?
+  versionAlVolver();                                      // al volver: ¿versión nueva? (v82: y el aviso)
   try { if (typeof sonidoReanudar === 'function') sonidoReanudar(); } catch (_) {}   // v74 rev: el audio, si iOS lo dejó suspendido
   setTimeout(() => { try { tickVivo(); } catch (_) {} }, 300);   // v56: y una cotización en vivo ya, sin esperar el tic de 5 s
   // v65: y el libro (E*TRADE/Schwab) al volver, sin esperar al tic: iOS congela los timers con la PWA en el fondo. 800 ms
@@ -378,7 +423,7 @@ document.addEventListener('visibilitychange', () => {
 // v66 (A1): en la computadora la Mesa pasa días a la vista sin un solo visibilitychange: también se pregunta al volver a la
 // ventana (focus), al volver la red (online) y al volver del bfcache (pageshow con persisted). El mínimo de 15 s de
 // buscarVersionNueva junta los que llegan a la vez.
-window.addEventListener('focus', () => { buscarVersionNueva(); });
+window.addEventListener('focus', () => { versionAlVolver(); });   // v82: volver a la ventana = volver a la app (el aviso cerrado vuelve)
 // v74 (B3): en la computadora volver a la ventana es «volver a primer plano» (no hay visibilitychange): «Te perdiste…» (con su
 // mínimo de 20 s entre miradas y lecturas como mucho una por minuto). rev (jueces): con el MISMO retraso de 1,2 s que
 // visibilitychange (al abrir la tapa la red aún no despertó y la lectura fallaba) y el audio, si quedó suspendido.
@@ -387,7 +432,7 @@ window.addEventListener('focus', () => {
   setTimeout(() => { try { if (sesionActiva && typeof revisarSenalesPerdidas === 'function') revisarSenalesPerdidas(false).catch(() => {}); } catch (_) {} }, 1200);
 });
 window.addEventListener('online', () => { buscarVersionNueva(); });
-window.addEventListener('pageshow', (e) => { if (e && e.persisted) buscarVersionNueva(); });
+window.addEventListener('pageshow', (e) => { if (e && e.persisted) versionAlVolver(); });
 
 // Un mark del worker (fila de posiciones) no cambia nada del Diario: con él a la vista no se redibuja
 // (cada redibujo relee el libro y, en sesión, llegaba hasta dos veces por minuto al teléfono; v53).
@@ -3339,11 +3384,11 @@ async function copiar(v) {
   try { await navigator.clipboard.writeText(String(v)); toast('GTC $' + v + ' copiado'); }
   catch { toast('Copia manual: $' + v); }
 }
-function toast(t) {
+function toast(t, ms) {   // v82: ms opcional (por defecto 2,2 s; «Mesa actualizada a la vNN» se queda 5 s)
   const el = document.createElement('div'); el.className = 'toast'; el.textContent = t;
-  document.body.appendChild(el); setTimeout(() => el.remove(), 2200);
+  document.body.appendChild(el); setTimeout(() => el.remove(), ms > 0 ? ms : 2200);
 }
-window.MZ = { abrirFill, cerrarModal, guardarFill, cerrar, copiar, actualizarAhora, ocultarFranjaVersion };   // v66: la franja de versión nueva
+window.MZ = { abrirFill, cerrarModal, guardarFill, cerrar, copiar, actualizarAhora, ocultarFranjaVersion };   // v66: el aviso de versión nueva («Actualizar» y ✕)
 // Señales quitadas (v49): DESPUÉS de la asignación plana de arriba, que pisaría lo de antes.
 window.MZ = Object.assign(window.MZ, { quitarSenal, quitarSenales, restaurarSenal, verQuitadas });
 
@@ -12173,7 +12218,7 @@ async function ordenPlace() {
   // ya se cerró o es OTRO (p. ej. un corte), la respuesta se anota y se avisa sin tocar el ajeno.
   const propio = () => _ord === o0;
   o0.enviando = true;
-  _escriturasBroker++;   // v66 rev68: la recarga sola la espera aunque el formulario se cierre con el POST en vuelo
+  _escriturasBroker++;   // v66 rev68: «Actualizar» (v82; antes la recarga sola) la espera aunque el formulario se cierre con el POST en vuelo
   b.disabled = true; b.textContent = 'Enviando a E*TRADE…';
   let r = null, indeterminado = false;
   try {
@@ -12326,7 +12371,7 @@ async function cancelarOrden(id, orderId, broker, op) {
   if (!cr) { toast('Conecta E*TRADE primero'); return false; }
   if (etDiaVencido()) { toast('Sesión de E*TRADE expirada — reconecta'); return false; }
   toast('Cancelando en E*TRADE…');
-  _escriturasBroker++;   // v66 rev68: la recarga sola espera la respuesta (cancelar desde la lista no abre cuadro)
+  _escriturasBroker++;   // v66 rev68: «Actualizar» (v82; antes la recarga sola) espera la respuesta (cancelar desde la lista no abre cuadro)
   try {
     const accountIdKey = await etCuentaKey(cr);
     const r = await etPost(cr, '/etrade/orden/cancel', { accountIdKey, orderId: Number(orderId) });
@@ -16928,6 +16973,10 @@ function vistaProx(tab) {
   }[tab] || 'Próximamente.';
   $('#vista').innerHTML = `<div class="prox">${esc(txt)}</div>`;
 }
+
+// v82 · Si esta carga es una actualización, «Mesa actualizada a la vNN» (5 s), una sola vez. Fuera de arrancar (que la suite
+// del motor compara byte a byte con la v80): sale también en la pantalla de entrar.
+if (!window._mzAvisoVersion) { window._mzAvisoVersion = true; setTimeout(() => { try { const t = avisoVersionActualizada(); if (t) toast(t, 5000); } catch (_) {} }, 1500); }
 
 // registrar el service worker (shell-only + avisos push)
 if ('serviceWorker' in navigator) {

@@ -512,13 +512,12 @@ const evLote = (c, i, valor) => ({ target: { id: 'c' + c.toUpperCase() + i, valu
     const G = construir(['abrirGtcAutomatico'], { document: D.doc, _corte: { enCurso: false }, brokersOperables: () => { pregunto++; return ['etrade']; } });
     G.abrirGtcAutomatico([{ id: 1, broker: 'etrade' }]);
     igual(pregunto, 0, 'la GTC automática ve la calculadora (.modal) y no abre la orden encima');
-    // la versión nueva espera
+    // la versión nueva no recarga encima (v82: nunca se recarga sola; sale el aviso con «Actualizar»)
     const reg = { timers: [], reloads: 0, franja: [] };
-    // v66: recargarSiSePuede mira lo que frena la recarga con motivoNoRecargar (cuadro, salida, orden, texto) y lo dice en la franja
-    const R = construir(['recargarSiSePuede', 'motivoNoRecargar', 'campoConTexto', 'recargaYaIntentada', 'anotarRecarga', 'pedirActualizarSW'], { document: D.doc, _corte: { enCurso: false }, toast: () => {}, setTimeout: (f, ms) => { reg.timers.push(ms); }, location: { reload: () => reg.reloads++ }, franjaVersion: (m) => reg.franja.push(m) },
-      { consts: ['VERSION_ESPERA_MS', 'VERSION_RECARGA_K', 'VERSION_RECARGA_VENTANA_MS'], prefijo: 'let _versionPendiente = 66; const _verEstado = { ultima: 0, timer: 0, atascada: 0, oculta: \'\' };' });
-    R.recargarSiSePuede();
-    igual([reg.reloads, reg.timers, reg.franja], [0, [15000], ['cuadro']], 'una versión nueva NO recarga con la calculadora abierta: espera 15 s (v66: y la franja dice «se actualiza al cerrar el cuadro»)');
+    const R = construir(['avisarVersionNueva', 'recargaYaIntentada', 'pedirActualizarSW', 'motivoNoRecargar', 'campoConTexto'], { document: D.doc, _corte: { enCurso: false }, toast: () => {}, setTimeout: (f, ms) => { reg.timers.push(ms); }, location: { reload: () => reg.reloads++ }, franjaVersion: (m) => reg.franja.push(m), pintarVersionCab: () => {}, VERSION_APP: 65, sessionStorage: { getItem: () => null, setItem: () => {} }, navigator: {} },
+      { consts: ['VERSION_RECARGA_K', 'VERSION_RECARGA_VENTANA_MS'], prefijo: 'let _versionPendiente = 66; const _verEstado = { ultima: 0, timer: 0, atascada: 0, oculta: 0, ocultaHasta: 0, recargando: 0 };' });
+    R.avisarVersionNueva();
+    igual([reg.reloads, reg.timers, reg.franja, R.motivoNoRecargar()], [0, [], ['nueva'], 'cuadro'], '(v82) una versión nueva NO recarga con la calculadora abierta: sale el aviso (que aparta la hoja) y se actualiza solo con «Actualizar»');
     // el libro (Realtime) no repinta el Diario debajo
     let pinto = 0;
     const L = construir(['repintarVistaLibro'], { document: D.doc, vistaLibroAbierta: () => 'diario', diarioEnUso: () => false, vistaDiario: () => { pinto++; }, vistaCuentas: () => { pinto++; } });
