@@ -21,7 +21,9 @@ const hoyNY = () => HOY;
   igual([P.PLAN_35.gtcPct, P.PLAN_35.stopPct, P.PLAN_35.opsMax, P.PLAN_35.periodo, P.PLAN_35.tamanoMaxPct], [35, null, 3, 'semana', 10], 'PLAN_35: GTC +35%, sin corte, 3 por semana, 10% de la cuenta');
   igual([P.PLAN_10.gtcPct, P.PLAN_10.stopPct, P.PLAN_10.opsMax, P.PLAN_10.periodo, P.PLAN_10.tamanoMaxPct], [10, 20, 1, 'dia', 50], 'PLAN_10: GTC +10%, corte -20%, 1 al día, hasta 50% de la cuenta');
   igual([P.PLAN_10.ventanaMin, P.PLAN_10.companiaDia, P.PLAN_10.refuerzo], [[570, 585], true, false], 'PLAN_10: ventana 9:30–9:45 ET, una compañía al día, sin refuerzo');
-  igual([P.PLAN_35.companiaDia, P.PLAN_35.refuerzo, P.PLAN_35.ventana], [false, true, 'no_antes_1030'], 'PLAN_35: sin compañía del día, con refuerzo, espera a las 10:30');
+  igual([P.PLAN_35.companiaDia, P.PLAN_35.refuerzo, P.PLAN_35.ventana, P.PLAN_35.ventanaMin], [false, true, null, null], 'PLAN_35: sin compañía del día, con refuerzo y SIN hora (v82: ya no «espera a las 10:30»)');
+  // v82 (Andrés, 21-dic, «quítala de todas partes en la v82»): la regla «antes de las 10:30 la doctrina espera» fuera de toda la app
+  assert(!/1030/.test(JSON.stringify(P)), '(v82) ningún plan lleva la regla de las 10:30 (ni «no_antes_1030»)');
   // v81 · P33: la regla «vence hoy y ya pasaron las 10:30 → la siguiente fecha» se quitó en toda la app
   assert(!('avisoExpHoy' in P.PLAN_10) && !('avisoExpHoy' in P.PLAN_35), 'P33: ningún plan lleva avisoExpHoy');
   igual(Object.keys(P), ['PLAN_35', 'PLAN_10'], 'solo hay dos planes');
@@ -138,6 +140,7 @@ const planMod = (sesion, almacen) => construir(['planActivo', 'planFilaCache', '
   assert(/\+10%/.test(F.textoReglasPlan(P10)) && /corte -20%/.test(F.textoReglasPlan(P10)) && /nunca un stop automático/.test(F.textoReglasPlan(P10)), 'el resumen del Plan 10 dice GTC +10%, corte -20% y que nunca es un stop automático');
   assert(/\+35%/.test(F.textoReglasPlan(F.PLANES.PLAN_35)) && /\+35%/.test(F.textoReglasPlan(null)), 'el resumen del Plan 35 (y sin plan) dice +35%');
   assert(!/siguiente fecha|ya pasaron las 10:30/.test(F.textoReglasPlan(P10)), 'P33: el resumen del Plan 10 ya no dice «pasadas las 10:30 → la siguiente fecha»');
+  assert(!/10:30/.test(F.textoReglasPlan(F.PLANES.PLAN_35)) && !/10:30/.test(F.textoReglasPlan(null)), '(v82) el resumen del Plan 35 (y sin plan) ya no dice «espera a las 10:30 ET»');
 }
 
 // ════════════════ 4. avisosOrden por plan ════════════════
@@ -152,7 +155,7 @@ const planMod = (sesion, almacen) => construir(['planActivo', 'planFilaCache', '
   assert(/QQQ no está en tus 5 tickers/.test(A.avisosOrden(f({ symbol: 'qqq' }), { plan: P35 })[0]), 'ticker fuera de la lista: aviso (y en mayúsculas)');
   igual(A.avisosOrden(f({ symbol: 'QQQ', accion: 'venta' }), { plan: P35, posicionId: 7 }), [], 'la SALIDA de una posición que ya existe no avisa por el ticker (posicionId)');
   igual(A.avisosOrden(f({ symbol: 'QQQ', accion: 'venta' }), { plan: P35 }).length, 1, 'una venta suelta (sin posicionId) sí avisa por el ticker');
-  igual(A.avisosOrden(f({ accion: 'venta' }), { plan: P35, opsSemana: 9, antes1030: true, saldoBroker: 10 }), [], 'una salida no abre operación: no gasta cupo ni mira la hora ni el tamaño');
+  igual(A.avisosOrden(f({ accion: 'venta' }), { plan: P35, opsSemana: 9, saldoBroker: 10 }), [], 'una salida no abre operación: no gasta cupo ni el tamaño');
   // cupo: semana (Plan 35) / día (Plan 10)
   igual(A.avisosOrden(f(), { plan: P35, opsSemana: 2 }), [], 'Plan 35 con 2 en la semana: cabe la tercera');
   assert(/Sería la 4ª operación de la semana \(plan: 3\)/.test(A.avisosOrden(f(), { plan: P35, opsSemana: 3 })[0]), 'Plan 35 con 3: sería la 4ª');
@@ -165,11 +168,17 @@ const planMod = (sesion, almacen) => construir(['planActivo', 'planFilaCache', '
   assert(/más del 10% de la cuenta \(\$1,000\)/.test(A.avisosOrden(f({ limitPrice: 2, cantidad: 6 }), { plan: P35, saldoBroker: 10000 })[0]), 'Plan 35: $1.200 pasa del 10%');
   assert(/\(\$5,000\)/.test(A.avisosOrden(f({ limitPrice: 2, cantidad: 30 }), { plan: P35, saldo: 50000, saldoBroker: null })[0]), 'sin saldo del bróker se mide contra el total de cuentas');
   igual(A.avisosOrden(f({ limitPrice: 2, cantidad: 30 }), { plan: P35 }), [], 'sin ningún saldo la regla de tamaño no se evalúa');
-  // ventana 9:30–9:45 (Plan 10) · antes de las 10:30 (Plan 35)
+  // ventana 9:30–9:45 (Plan 10) · el Plan 35 no tiene hora (v82: sin «antes de las 10:30»)
   assert(/Fuera de 9:30–9:45 ET/.test(A.avisosOrden(f(), { plan: P10, fueraVentana: true, focoHoy: 'AAPL' })[0]), 'Plan 10 fuera de la ventana de apertura: aviso');
-  igual(A.avisosOrden(f(), { plan: P10, fueraVentana: false, antes1030: true, focoHoy: 'AAPL' }), [], 'Plan 10 dentro de la ventana: la regla de las 10:30 NO aplica');
-  assert(/Antes de las 10:30 ET/.test(A.avisosOrden(f(), { plan: P35, antes1030: true })[0]), 'Plan 35 antes de las 10:30: aviso');
+  igual(A.avisosOrden(f(), { plan: P10, fueraVentana: false, focoHoy: 'AAPL' }), [], 'Plan 10 dentro de la ventana: sin aviso');
   igual(A.avisosOrden(f(), { plan: P35, fueraVentana: true }), [], 'Plan 35 no tiene ventana de apertura');
+  // v82 (Andrés, 21-dic): aunque alguien (un contexto viejo) pase antes1030, ningún plan avisa «Antes de las 10:30»
+  for (const [ctx, nom] of [[{ plan: P35, antes1030: true }, 'Plan 35'], [{ antes1030: true }, 'sin plan'], [{ plan: P10, antes1030: true, fueraVentana: false, focoHoy: 'AAPL' }, 'Plan 10']]) {
+    const av = A.avisosOrden(f(), ctx);
+    igual(av, [], `(v82) ${nom} con antes1030 true: sin aviso`);
+    assert(!av.some(x => /10:30|la doctrina espera/.test(x)), `(v82) ${nom}: ningún aviso dice «10:30»`);
+  }
+  assert(!/10:30|antes1030|la doctrina espera a que el mercado defina/.test(C.extraer('avisosOrden').replace(/\/\/[^\n]*/g, '')), '(v82) avisosOrden ya no tiene el aviso de las 10:30 ni lee ctx.antes1030');
   // compañía del día
   assert(/elige la compañía de hoy/.test(A.avisosOrden(f(), { plan: P10 })[0]), 'Plan 10 sin compañía elegida: aviso');
   assert(/hoy operas NVDA, no AAPL/.test(A.avisosOrden(f(), { plan: P10, focoHoy: 'NVDA' })[0]), 'Plan 10 con otra compañía: aviso con las dos');
@@ -500,10 +509,10 @@ function armarCorte(E) {
     const a = reg.schwab[0]; assert(a.length === 4 && a[0].symbol === 'SPY' && Array.isArray(a[1]) && a[2] === reg.err && a[3] === reg.btn, 'ordenPreviewSchwab(f, av, err, btn) recibe el formulario, los avisos y los nodos'); }
   { const { M, reg, formulario } = armarPreview(); M.__setOrd(formulario({ pre: { proposito: 'salida_gtc', posicion_id: 5, broker: 'schwab' }, broker: 'etrade' })); await M.ordenPreview();
     assert(/Esta salida es de Charles Schwab; no puede ir por otro bróker/.test(reg.err.textContent) && reg.posts.length === 0, 'la salida de una posición de Schwab no puede ir por E*TRADE'); }
-  { const { M, reg, formulario } = armarPreview({ avisos: ['Antes de las 10:30 ET'] }); M.__setOrd(formulario()); await M.ordenPreview();
+  { const { M, reg, formulario } = armarPreview({ avisos: ['Sería la 4ª operación de la semana (plan: 3)'] }); M.__setOrd(formulario()); await M.ordenPreview();
     assert(/marca «Entiendo, rompo la regla»/.test(reg.err.textContent) && reg.posts.length === 0, 'con avisos sin aceptar no se previsualiza'); }
-  { const { M, reg, formulario } = armarPreview({ avisos: ['Antes de las 10:30 ET'], override: true }); M.__setOrd(formulario()); await M.ordenPreview();
-    igual([reg.posts.length, reg.inserts[0].overrides], [1, ['Antes de las 10:30 ET']], 'con la casilla marcada sí, y el override queda en la bitácora'); }
+  { const { M, reg, formulario } = armarPreview({ avisos: ['Sería la 4ª operación de la semana (plan: 3)'], override: true }); M.__setOrd(formulario()); await M.ordenPreview();
+    igual([reg.posts.length, reg.inserts[0].overrides], [1, ['Sería la 4ª operación de la semana (plan: 3)']], 'con la casilla marcada sí, y el override queda en la bitácora'); }
   { const { M, reg, formulario } = armarPreview({ form: { symbol: 'SPY', tipo: 'CALL', accion: 'venta', strike: '', expiracion: '', cantidad: '2', priceType: 'LIMIT', limitPrice: '4.48', orderTerm: 'GTC' } });
     M.__setOrd(formulario()); await M.ordenPreview(); igual([reg.err.textContent, reg.posts.length], ['Falta el strike.', 0], 'un formulario inválido no sale del equipo'); }
   { const { M, reg, formulario } = armarPreview({ creds: null }); M.__setOrd(formulario()); await M.ordenPreview(); assert(/Conecta E\*TRADE primero/.test(reg.err.textContent), 'sin credenciales de E*TRADE: conectar primero'); }

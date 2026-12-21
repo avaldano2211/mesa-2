@@ -786,19 +786,20 @@ async function velasInforme(sinTope) {
   TICKERS.forEach(s => { const c = _velas.get(s + '|m15'); out[s] = c ? c.fila : undefined; });
   return { velas: out, tarde: p };
 }
-// La tarjeta «Estado del sistema» de siempre (la misma en el teléfono y en la computadora).
+// La tarjeta «Estado del sistema» de siempre (la misma en el teléfono y en la computadora). v82: sin «Antes de las 10:30
+// ET.» (la regla «antes de las 10:30 la doctrina espera» se quitó de toda la app: Andrés, 21-dic, «quítala de todas partes»).
+// merc queda en la firma por compatibilidad con quien la llama.
 function tarjetaEstadoSistema(hb, merc) {
   const fr = hb ? haceCuanto(hb.latido_at) : { txt: 'sin dato' };
   return `<div class="card"><div class="fila"><h3>Estado del sistema</h3>
     <span class="fresco">latido ${esc(fr.txt)}</span></div>
     <div class="mut">${hb ? `El analista está <b style="color:var(--tx)">${esc(hb.estado_proceso)}</b> · sesión <b style="color:var(--tx)">${esc(hb.sesion)}</b>. `
-      : 'Sin latido del worker todavía. '}${
-      merc && merc.payload && merc.payload.regla_1030 ? 'Antes de las 10:30 ET.' : ''}</div></div>`;
+      : 'Sin latido del worker todavía. '}</div></div>`;
 }
 // Ventana en la que suenan las señales de la apertura (CT15A/CT15B y E5), en minutos NY: 9:30–9:48 ET.
 const VENTANA_SENALES_MIN = [570, 588];
-// Texto de la ventana de señales de HOY si aún no pasó (día hábil por reloj NY, sin calendario de festivos, igual que
-// antesDe1030NY); '' si ya pasó o es fin de semana. fecha: el instante (para las pruebas; por defecto, ahora).
+// Texto de la ventana de señales de HOY si aún no pasó (día hábil por reloj NY, lunes a viernes, sin calendario de
+// festivos); '' si ya pasó o es fin de semana. fecha: el instante (para las pruebas; por defecto, ahora).
 function ventanaSenalesTxt(fecha) {
   const f = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short',
     hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(fecha || new Date());
@@ -812,15 +813,16 @@ function ventanaSenalesTxt(fecha) {
   const en = [hh ? hh + ' h' : '', mm || !hh ? mm + ' min' : ''].filter(Boolean).join(' ');
   return `Próxima ventana de señales: <b style="color:var(--tx)">hoy 9:30–9:48 ET</b> (en ${en})`;
 }
-// «Mercado ahora» (solo en la computadora): la sesión, la regla de las 10:30, los avisos globales del payload MERCADO
+// «Mercado ahora» (solo en la computadora): la sesión, los avisos globales del payload MERCADO
 // y la ventana de señales de hoy si aún no pasó. Un MERCADO de otro día no se presenta como de hoy.
 // v63 rev: (1) la sesión SIN horas: el worker (reloj.fase_sesion) da «pre» desde la medianoche y «post» hasta la
 // medianoche, y un medio día cierra a las 13:00 — «pre-mercado (4:00–9:30)» a las 2:00 era falso. (2) «cerrado» solo lo da
-// en fin de semana o FERIADO (un día hábil es «pre» desde las 0:00): entonces no hay ventana de señales hoy ni regla que
-// esperar (Thanksgiving decía «Próxima ventana: hoy 9:30–9:48»; el tropiezo del Labor Day). Vale si es la sesión del
+// en fin de semana o FERIADO (un día hábil es «pre» desde las 0:00): entonces no hay ventana de señales hoy
+// (Thanksgiving decía «Próxima ventana: hoy 9:30–9:48»; el tropiezo del Labor Day). Vale si es la sesión del
 // MERCADO de hoy o de un latido fresco (≤ 5 min, el umbral de «worker caído»): un latido viejo no declara cerrado el día.
-// (3) plan: con el Plan 10% (ventana 'apertura_15', 9:30–9:45) la regla de las 10:30 es del Plan 35% y no se presenta
-// como la que manda, igual que pintarAvisosOrden.
+// (3) plan: con el Plan 10% (ventana 'apertura_15', 9:30–9:45) dice su ventana, igual que pintarAvisosOrden.
+// v82: SIN la regla de las 10:30 en ninguna rama (Andrés, 21-dic, «quítala de todas partes en la v82»): ni «antes de las
+// 10:30 ET: la doctrina espera», ni «no frena ahora», ni «(Plan 35%): no aplica a tu plan». El Plan 35% no tiene hora.
 function tarjetaMercadoAhora(merc, hb, hoy, fecha, plan) {
   const p = (merc && merc.payload) || {};
   const deHoy = !!merc && (!p.fecha_ny || p.fecha_ny === hoy);
@@ -830,21 +832,17 @@ function tarjetaMercadoAhora(merc, hb, hoy, fecha, plan) {
   const sesTxt = ses ? (SES[ses] || ses) : 'sin dato';
   const cerrado = ses === 'cerrado' && (!!sesMerc || (!!hb && haceCuanto(hb.latido_at).min <= 5));
   const hm = (m) => Math.floor(m / 60) + ':' + String(m % 60).padStart(2, '0');
-  let regla;
-  if (cerrado) regla = 'mercado cerrado hoy: sin ventana de señales';
+  let extra = '';
+  if (cerrado) extra = ' · mercado cerrado hoy: sin ventana de señales';
   else if (plan && plan.ventana === 'apertura_15') {
     const vm = Array.isArray(plan.ventanaMin) && plan.ventanaMin.length >= 2 ? plan.ventanaMin : [570, 585];
-    regla = `regla de las 10:30 (Plan 35%): no aplica a tu plan · tu ventana <b style="color:var(--tx)">${hm(vm[0])}–${hm(vm[1])} ET</b>`;
-  } else {
-    const antes = antesDe1030NY(deHoy ? merc : null);
-    regla = antes ? '<b style="color:var(--oro)">antes de las 10:30 ET</b>: la doctrina espera (regla de las 10:30)'
-      : 'regla de las 10:30: no frena ahora';
+    extra = ` · tu ventana del Plan 10% <b style="color:var(--tx)">${hm(vm[0])}–${hm(vm[1])} ET</b>`;
   }
   const avisos = deHoy && Array.isArray(p.avisos_globales) ? p.avisos_globales.filter(x => x != null && String(x).trim()) : [];
   const ven = cerrado ? '' : ventanaSenalesTxt(fecha);
   return `<div class="card"><div class="fila"><h3>Mercado ahora</h3>
     <span class="fresco">${merc ? esc(haceCuanto(merc.actualizado_at).txt) : 'sin dato'}</span></div>
-    <div class="mut">Sesión <b style="color:var(--tx)">${esc(sesTxt)}</b> · ${regla}.</div>
+    <div class="mut">Sesión <b style="color:var(--tx)">${esc(sesTxt)}</b>${extra}.</div>
     ${ven ? `<div class="mut" style="margin-top:4px">${ven}</div>` : ''}
     <div class="mut" style="margin-top:4px">${!merc ? 'Sin estado de MERCADO todavía.' : !deHoy ? 'El estado de MERCADO aún no es de hoy.'
       : avisos.length ? 'Avisos globales:' : 'Sin avisos globales hoy.'}</div>
@@ -2354,7 +2352,9 @@ const gtcDe = (fill) => Math.round((fill * (1 + PLAN_PCT / 100) + 0.02) * 100) /
 // El plan de cada operación se CONGELA en la orden (preview._mz.plan_pct/stop_pct) y
 // en la posición (plan_pct/stop_pct): cambiar de plan no toca posiciones abiertas.
 //   PLAN_35 (doctrina de Joel, el comportamiento de siempre): GTC +35%, sin corte,
-//     3 operaciones por semana, máximo 10% de la cuenta, espera a las 10:30 ET.
+//     3 operaciones por semana, máximo 10% de la cuenta, sin hora (v82: se quitó la
+//     regla «antes de las 10:30 la doctrina espera» de toda la app: Andrés, 21-dic,
+//     «quítala de todas partes en la v82»; ventana null = ninguna).
 //   PLAN_10 (diapositivas del curso): GTC +10%, corte -20% (aviso + salida de un
 //     toque, nunca stop automático), 1 operación al día, 30-50% de la cuenta del
 //     bróker (aviso solo por encima del 50%), presupuesto 35% (lo eligió Andrés;
@@ -2364,7 +2364,7 @@ const gtcDe = (fill) => Math.round((fill * (1 + PLAN_PCT / 100) + 0.02) * 100) /
 //     pasadas las 10:30 → la siguiente fecha» en toda la app: Andrés, 19-dic, «quítala».)
 const PLANES = {
   PLAN_35: { id: 'PLAN_35', nombre: 'Plan 35%', gtcPct: 35, stopPct: null, opsMax: 3, periodo: 'semana',
-    tamanoMinPct: null, tamanoMaxPct: 10, presupDefPct: 35, presupMaxPct: 100, ventana: 'no_antes_1030', ventanaMin: null,
+    tamanoMinPct: null, tamanoMaxPct: 10, presupDefPct: 35, presupMaxPct: 100, ventana: null, ventanaMin: null,
     companiaDia: false, refuerzo: true },
   PLAN_10: { id: 'PLAN_10', nombre: 'Plan 10%', gtcPct: 10, stopPct: 20, opsMax: 1, periodo: 'dia',
     tamanoMinPct: 30, tamanoMaxPct: 50, presupDefPct: 35, presupMaxPct: 100, ventana: 'apertura_15', ventanaMin: [570, 585],
@@ -2412,7 +2412,7 @@ function focoDeHoy(fila, hoy) {
   return String(fila.foco_fecha).slice(0, 10) === String(hoy) ? String(fila.symbol_foco).toUpperCase() : null;
 }
 // ¿Fuera de la ventana del plan (minutos NY [desde, hasta], ambos incluidos)? Fin de
-// semana = fuera (sin calendario de festivos, igual que antesDe1030NY).
+// semana = fuera (lunes a viernes, sin calendario de festivos).
 function fueraVentanaNY(ventanaMin, fecha) {
   if (!Array.isArray(ventanaMin) || ventanaMin.length < 2) return false;
   const f = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short',
@@ -2425,7 +2425,7 @@ function fueraVentanaNY(ventanaMin, fecha) {
 // Resumen en español de las reglas de un plan (Tu cuenta).
 function textoReglasPlan(plan) {
   if (!plan || plan.id !== 'PLAN_10') {
-    return 'Objetivo: venta GTC +35% sobre tu fill · sin corte · 3 operaciones por semana · máximo 10% de la cuenta por operación · espera a las 10:30 ET · tus tickers de siempre. Es el comportamiento de hoy.';
+    return 'Objetivo: venta GTC +35% sobre tu fill · sin corte · 3 operaciones por semana · máximo 10% de la cuenta por operación · tus tickers de siempre. Es el comportamiento de hoy.';
   }
   return 'Objetivo: venta GTC +10% sobre tu fill · corte -20%: la Mesa te avisa y vendes de un toque (nunca un stop automático) · 1 operación al día · 30–50% de la cuenta del bróker (presupuesto 35%) · el movimiento se identifica entre 9:30 y 9:45 ET · una sola compañía al día, la eliges en el Copiloto · sin refuerzo (soporte lo desaconseja con 30–50% de la cuenta).';
 }
@@ -6635,7 +6635,7 @@ const BROKERS_WORKER = ['tasty', 'moomoo'];
 const _cart = { etrade: null, schwab: null, tasty: null, moomoo: null, enVuelo: {}, firma: '', releer: {} };   // releer[b]: Realtime pidió releer esa foto (v56)   // v52: tasty = la foto del worker (posiciones_broker); v55: moomoo igual
 
 // ¿Mercado abierto ahora? Manda el latido FRESCO del worker; sin él, el reloj de
-// NY (9:30–16:00, lunes a viernes; sin calendario de festivos, igual que antesDe1030NY).
+// NY (9:30–16:00, lunes a viernes; sin calendario de festivos).
 // v56: la sesión de NY según el latido FRESCO del worker (regular · pre/post = extendida · cerrado) o, sin él,
 // el reloj (9:30–16:00 = regular). La cotización EN VIVO solo corre en la REGULAR: en pre/post E*TRADE devuelve
 // el cierre (CLOSING/EH_*), que no es un precio de ahora; y la cartera se relee a 60 s, no a 20.
@@ -8875,7 +8875,7 @@ const AVISO_BRK = ['etrade', 'schwab'];
 // «desde cuándo» al arrancar en el Informe del teléfono, que no lee ni el libro ni broker_trades (sin consultas nuevas)
 const AVISO_BRK_DATOS_K = 'mz_aviso_brk_datos';
 const _avisoBrk = { uid: null, bt: { etrade: null, schwab: null }, libroRef: null, libroUid: null, libro: { etrade: null, schwab: null }, mem: {} };
-// PURA: días hábiles (lunes a viernes; sin calendario de festivos, como antesDe1030NY) DESPUÉS de `desde` y hasta `hoy`
+// PURA: días hábiles (lunes a viernes; sin calendario de festivos) DESPUÉS de `desde` y hasta `hoy`
 // incluido (AAAA-MM-DD): los días de mercado cuyas ejecuciones pueden faltar. null si alguna fecha no vale.
 function diasHabilesDesde(desde, hoy) {
   const re = /^\d{4}-\d{2}-\d{2}$/;
@@ -10915,7 +10915,7 @@ function semaforoRango(prima, rango) {
 }
 
 // Avisos de doctrina EN VIVO (amarillos; nunca bloquean). ctx: {rango, opsSemana,
-// saldo, antes1030}. La regla del ticker aplica a toda orden; las demás solo a
+// saldo} (v82: sin antes1030, la regla de las 10:30 se quitó de toda la app). La regla del ticker aplica a toda orden; las demás solo a
 // ENTRADAS (una salida no abre operación ni gasta cupo).
 // ---- tabla oficial de rangos óptimos de la academia (Investep, xls 2026-08-26): prima por
 // contrato en DÓLARES [lo, hi, tolerancia_lo, tolerancia_hi, fecha del análisis].
@@ -11197,13 +11197,14 @@ function mensualAmDeOrden(f, o) {
 // ctx.plan (PLANES.*) decide cupo, tamaño, hora y compañía; SIN plan (o Plan 35%)
 // los textos y conteos son los de siempre. Plan 10%: ctx.opsHoy, ctx.fueraVentana
 // (fuera de 9:30–9:45 ET) y ctx.focoHoy (compañía de hoy o null). (v81 · P33: sin el aviso «vence hoy y ya pasaron
-// las 10:30 ET → la siguiente fecha»: la regla se quitó en toda la app.)
+// las 10:30 ET → la siguiente fecha»: la regla se quitó en toda la app. v82: tampoco «Antes de las 10:30 ET: la doctrina
+// espera a que el mercado defina»: Andrés, 21-dic, «quítala de todas partes en la v82»; el Plan 35% no tiene hora.)
 // ctx.posicionId: la orden es la SALIDA de esa posición (no avisa por el ticker).
 function avisosOrden(f, ctx) {
   f = f || {}; ctx = ctx || {};
   const av = [];
   const plan = (ctx.plan && ctx.plan.periodo) ? ctx.plan
-    : { opsMax: OPS_SEMANA, periodo: 'semana', tamanoMaxPct: TAMANO_PCT, ventana: 'no_antes_1030' };
+    : { opsMax: OPS_SEMANA, periodo: 'semana', tamanoMaxPct: TAMANO_PCT, ventana: null };
   const sym = String(f.symbol || '').trim().toUpperCase();
   const esEntrada = f.accion !== 'venta';
   const esOpt = f.tipo !== 'EQ';
@@ -11242,24 +11243,11 @@ function avisosOrden(f, ctx) {
       ? spreadAlto(ctx.spread.bid, ctx.spread.ask) : ctx.spread.pct > SPREAD_MAX_PCT)) {
     av.push(`Spread bid/ask $${(ctx.spread.bid * 100).toFixed(0)}→$${(ctx.spread.ask * 100).toFixed(0)} = ${ctx.spread.pct.toFixed(0)}%: la academia dice NO comprar con más de ${SPREAD_MAX_PCT}% (desde la compra vas en negativo)`);
   }
-  if (plan.ventana === 'apertura_15') {
-    if (ctx.fueraVentana) av.push('Fuera de 9:30–9:45 ET: el Plan 10% identifica el movimiento en los primeros 15 minutos de la apertura');
-  } else if (ctx.antes1030) av.push('Antes de las 10:30 ET: la doctrina espera a que el mercado defina');
+  if (plan.ventana === 'apertura_15' && ctx.fueraVentana) av.push('Fuera de 9:30–9:45 ET: el Plan 10% identifica el movimiento en los primeros 15 minutos de la apertura');
   return av;
 }
 function requiereOverride(avisos) { return Array.isArray(avisos) && avisos.length > 0; }
 
-// ¿Estamos antes de las 10:30 ET en día de mercado? Manda MERCADO.payload.regla_1030
-// si es de HOY (NY); si no, el reloj NY y día hábil (sin calendario de festivos).
-function antesDe1030NY(merc) {
-  const p = merc && merc.payload;
-  if (p && p.regla_1030 != null && (!p.fecha_ny || p.fecha_ny === hoyNY())) return !!p.regla_1030;
-  const f = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short',
-    hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date());
-  const v = (t) => (f.find(x => x.type === t) || {}).value;
-  if (v('weekday') === 'Sat' || v('weekday') === 'Sun') return false;
-  return Number(v('hour')) * 60 + Number(v('minute')) < 630;
-}
 // v62 rev: el formateador, UNA vez (como ymdNY): ~10 llamadas por operación del historial de Cuentas. Mismo resultado.
 function horaNY(ms) {
   const f = horaNY._f || (horaNY._f = new Intl.DateTimeFormat('es', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }));
@@ -11908,7 +11896,6 @@ async function cargarCtxOrden() {
   ]);
   const libroOrd = await libroParaUnir();   // v62 rev4
   const est = te.data || [];
-  const merc = est.find(e => e.symbol === 'MERCADO');
   const rangos = rangosContextoOrden(est);   // v75 (rev jueces): también los símbolos de la tabla sin fila en ticker_estado
   const lun = lunesNY(), hoy = hoyNY();
   const unidas = unirOperaciones(pos.data || [], bt.data || [], libroOrd).ops;
@@ -11923,8 +11910,9 @@ async function cargarCtxOrden() {
   const saldo = Object.values(saldos).reduce((s, v) => s + v, 0);
   const broker = (_ord && _ord.broker) || 'etrade';       // bróker elegido en el formulario
   const saldoBroker = saldos[broker] > 0 ? saldos[broker] : null;
-  const plan = planActivo(), antes1030 = antesDe1030NY(merc);
-  if (_ord) _ord.ctx = { rangos, opsSemana, opsHoy, saldo, saldos, broker, saldoBroker, antes1030, plan,
+  // v82: sin antes1030 (la regla de las 10:30 se quitó de toda la app)
+  const plan = planActivo();
+  if (_ord) _ord.ctx = { rangos, opsSemana, opsHoy, saldo, saldos, broker, saldoBroker, plan,
     fueraVentana: fueraVentanaNY(plan.ventanaMin), focoHoy: focoDeHoy(planFilaCache(), hoy),
     senalesContra: senalesContraOrden(senC, _ord, hoyCtx) };   // v74 (B5)
 }
@@ -11995,7 +11983,7 @@ function pintarAvisosOrden() {
   pintarContraOrden(f, c);   // v74 (B5): contra la CT15 de hoy / señal caducada, en su caja: sin override
   const cad = (_ord.cadena && String(_ord.cadenaClave || '').split('|')[0] === f.symbol) ? _ord.cadena : null;
   // v76: spec78 · rangoDeCtx: «SPXW» avisa con el rango de SPX
-  const av = c ? avisosOrden(f, { rango: rangoDeCtx(c.rangos, f.symbol), opsSemana: c.opsSemana, saldo: c.saldo, saldoBroker: c.saldoBroker, antes1030: c.antes1030, spread: spreadDeForm(f, cad),
+  const av = c ? avisosOrden(f, { rango: rangoDeCtx(c.rangos, f.symbol), opsSemana: c.opsSemana, saldo: c.saldo, saldoBroker: c.saldoBroker, spread: spreadDeForm(f, cad),
     plan: c.plan, opsHoy: c.opsHoy, focoHoy: c.focoHoy,
     posicionId: (_ord.pre && _ord.pre.posicion_id) || null,
     mensualAm: mensualAmDeOrden(f, _ord),   // v80 (spec82 C1): entrada «SPX» en el mensual AM
@@ -15905,7 +15893,7 @@ function seccionAbiertosDiario(abiertos, comparacion, huerfanas, multi) {
 // días HÁBILES NY, como el worker (comisiones_moomoo.decidir: un 0 es definitivo con la orden de ≥ 2 días hábiles; una
 // orden que no viene en la respuesta pasa a 'moomoo_sin_dato' con ≥ 3). Con 72 h, una orden del viernes con $0 real salía
 // «sin dato» el lunes por la tarde mientras el worker la seguía resolviendo, y el martes cambiaba a «com $0.00». La app no
-// lleva calendario de festivos (diasHabilesDesde: lunes a viernes, como antesDe1030NY) y un festivo le cuenta un día hábil
+// lleva calendario de festivos (diasHabilesDesde: lunes a viernes) y un festivo le cuenta un día hábil
 // de más: un día de margen (el del festivo y el de la pasada que la marca) → pendiente mientras su día NY lleve menos de
 // COMISION_PENDIENTE_HABILES días hábiles hasta hoy. Pasados, «sin dato»: nunca un «pendiente» eterno.
 const COMISION_PENDIENTE_HABILES = 4;
@@ -17101,8 +17089,8 @@ if ('serviceWorker' in navigator) {
 //     los días que dice la ventana de OpenD); la sesión de E*TRADE al motor (al entrar o renovar) y «borrar sesión del servidor»;
 //   · con una operación de E*TRADE del motor abierta la app NO consulta E*TRADE por su cuenta (diseño §8.4), y las posiciones del
 //     motor no reciben GTC automática, ni «Orden lista», ni adopción (diseño §9.1).
-// TODO va detrás de MOTOR_ACTIVO (config.js, false por defecto): apagado, la app es la v80 (la regla de las 10:30 se quitó aparte,
-// P33). Los números que cruzan el contrato son ENTEROS (centavos, puntos básicos, ms); la app nunca hace cuentas de dinero con
+// TODO va detrás de MOTOR_ACTIVO (config.js, false por defecto): apagado, la app es la v80 (las dos reglas de las 10:30 se quitaron
+// aparte: P33 en la v81 y «antes de las 10:30 la doctrina espera» en la v82). Los números que cruzan el contrato son ENTEROS (centavos, puntos básicos, ms); la app nunca hace cuentas de dinero con
 // coma flotante sobre ellos: solo los formatea. Ninguna regla de trading vive aquí: las decide el motor y la app las pinta.
 const MOTOR_BASE = 'http://127.0.0.1:8790';
 const MOTOR_ORIGEN = 'https://avaldano2211.github.io';   // el Origin que exige el motor (CONTRATO §1.1)

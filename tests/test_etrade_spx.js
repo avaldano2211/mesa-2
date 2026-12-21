@@ -260,7 +260,7 @@ const V80J = ['fechaMensualAmPosible', 'claveCarteraOtraRaiz'].filter(tiene);
         texto401Ordenes: (m) => m, sb, pintarPreviewOrden: () => {}, bloquearFormOrden: () => {} },
       { consts: ['PREVIEW_SEG', 'PRICE_TYPES', 'PLANES', 'OPS_SEMANA', 'TAMANO_PCT', 'SPREAD_MAX_PCT', 'RANGOS_TABLA'], prefijo: 'let _ord = null; function __setOrd(v) { _ord = v; }', extras: ['__setOrd'] });
       const o = Object.assign({ pre: E.pre, broker: E.broker, avisos: [], orden: null, previewIds: null,
-        ctx: { rangos: RANGOS, opsSemana: 0, opsHoy: 0, saldo: 0, saldoBroker: null, antes1030: false, plan: M.PLANES.PLAN_35, focoHoy: null, expHoyTras1030: null } }, E.ord);
+        ctx: { rangos: RANGOS, opsSemana: 0, opsHoy: 0, saldo: 0, saldoBroker: null, plan: M.PLANES.PLAN_35, focoHoy: null, expHoyTras1030: null } }, E.ord);
       M.__setOrd(o);
       return { M, reg, nodos, o };
     };
@@ -522,7 +522,7 @@ const V80J = ['fechaMensualAmPosible', 'claveCarteraOtraRaiz'].filter(tiene);
       { consts: ['PREVIEW_SEG', 'PRICE_TYPES', 'PLANES', 'OPS_SEMANA', 'TAMANO_PCT', 'SPREAD_MAX_PCT', 'RANGOS_TABLA'],
         prefijo: 'let _ord = null; let _escriturasBroker = 0; function __setOrd(v) { _ord = v; } function __o() { return _ord; }', extras: ['__setOrd', '__o'] });
       const o = Object.assign({ pre: { proposito: 'entrada' }, broker: E.broker, avisos: [], orden: null, previewIds: null,
-        ctx: { rangos: RANGOS, opsSemana: 0, opsHoy: 0, saldo: 0, saldoBroker: null, antes1030: false, plan: M.PLANES.PLAN_35, focoHoy: null, expHoyTras1030: null } }, E.ord);
+        ctx: { rangos: RANGOS, opsSemana: 0, opsHoy: 0, saldo: 0, saldoBroker: null, plan: M.PLANES.PLAN_35, focoHoy: null, expHoyTras1030: null } }, E.ord);
       M.__setOrd(o);
       return { M, reg, nodos, o };
     };

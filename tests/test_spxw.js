@@ -96,7 +96,7 @@ const RANGOS = RC.rangosContextoOrden(EST);   // _ord.ctx.rangos tal como lo arm
     { $: (s) => nodos[s] || null, esc, BROKER_NOMBRE, fmtFechaNY, usd: C.usd, diaSemanaNY: () => 1, horaNY: () => '10:31', pintarContraOrden: () => {}, spreadDeForm: () => null, fueraVentanaNY: () => false },
     { consts: ['RANGOS_TABLA', 'RANGOS_TABLA_ANALISIS', 'DIAS_ES', 'PLANES', 'TICKERS', 'OPS_SEMANA', 'TAMANO_PCT', 'SPREAD_MAX_PCT'],
       prefijo: 'let _ord = null; function __setOrd(v) { _ord = v; }', extras: ['__setOrd'] });
-    const o = Object.assign({ pre: { proposito: 'entrada' }, broker: 'etrade', ctx: Object.assign({ rangos: RANGOS, opsSemana: 0, opsHoy: 0, saldo: 0, saldoBroker: null, antes1030: false }, ctx || {}) });
+    const o = Object.assign({ pre: { proposito: 'entrada' }, broker: 'etrade', ctx: Object.assign({ rangos: RANGOS, opsSemana: 0, opsHoy: 0, saldo: 0, saldoBroker: null }, ctx || {}) });
     o.ctx.plan = o.ctx.plan || M.PLANES.PLAN_35;
     M.__setOrd(o);
     return { M, nodos, o };
@@ -391,7 +391,7 @@ const RANGOS = RC.rangosContextoOrden(EST);   // _ord.ctx.rangos tal como lo arm
     { consts: ['PREVIEW_SEG', 'PRICE_TYPES', 'PLANES', 'OPS_SEMANA', 'TAMANO_PCT', 'SPREAD_MAX_PCT'], prefijo: 'let _ord = null; function __setOrd(v) { _ord = v; }', extras: ['__setOrd'] });
     const plan = M.PLANES[E.plan];
     const o = { pre: { proposito: 'entrada' }, broker: E.broker, avisos: [], orden: null, previewIds: null,
-      ctx: { rangos: RANGOS, opsSemana: 0, opsHoy: 0, saldo: 0, saldoBroker: null, antes1030: false, plan, focoHoy: E.foco, expHoyTras1030: null } };
+      ctx: { rangos: RANGOS, opsSemana: 0, opsHoy: 0, saldo: 0, saldoBroker: null, plan, focoHoy: E.foco, expHoyTras1030: null } };
     M.__setOrd(o);
     return { M, reg, nodos, o };
   }

@@ -567,7 +567,13 @@ const P = construir(PURAS, { esc }, { consts: ['VALIDEZ_SENAL_MIN', 'ESTRATEGIAS
         "  if (ctx.spread && ctx.spread.pct != null && ctx.spread.pct >= SPREAD_MAX_PCT) {"],
         ['NO comprar con más de ${SPREAD_MAX_PCT}% (desde', 'NO comprar con ${SPREAD_MAX_PCT}% o más (desde']].reduce((x, [de, a]) => cambiar(x, de, a), t);
       assert(deshacerP3(extraer('avisosOrden')) !== extraer('avisosOrden'), '(v81 P3) el aviso del spread sí cambió');
-      igual(deshacerV76(sinV80(deshacerP3(extraer('avisosOrden')))) === v73SinP33(sinCom(C73.extraer('avisosOrden'))), true, '(v76) avisosOrden: como en la v73 salvo las dos comparaciones normalizadas (catálogo y compañía de hoy), (v80) el aviso del mensual AM, (v81 P33) sin el aviso de las 10:30 y (v81 P3) el spread con más de 10 %');
+      // v82 (Andrés, 21-dic, «quítala de todas partes en la v82»): avisosOrden pierde A PROPÓSITO el aviso «Antes de las 10:30 ET: la
+      // doctrina espera a que el mercado defina» (y el plan por defecto queda sin ventana); con eso deshecho, lo de arriba
+      const deshacerV82 = (t) => [["ventana: null };", "ventana: 'no_antes_1030' };"],
+        ["  if (plan.ventana === 'apertura_15' && ctx.fueraVentana) av.push('Fuera de 9:30–9:45 ET: el Plan 10% identifica el movimiento en los primeros 15 minutos de la apertura');",
+          "  if (plan.ventana === 'apertura_15') {\n    if (ctx.fueraVentana) av.push('Fuera de 9:30–9:45 ET: el Plan 10% identifica el movimiento en los primeros 15 minutos de la apertura');\n  } else if (ctx.antes1030) av.push('Antes de las 10:30 ET: la doctrina espera a que el mercado defina');"]].reduce((x, [de, a]) => { assert(x.includes(de), '(v82) avisosOrden: ' + de.slice(0, 40)); return cambiar(x, de, a); }, t);
+      igual(deshacerV82(deshacerV76(sinV80(deshacerP3(extraer('avisosOrden'))))) === v73SinP33(sinCom(C73.extraer('avisosOrden'))), true, '(v76) avisosOrden: como en la v73 salvo las dos comparaciones normalizadas (catálogo y compañía de hoy), (v80) el aviso del mensual AM, (v81 P33) sin el aviso de las 10:30, (v81 P3) el spread con más de 10 % y (v82) sin «Antes de las 10:30 ET»');
+      assert(!/antes1030|Antes de las 10:30|no_antes_1030/.test(extraer('avisosOrden')), '(v82) …y el aviso «Antes de las 10:30 ET» ya no está');
       assert(!/avisoExpHoy|ya pasaron las 10:30/.test(extraer('avisosOrden')), '(v81 P33) …y el aviso de las 10:30 ya no está');
       assert(/!simboloEnLista\(sym, TICKERS\)/.test(extraer('avisosOrden')) && /!mismoSimbolo\(sym, ctx\.focoHoy\)/.test(extraer('avisosOrden')), '(v76) …que sí cambiaron');
       // v76 (spec78 7, rev jueces): unirOperaciones, sin comentarios y con el bloque de las dos pasadas deshecho, byte a byte la v73

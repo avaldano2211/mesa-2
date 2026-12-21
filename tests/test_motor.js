@@ -731,8 +731,9 @@ async function tramo3() {
     assert(/compra y vende el motor/.test(construir(['plataformaBotonesHtml'], Object.assign({ motorActivo: () => true }, deps)).plataformaBotonesHtml({ plataforma: 'moomoo' }, {}, 'x')), '…encendido: «compra y vende el motor de la Mac»');
     // P33 es lo único que cambia con el interruptor apagado fuera de los ganchos: PLANES sin avisoExpHoy
     const P80 = casa.construir([], {}, { consts: ['PLANES'] }).PLANES, P81 = construir([], {}, { consts: ['PLANES'] }).PLANES;
-    const sinExp = (pl) => JSON.parse(JSON.stringify(pl, (k, v) => k === 'avisoExpHoy' ? undefined : v));
-    igual([sinExp(P80), P80.PLAN_10.avisoExpHoy, 'avisoExpHoy' in P81.PLAN_10], [P81, true, false], 'PLANES = los de la v80 sin avisoExpHoy (P33)');
+    // v82 (Andrés, 21-dic): y el Plan 35% sin la ventana 'no_antes_1030' (la regla «antes de las 10:30» se quitó de toda la app)
+    const sinExp = (pl) => JSON.parse(JSON.stringify(pl, (k, v) => k === 'avisoExpHoy' ? undefined : (k === 'ventana' && v === 'no_antes_1030') ? null : v));
+    igual([sinExp(P80), P80.PLAN_10.avisoExpHoy, 'avisoExpHoy' in P81.PLAN_10, P80.PLAN_35.ventana, P81.PLAN_35.ventana], [P81, true, false, 'no_antes_1030', null], 'PLANES = los de la v80 sin avisoExpHoy (P33) y (v82) sin la ventana de las 10:30 del Plan 35');
   }
   // el módulo entero carga; apagado no hay pestaña ni barra ni reloj del motor
   const M = C.cargarModuloEntero({ src: './app/main.js?v=81' });
@@ -789,6 +790,14 @@ async function tramo3() {
   igual(/NO coloca órdenes de moomoo ni lo hará/.test(FUENTE), false, 'fuera el aviso «la Mesa NO coloca órdenes de moomoo ni lo hará»');
   const A = construir(['textoReglasPlan'], {}, { consts: ['PLANES'] });
   assert(!/10:30/.test(A.textoReglasPlan(A.PLANES.PLAN_10)), 'el resumen del Plan 10 ya no habla de las 10:30');
+  // v82 (Andrés, 21-dic, 02:39 ET, «quítala de todas partes en la v82»): tampoco «antes de las 10:30 la doctrina espera» (Plan 35%)
+  igual([/antesDe1030NY/.test(sinComentarios), /antes1030/.test(sinComentarios), /regla_1030/.test(sinComentarios), /no_antes_1030/.test(sinComentarios),
+    /la doctrina espera/.test(sinComentarios), /regla de las 10:30/.test(sinComentarios), /Antes de las 10:30/i.test(sinComentarios), /espera a las 10:30/.test(sinComentarios)],
+    [false, false, false, false, false, false, false, false], '(v82) ni antesDe1030NY, ni ctx.antes1030, ni payload.regla_1030, ni «no_antes_1030», ni sus textos');
+  assert(!/10:30/.test(A.textoReglasPlan(A.PLANES.PLAN_35)) && !/10:30/.test(A.textoReglasPlan(null)), '(v82) el resumen del Plan 35 ya no dice «espera a las 10:30 ET»');
+  // la única «10:30» que queda en código (fuera de comentarios) son las franjas de estadística de Patrones (no es una regla)
+  const conHora = sinComentarios.split('\n').filter(l => /10:30/.test(l));
+  assert(conHora.length > 0 && conHora.every(l => /PATRONES_FRANJAS|\['10:30–11:30', 630, 690\]/.test(l)), '(v82) «10:30» solo en PATRONES_FRANJAS', conHora.join('\n'));
 }
 C.resumen();
 }

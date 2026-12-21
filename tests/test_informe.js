@@ -157,10 +157,21 @@ const HOY_FIJO = '2026-10-12';   // lunes
     igual([V.ventanaSenalesTxt(en(9, 49)), V.ventanaSenalesTxt(en(14, 0)), V.ventanaSenalesTxt(en(9, 0, '2026-10-10'))], ['', '', ''], 'ya pasó (9:49, 14:00) o fin de semana: nada');
 
     const fakeHoy = () => HOY_FIJO;
-    const M = construir(['tarjetaMercadoAhora', 'antesDe1030NY', 'ventanaSenalesTxt'], { esc, haceCuanto, hoyNY: fakeHoy }, { consts: ['VENTANA_SENALES_MIN'] });
+    const M = construir(['tarjetaMercadoAhora', 'ventanaSenalesTxt'], { esc, haceCuanto, hoyNY: fakeHoy }, { consts: ['VENTANA_SENALES_MIN'] });
     const merc = { symbol: 'MERCADO', sesion: 'regular', actualizado_at: new Date().toISOString(), payload: { fecha_ny: HOY_FIJO, sesion: 'regular', regla_1030: true, avisos_globales: ['FED a las 14:00 <hoy>', 'CPI mañana'] } };
     const hm = M.tarjetaMercadoAhora(merc, null, HOY_FIJO, en(9, 10));
-    assert(/<h3>Mercado ahora<\/h3>/.test(hm) && /Sesión <b[^>]*>regular<\/b>/.test(hm) && /antes de las 10:30 ET<\/b>: la doctrina espera/.test(hm), 'Mercado ahora: la sesión (v63 rev: sin horas fijas) y la regla de las 10:30 del payload MERCADO de hoy', hm);
+    assert(/<h3>Mercado ahora<\/h3>/.test(hm) && /Sesión <b[^>]*>regular<\/b>\./.test(hm), 'Mercado ahora: la sesión (v63 rev: sin horas fijas)', hm);
+    // v82: la regla «antes de las 10:30 la doctrina espera» se quitó de toda la app (Andrés, 21-dic): ni con un MERCADO viejo que aún traiga regla_1030
+    assert(!/10:30|la doctrina espera|no frena/.test(hm), '(v82) Mercado ahora a las 9:10 sin la regla de las 10:30 aunque el payload aún traiga regla_1030: true', hm);
+    {
+      const E = construir(['tarjetaEstadoSistema'], { esc, haceCuanto });
+      const hb = { latido_at: new Date().toISOString(), estado_proceso: 'vivo', sesion: 'regular' };
+      for (const m of [merc, { ...merc, payload: { ...merc.payload, regla_1030: false } }, null]) {
+        const e = E.tarjetaEstadoSistema(hb, m);
+        assert(/<h3>Estado del sistema<\/h3>/.test(e) && /El analista está <b[^>]*>vivo<\/b> · sesión <b[^>]*>regular<\/b>\. <\/div>/.test(e) && !/10:30|Antes de las/.test(e), '(v82) Estado del sistema: sin «Antes de las 10:30 ET.» (ni con regla_1030 true en el payload)', e);
+      }
+      assert(!/10:30|regla_1030/.test(extraer('tarjetaEstadoSistema').replace(/\/\/[^\n]*/g, '')), '(v82) tarjetaEstadoSistema ya no lee regla_1030');
+    }
     assert(/hoy 9:30–9:48 ET<\/b> \(en 20 min\)/.test(hm), 'y la ventana de señales si aún no pasó');
     assert(/Avisos globales:/.test(hm) && /<div>· FED a las 14:00 &lt;hoy&gt;<\/div><div>· CPI mañana<\/div>/.test(hm), 'los avisos globales, todos y escapados');
     const viejo = M.tarjetaMercadoAhora({ ...merc, sesion: 'cerrado', payload: { ...merc.payload, fecha_ny: '2026-10-09' } }, { sesion: 'pre' }, HOY_FIJO, en(14, 0));
@@ -512,27 +523,36 @@ const HOY_FIJO = '2026-10-12';   // lunes
 
     // 8.2 · «Mercado ahora»
     const en = (hh, mm, ymd) => new Date(epochNY(ymd || HOY_FIJO, hh, mm) * 1000);
-    const M = construir(['tarjetaMercadoAhora', 'antesDe1030NY', 'ventanaSenalesTxt'], { esc, haceCuanto, hoyNY: () => HOY_FIJO }, { consts: ['VENTANA_SENALES_MIN', 'PLANES'] });
+    const M = construir(['tarjetaMercadoAhora', 'ventanaSenalesTxt'], { esc, haceCuanto, hoyNY: () => HOY_FIJO }, { consts: ['VENTANA_SENALES_MIN', 'PLANES'] });
     const ahora = new Date().toISOString();
     const merc = (ses, ymd, extra) => ({ symbol: 'MERCADO', sesion: ses, actualizado_at: ahora, payload: Object.assign({ fecha_ny: ymd || HOY_FIJO, sesion: ses, regla_1030: true, avisos_globales: [] }, extra || {}) });
-    // Plan 10 a las 9:35 con regla_1030 true
+    // Plan 10 a las 9:35 (un payload viejo con regla_1030 true no cambia nada: v82)
     const p10 = M.tarjetaMercadoAhora(merc('regular'), null, HOY_FIJO, en(9, 35), M.PLANES.PLAN_10);
-    assert(/regla de las 10:30 \(Plan 35%\): no aplica a tu plan · tu ventana <b[^>]*>9:30–9:45 ET<\/b>/.test(p10) && !/la doctrina espera/.test(p10), 'Plan 10 a las 9:35: «regla de las 10:30 (Plan 35%): no aplica a tu plan · tu ventana 9:30–9:45 ET» (como la hoja de orden), no «la doctrina espera»', p10);
+    assert(/Sesión <b[^>]*>regular<\/b> · tu ventana del Plan 10% <b[^>]*>9:30–9:45 ET<\/b>\./.test(p10), 'Plan 10 a las 9:35: su ventana 9:30–9:45 ET (lo útil se queda)', p10);
     assert(/abierta ahora/.test(p10), 'y la ventana de señales sigue diciéndose');
+    // v82 (Andrés, 21-dic, «quítala de todas partes en la v82»): la regla de las 10:30 no sale en NINGUNA rama
     const p35 = M.tarjetaMercadoAhora(merc('regular'), null, HOY_FIJO, en(9, 35), M.PLANES.PLAN_35);
-    assert(/antes de las 10:30 ET<\/b>: la doctrina espera \(regla de las 10:30\)/.test(p35) && !/no aplica a tu plan/.test(p35), 'Plan 35: la regla de las 10:30 como siempre');
-    assert(/la doctrina espera/.test(M.tarjetaMercadoAhora(merc('regular'), null, HOY_FIJO, en(9, 35))), 'sin plan: como el Plan 35');
+    assert(/Sesión <b[^>]*>regular<\/b>\./.test(p35), 'Plan 35 a las 9:35: solo la sesión (el Plan 35% no tiene hora)', p35);
+    const sinRegla = (h) => !/10:30|1030|la doctrina espera|no frena|no aplica a tu plan|Plan 35%/.test(h);
+    for (const [plan, nom] of [[M.PLANES.PLAN_35, 'Plan 35'], [M.PLANES.PLAN_10, 'Plan 10'], [null, 'sin plan']]) {
+      for (const [hh, mm] of [[8, 0], [9, 35], [10, 15], [10, 29], [10, 30], [11, 0], [15, 0]]) {
+        for (const r1030 of [true, false, undefined]) {
+          const h = M.tarjetaMercadoAhora(merc('regular', null, { regla_1030: r1030 }), null, HOY_FIJO, en(hh, mm), plan);
+          assert(sinRegla(h), `(v82) Mercado ahora ${nom} ${hh}:${dosD(mm)} (regla_1030 ${r1030}): sin la regla de las 10:30`, h);
+        }
+      }
+    }
     // feriado NYSE: Thanksgiving 2026-11-26 (jueves), MERCADO de hoy con sesión «cerrado» y regla_1030 true
     const TG = '2026-11-26';
     for (const [hh, mm] of [[8, 30], [9, 0], [9, 35]]) {
       const h = M.tarjetaMercadoAhora(merc('cerrado', TG), null, TG, en(hh, mm, TG), M.PLANES.PLAN_35);
-      assert(/mercado cerrado hoy: sin ventana de señales/.test(h) && !/ventana de señales:|abierta ahora|Próxima ventana|la doctrina espera/.test(h), `feriado ${hh}:${dosD(mm)} ET: «mercado cerrado hoy: sin ventana de señales», sin «Próxima ventana: hoy 9:30–9:48» ni «la doctrina espera»`, h);
+      assert(/Sesión <b[^>]*>mercado cerrado<\/b> · mercado cerrado hoy: sin ventana de señales\./.test(h) && !/ventana de señales:|abierta ahora|Próxima ventana|la doctrina espera|10:30/.test(h), `feriado ${hh}:${dosD(mm)} ET: «mercado cerrado hoy: sin ventana de señales», sin «Próxima ventana: hoy 9:30–9:48» ni la regla de las 10:30`, h);
     }
     assert(/mercado cerrado hoy/.test(M.tarjetaMercadoAhora(merc('cerrado', TG), null, TG, en(9, 0, TG), M.PLANES.PLAN_10)) && !/no aplica a tu plan/.test(M.tarjetaMercadoAhora(merc('cerrado', TG), null, TG, en(9, 0, TG), M.PLANES.PLAN_10)), 'feriado con el Plan 10: también «mercado cerrado hoy»');
-    // sábado antes de las 10:30
+    // sábado por la mañana
     const SAB = '2026-10-10';
     const sab = M.tarjetaMercadoAhora(merc('cerrado', SAB), null, SAB, en(9, 0, SAB), M.PLANES.PLAN_35);
-    assert(/mercado cerrado hoy/.test(sab) && !/la doctrina espera/.test(sab), 'sábado 9:00: tampoco «la doctrina espera»', sab);
+    assert(/mercado cerrado hoy/.test(sab) && !/la doctrina espera|10:30/.test(sab), 'sábado 9:00: tampoco la regla de las 10:30', sab);
     // sin MERCADO de hoy: un latido FRESCO que dice cerrado vale; uno VIEJO no declara cerrado el día
     const fresco = M.tarjetaMercadoAhora(null, { sesion: 'cerrado', latido_at: ahora }, TG, en(9, 0, TG), null);
     assert(/mercado cerrado hoy/.test(fresco) && !/Próxima ventana/.test(fresco), 'latido fresco «cerrado» (sin MERCADO de hoy): mercado cerrado hoy');
