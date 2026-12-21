@@ -10968,6 +10968,14 @@ function spreadPct(bid, ask) {
   if (!(ask > 0) || !(bid >= 0) || bid > ask) return null;
   return (ask - bid) / ask * 100;
 }
+// v81 (spec83 P3, aceptada por Andrés): el aviso salta con MÁS de 10 % sobre el ask, igual que el motor
+// (`(ask − bid) × 100 > 10 × ask` en centavos enteros); con 10 % exacto ya no avisa. En centavos para que
+// 0.90/1.00 no dé 9,999… o 10,000…1 según el redondeo del float.
+function spreadAlto(bid, ask) {
+  const b = Math.round(Number(bid) * 100), a = Math.round(Number(ask) * 100);
+  if (!(a > 0) || !(b >= 0) || b > a) return false;
+  return (a - b) * 100 > SPREAD_MAX_PCT * a;
+}
 // bid/ask del contrato que hay en el formulario, leídos de la cadena en vivo
 function spreadDeForm(f, cadena) {
   if (!f || !cadena || !Array.isArray(cadena.filas) || f.tipo === 'EQ') return null;
@@ -11149,8 +11157,9 @@ function avisosOrden(f, ctx) {
     const costo = precio * qty * (esOpt ? 100 : 1), tope = saldo * plan.tamanoMaxPct / 100;
     if (costo > tope) av.push(`Costo ${usd(costo)}: más del ${plan.tamanoMaxPct}% de la cuenta (${usd(tope)})`);
   }
-  if (ctx.spread && ctx.spread.pct != null && ctx.spread.pct >= SPREAD_MAX_PCT) {
-    av.push(`Spread bid/ask $${(ctx.spread.bid * 100).toFixed(0)}→$${(ctx.spread.ask * 100).toFixed(0)} = ${ctx.spread.pct.toFixed(0)}%: la academia dice NO comprar con ${SPREAD_MAX_PCT}% o más (desde la compra vas en negativo)`);
+  if (ctx.spread && ctx.spread.pct != null && (ctx.spread.bid != null && ctx.spread.ask != null
+      ? spreadAlto(ctx.spread.bid, ctx.spread.ask) : ctx.spread.pct > SPREAD_MAX_PCT)) {
+    av.push(`Spread bid/ask $${(ctx.spread.bid * 100).toFixed(0)}→$${(ctx.spread.ask * 100).toFixed(0)} = ${ctx.spread.pct.toFixed(0)}%: la academia dice NO comprar con más de ${SPREAD_MAX_PCT}% (desde la compra vas en negativo)`);
   }
   if (plan.ventana === 'apertura_15') {
     if (ctx.fueraVentana) av.push('Fuera de 9:30–9:45 ET: el Plan 10% identifica el movimiento en los primeros 15 minutos de la apertura');
@@ -11741,7 +11750,7 @@ function pintarCadena() {
       const precio = (o.bid != null && o.ask != null) ? `${o.bid.toFixed(2)}/${o.ask.toFixed(2)}` : (o.last != null ? o.last.toFixed(2) : '—');
       const dl = o.delta != null ? ` <small>δ${Math.abs(o.delta).toFixed(2)}</small>` : '';
       const sp = spreadPct(o.bid, o.ask);
-      const spTxt = (sp != null && sp >= SPREAD_MAX_PCT) ? ` <small class="sp">▲${sp.toFixed(0)}%</small>` : '';
+      const spTxt = (sp != null && spreadAlto(o.bid, o.ask)) ? ` <small class="sp">▲${sp.toFixed(0)}%</small>` : '';
       return `<td class="cel${cls}" onclick="MZ.cadenaElegir('${lado}',${strike},${o.ask != null ? o.ask : 'null'},${o.bid != null ? o.bid : 'null'})">${precio}${dl}${spTxt}</td>`;
     };
     const lineaAtm = spot != null ? `<tr class="atm-linea"><td colspan="3"><span>ATM · $${spot.toFixed(2)}</span></td></tr>` : '';
@@ -11753,7 +11762,7 @@ function pintarCadena() {
     }
     if (!lineaPuesta) filas.push(lineaAtm);
     h += `<table><thead><tr><th style="color:var(--verde)">▲ CALL bid/ask</th><th>strike</th><th style="color:var(--rojo)">▼ PUT bid/ask</th></tr></thead><tbody>${filas.join('')}</tbody></table>
-      <div class="fresco leyenda" style="margin-top:5px"><span class="sw itm"></span> in the money · <span class="sw otm"></span> out of the money · <span style="color:var(--oro);font-weight:700">━</span> at the money${spot != null ? ' $' + spot.toFixed(2) : ''} · <span class="sw rango"></span> prima en rango${rangoTxt} · <span style="color:var(--rojo);font-weight:700">▲</span> spread ≥${SPREAD_MAX_PCT}% (no comprar)</div>
+      <div class="fresco leyenda" style="margin-top:5px"><span class="sw itm"></span> in the money · <span class="sw otm"></span> out of the money · <span style="color:var(--oro);font-weight:700">━</span> at the money${spot != null ? ' $' + spot.toFixed(2) : ''} · <span class="sw rango"></span> prima en rango${rangoTxt} · <span style="color:var(--rojo);font-weight:700">▲</span> spread de más de ${SPREAD_MAX_PCT}% (no comprar)</div>
       <div class="fresco" style="margin-top:3px">toca un precio para llenar la orden · vence ${esc(_ord.cadenaExp || '')} · ${esc(horaNY(_ord.cadenaTs))}</div>`;
   }
   box.innerHTML = h + '</div>';

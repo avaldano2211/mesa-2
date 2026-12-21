@@ -144,7 +144,7 @@ const planMod = (sesion, almacen) => construir(['planActivo', 'planFilaCache', '
 {
   // v76 (spec78 7): el catálogo y la compañía de hoy se comparan con simboloEnLista / mismoSimbolo (SPXW = SPX)
   const V76S = ['simboloEnLista', 'mismoSimbolo'].filter(n => { try { C.extraer(n); return true; } catch (_) { return false; } }).concat(['normSimboloSenal']);
-  const A = construir(['avisosOrden', 'semaforoRango', 'rangoValido', 'requiereOverride'].concat(V76S), { usd }, { consts: ['PLANES', 'TICKERS', 'OPS_SEMANA', 'TAMANO_PCT', 'SPREAD_MAX_PCT'] });
+  const A = construir(['spreadAlto', 'avisosOrden', 'semaforoRango', 'rangoValido', 'requiereOverride'].concat(V76S), { usd }, { consts: ['PLANES', 'TICKERS', 'OPS_SEMANA', 'TAMANO_PCT', 'SPREAD_MAX_PCT'] });
   const P35 = A.PLANES.PLAN_35, P10 = A.PLANES.PLAN_10;
   const f = (x) => Object.assign({ symbol: 'AAPL', tipo: 'CALL', accion: 'compra', strike: 230, expiracion: '2026-10-02', cantidad: 1, priceType: 'LIMIT', limitPrice: 0.5, orderTerm: 'DAY' }, x || {});
   igual(A.avisosOrden(f(), { plan: P35 }), [], 'una compra normal en un ticker de la lista no avisa nada');
@@ -184,8 +184,18 @@ const planMod = (sesion, almacen) => construir(['planActivo', 'planFilaCache', '
   // rango óptimo y spread (en los dos planes)
   assert(/Prima \$200 FUERA del rango óptimo \$35–\$90/.test(A.avisosOrden(f({ limitPrice: 2 }), { plan: P35, rango: { lo: 35, hi: 90 } })[0]), 'prima fuera del rango óptimo: aviso');
   igual(A.avisosOrden(f({ limitPrice: 0.95 }), { plan: P35, rango: { lo: 35, hi: 90 } }), [], 'en el borde (15%) no avisa: eso es semáforo amarillo, no rojo');
-  assert(/Spread bid\/ask \$100→\$114 = 12%/.test(A.avisosOrden(f(), { plan: P35, spread: { bid: 1, ask: 1.14, pct: 12.28 } })[0]), 'spread del 10% o más: aviso');
+  assert(/Spread bid\/ask \$100→\$114 = 12%/.test(A.avisosOrden(f(), { plan: P35, spread: { bid: 1, ask: 1.14, pct: 12.28 } })[0]), 'spread de más del 10%: aviso');
   igual(A.avisosOrden(f(), { plan: P35, spread: { bid: 1, ask: 1.05, pct: 4.8 } }), [], 'spread pequeño: sin aviso');
+  // v81 (spec83 P3, aceptada): «más de 10 %» sobre el ask, como el motor; con 10 % exacto ya NO avisa
+  igual(A.avisosOrden(f(), { plan: P35, spread: { bid: 0.9, ask: 1, pct: (1 - 0.9) / 1 * 100 } }), [], 'P3: 0.90/1.00 = 10% exacto: sin aviso (el motor compra con 10 % exacto)');
+  igual(A.avisosOrden(f(), { plan: P10, focoHoy: 'AAPL', spread: { bid: 4.5, ask: 5, pct: (5 - 4.5) / 5 * 100 } }), [], 'P3: 4.50/5.00 = 10% exacto: sin aviso en el Plan 10 tampoco (antes avisaba: ≥ 10)');
+  igual(A.avisosOrden(f(), { plan: P35, spread: { bid: 0.18, ask: 0.2, pct: (0.2 - 0.18) / 0.2 * 100 } }), [], 'P3: 0.18/0.20 = 10% exacto aunque el float dé 10,000…09: sin aviso (se mide en centavos)');
+  igual(A.avisosOrden(f(), { plan: P35, spread: { bid: 1.3, ask: 1.44, pct: (1.44 - 1.3) / 1.44 * 100 } }), [], 'P3: el ejemplo 1.30/1.44 (9,7 % sobre el ask): sin aviso');
+  const sp11 = A.avisosOrden(f(), { plan: P35, spread: { bid: 0.89, ask: 1, pct: 11 } });
+  igual(sp11.length, 1, 'P3: 0.89/1.00 = 11%: aviso');
+  assert(/NO comprar con más de 10%/.test(sp11[0]) && !/o más/.test(sp11[0]), 'P3: el texto dice «con más de 10%», no «10% o más»');
+  igual([A.spreadAlto(0.9, 1), A.spreadAlto(0.89, 1), A.spreadAlto(1.3, 1.44), A.spreadAlto(1.29, 1.44), A.spreadAlto(3.6, 4), A.spreadAlto(3.59, 4), A.spreadAlto(1, 0.9), A.spreadAlto(0, 1), A.spreadAlto(1, 0)],
+    [false, true, false, true, false, true, false, true, false], 'P3: spreadAlto en centavos: 10 % exacto no; un centavo más sí; bid > ask o sin ask no; bid 0 es 100 % (como spreadPct)');
   igual(A.avisosOrden(f({ symbol: 'QQQ', limitPrice: 2, cantidad: 30 }), { plan: P10, opsHoy: 1, saldoBroker: 10000, fueraVentana: true, expHoyTras1030: HOY }).length, 5, 'los avisos se acumulan: ticker, cupo, compañía, tamaño y ventana');
   assert(A.requiereOverride(['x']) === true && A.requiereOverride([]) === false && A.requiereOverride(null) === false, 'requiereOverride: solo con avisos');
 }

@@ -561,7 +561,13 @@ const P = construir(PURAS, { esc }, { consts: ['VALIDEZ_SENAL_MIN', 'ESTRATEGIAS
       // se quitó en toda la app); se quita ese bloque de la v73 y lo demás sigue byte a byte
       const BLQ_P33 = "\n  if (plan.avisoExpHoy && esOpt && ctx.expHoyTras1030 && String(f.expiracion || '') === String(ctx.expHoyTras1030)) {\n    av.push('Vence hoy y ya pasaron las 10:30 ET: la doctrina compra la siguiente fecha de expiración');\n  }";
       const v73SinP33 = (t) => { assert(t.includes(BLQ_P33), '(v81 P33) el bloque del aviso de las 10:30 estaba en la v73'); return t.split(BLQ_P33).join(''); };
-      igual(deshacerV76(sinV80(extraer('avisosOrden'))) === v73SinP33(sinCom(C73.extraer('avisosOrden'))), true, '(v76) avisosOrden: como en la v73 salvo las dos comparaciones normalizadas (catálogo y compañía de hoy), (v80) el aviso del mensual AM y (v81 P33) sin el aviso de las 10:30');
+      // v81 (spec83 P3, aceptada): el aviso del spread salta con MÁS de 10 % (en centavos, spreadAlto) y su texto dice «con más
+      // de 10%»; con esas dos cosas deshechas, lo de arriba
+      const deshacerP3 = (t) => [["  if (ctx.spread && ctx.spread.pct != null && (ctx.spread.bid != null && ctx.spread.ask != null\n      ? spreadAlto(ctx.spread.bid, ctx.spread.ask) : ctx.spread.pct > SPREAD_MAX_PCT)) {",
+        "  if (ctx.spread && ctx.spread.pct != null && ctx.spread.pct >= SPREAD_MAX_PCT) {"],
+        ['NO comprar con más de ${SPREAD_MAX_PCT}% (desde', 'NO comprar con ${SPREAD_MAX_PCT}% o más (desde']].reduce((x, [de, a]) => cambiar(x, de, a), t);
+      assert(deshacerP3(extraer('avisosOrden')) !== extraer('avisosOrden'), '(v81 P3) el aviso del spread sí cambió');
+      igual(deshacerV76(sinV80(deshacerP3(extraer('avisosOrden')))) === v73SinP33(sinCom(C73.extraer('avisosOrden'))), true, '(v76) avisosOrden: como en la v73 salvo las dos comparaciones normalizadas (catálogo y compañía de hoy), (v80) el aviso del mensual AM, (v81 P33) sin el aviso de las 10:30 y (v81 P3) el spread con más de 10 %');
       assert(!/avisoExpHoy|ya pasaron las 10:30/.test(extraer('avisosOrden')), '(v81 P33) …y el aviso de las 10:30 ya no está');
       assert(/!simboloEnLista\(sym, TICKERS\)/.test(extraer('avisosOrden')) && /!mismoSimbolo\(sym, ctx\.focoHoy\)/.test(extraer('avisosOrden')), '(v76) …que sí cambiaron');
       // v76 (spec78 7, rev jueces): unirOperaciones, sin comentarios y con el bloque de las dos pasadas deshecho, byte a byte la v73

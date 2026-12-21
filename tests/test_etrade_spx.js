@@ -117,7 +117,7 @@ const V80J = ['fechaMensualAmPosible', 'claveCarteraOtraRaiz'].filter(tiene);
   // ════════ 4. pintarCadena por E*TRADE ════════
   const pint = (sym, broker, extra) => {
     const nodos = { '#oCadena': nodo(), '#oSym': nodo({ value: sym }) };
-    const M = construir(['pintarCadena', 'enRangoCadena', 'spreadPct', 'rangoDeCtx', 'filaTablaRango', 'rangoValido', 'normSimboloSenal'], {
+    const M = construir(['spreadAlto', 'pintarCadena', 'enRangoCadena', 'spreadPct', 'rangoDeCtx', 'filaTablaRango', 'rangoValido', 'normSimboloSenal'], {
       $: (s) => nodos[s] || null, leerFormOrden: () => ({ symbol: sym, tipo: 'CALL', accion: 'compra', strike: '6985', expiracion: '2026-12-18' }), esc, BROKER_NOMBRE, horaNY: () => '10:31' },
     { consts: ['SPREAD_MAX_PCT', 'RANGOS_TABLA'], prefijo: 'let _ord = null; function __setOrd(v) { _ord = v; }', extras: ['__setOrd'] });
     M.__setOrd(Object.assign({ broker, ctx: { rangos: RANGOS }, orden: null, cadenaClave: sym + '|2026-12-18', cadenaSym: sym, cadenaExp: '2026-12-18', cadenaTs: 0, cadenaErr: null, vencs: [{ ymd: '2026-12-18', tipo: 'MONTHLY' }],
@@ -227,7 +227,7 @@ const V80J = ['fechaMensualAmPosible', 'claveCarteraOtraRaiz'].filter(tiene);
     [true, false, false, false, true, false, false], 'Schwab: «SPX» con la fecha en la lista filtrada de la raíz SPX → mensual AM; sin optionRoots (nada filtrado) o con la lista de SPXW, solo si la cadena de «SPX» trae contratos; venta o SPXW no');
 
     // avisosOrden: el aviso y el override
-    const A = construir(['avisosOrden', 'semaforoRango', 'requiereOverride', 'normSimboloSenal', 'rangoValido', 'componerRango', 'simboloEnLista', 'mismoSimbolo'],
+    const A = construir(['spreadAlto', 'avisosOrden', 'semaforoRango', 'requiereOverride', 'normSimboloSenal', 'rangoValido', 'componerRango', 'simboloEnLista', 'mismoSimbolo'],
       { usd: C.usd, TICKERS: ['AAPL', 'TSLA', 'SPX'] }, { consts: ['PLANES', 'OPS_SEMANA', 'TAMANO_PCT', 'SPREAD_MAX_PCT'] });
     const P35 = A.PLANES.PLAN_35;
     const fo = (x) => Object.assign({ symbol: 'SPX', tipo: 'CALL', accion: 'compra', strike: '6985', expiracion: '2026-12-18', cantidad: '1', priceType: 'LIMIT', limitPrice: '5.00' }, x || {});
@@ -251,7 +251,7 @@ const V80J = ['fechaMensualAmPosible', 'claveCarteraOtraRaiz'].filter(tiene);
         if (cadena[0][0] === 'insert') { reg.inserts.push(cadena[0][1][0]); return { data: { id: 500 + reg.inserts.length }, error: null }; }
         return { data: [], error: null };
       });
-      const M = construir(['ordenPreview', 'pintarAvisosOrden', 'avisosOrden', 'mensualAmDeOrden', 'leerFormOrden', 'validarOrden', 'requiereOverride', 'propositoDe', 'construirOrden', 'clientOrderIdNuevo',
+      const M = construir(['spreadAlto', 'ordenPreview', 'pintarAvisosOrden', 'avisosOrden', 'mensualAmDeOrden', 'leerFormOrden', 'validarOrden', 'requiereOverride', 'propositoDe', 'construirOrden', 'clientOrderIdNuevo',
         'semaforoRango', 'mensajeError', 'etError', 'filaOrdenDe', 'recortarJson', 'textoBotonPreview', 'rangoDeCtx', 'filaTablaRango', 'simboloEnLista', 'mismoSimbolo', 'normSimboloSenal', 'rangoValido', 'componerRango'],
       { $: (q) => nodos[q] || null, esc, usd: C.usd, BROKER_NOMBRE, TICKERS: ['AAPL', 'TSLA', 'SPX'], pintarContraOrden: () => {}, spreadDeForm: () => null, fueraVentanaNY: () => false,
         ordenPreviewSchwab: async (fm, av) => { reg.schwab.push({ symbol: fm.symbol, av }); }, etCreds: () => ({ token: 't', token_secret: 's' }), etDiaVencido: () => false,
@@ -461,7 +461,7 @@ const V80J = ['fechaMensualAmPosible', 'claveCarteraOtraRaiz'].filter(tiene);
     // C3 y X3: pintarCadena según la acción del formulario
     const pintF = (sym, broker, accion, extra, exp) => {
       const nodos = { '#oCadena': nodo(), '#oSym': nodo({ value: sym }) };
-      const M = construir(['pintarCadena', 'enRangoCadena', 'spreadPct', 'rangoDeCtx', 'filaTablaRango', 'rangoValido', 'normSimboloSenal'], {
+      const M = construir(['spreadAlto', 'pintarCadena', 'enRangoCadena', 'spreadPct', 'rangoDeCtx', 'filaTablaRango', 'rangoValido', 'normSimboloSenal'], {
         $: (s) => nodos[s] || null, leerFormOrden: () => ({ symbol: sym, tipo: 'CALL', accion, strike: '6985', expiracion: exp || '2026-12-18' }), esc, BROKER_NOMBRE, horaNY: () => '10:31' },
       { consts: ['SPREAD_MAX_PCT', 'RANGOS_TABLA'], prefijo: 'let _ord = null; function __setOrd(v) { _ord = v; }', extras: ['__setOrd'] });
       M.__setOrd(Object.assign({ broker, ctx: { rangos: RANGOS }, orden: null, cadenaClave: sym + '|' + (exp || '2026-12-18'), cadenaSym: sym, cadenaExp: exp || '2026-12-18', cadenaTs: 0, cadenaErr: null, vencs: [],
@@ -510,7 +510,7 @@ const V80J = ['fechaMensualAmPosible', 'claveCarteraOtraRaiz'].filter(tiene);
         return { data: null, error: null };
       });
       let M = null;
-      M = construir(['ordenPreview', 'ordenPlace', 'pintarAvisosOrden', 'avisosOrden', 'mensualAmDeOrden', 'leerFormOrden', 'validarOrden', 'requiereOverride', 'propositoDe', 'construirOrden', 'clientOrderIdNuevo',
+      M = construir(['spreadAlto', 'ordenPreview', 'ordenPlace', 'pintarAvisosOrden', 'avisosOrden', 'mensualAmDeOrden', 'leerFormOrden', 'validarOrden', 'requiereOverride', 'propositoDe', 'construirOrden', 'clientOrderIdNuevo',
         'semaforoRango', 'mensajeError', 'etError', 'filaOrdenDe', 'recortarJson', 'textoBotonPreview', 'rangoDeCtx', 'filaTablaRango', 'simboloEnLista', 'mismoSimbolo', 'normSimboloSenal', 'rangoValido', 'componerRango'],
       { $: (q) => nodos[q] || null, esc, usd: C.usd, BROKER_NOMBRE, TICKERS: ['AAPL', 'TSLA', 'SPX'], pintarContraOrden: () => {}, spreadDeForm: () => null, fueraVentanaNY: () => false,
         ordenPreviewSchwab: async (fm) => { reg.swPrev++; Object.assign(M.__o(), { f: fm, orden: { schwab: 1 }, previewIds: [{ local: true }], filaId: 9, caduca: Date.now() + 60000 }); },

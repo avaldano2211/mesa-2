@@ -91,7 +91,7 @@ const RANGOS = RC.rangosContextoOrden(EST);   // _ord.ctx.rangos tal como lo arm
     const campos = Object.assign({ oSym: 'SPXW', oTipo: 'CALL', oAcc: 'compra', oStrike: '5800', oExp: '2026-12-18', oQty: '1', oTerm: 'DAY', oPt: 'LIMIT', oPrecio: '7.00' }, valores || {});
     const nodos = { '#oRango': nodo(), '#oAvisos': nodo(), '#oCadena': nodo(), '#oOverride': { checked: false } };
     Object.keys(campos).forEach(k => { nodos['#' + k] = nodo({ value: campos[k] }); });
-    const M = construir(['pintarRangoOrden', 'pintarAvisosOrden', 'pintarCadena', 'leerFormOrden', 'textoRangoOrden', 'bandaDelDia', 'avisosOrden', 'semaforoRango',
+    const M = construir(['spreadAlto', 'pintarRangoOrden', 'pintarAvisosOrden', 'pintarCadena', 'leerFormOrden', 'textoRangoOrden', 'bandaDelDia', 'avisosOrden', 'semaforoRango',
       'enRangoCadena', 'spreadPct'].concat(BASE, V76, V76S, V80),
     { $: (s) => nodos[s] || null, esc, BROKER_NOMBRE, fmtFechaNY, usd: C.usd, diaSemanaNY: () => 1, horaNY: () => '10:31', pintarContraOrden: () => {}, spreadDeForm: () => null, fueraVentanaNY: () => false },
     { consts: ['RANGOS_TABLA', 'RANGOS_TABLA_ANALISIS', 'DIAS_ES', 'PLANES', 'TICKERS', 'OPS_SEMANA', 'TAMANO_PCT', 'SPREAD_MAX_PCT'],
@@ -340,7 +340,7 @@ const RANGOS = RC.rangosContextoOrden(EST);   // _ord.ctx.rangos tal como lo arm
     }
   }
   {
-    const A = construir(['avisosOrden', 'semaforoRango', 'requiereOverride'].concat(BASE, V76S), { usd: C.usd, TICKERS: CAT },
+    const A = construir(['spreadAlto', 'avisosOrden', 'semaforoRango', 'requiereOverride'].concat(BASE, V76S), { usd: C.usd, TICKERS: CAT },
       { consts: ['PLANES', 'OPS_SEMANA', 'TAMANO_PCT', 'SPREAD_MAX_PCT'] });
     const P35 = A.PLANES.PLAN_35, P10 = A.PLANES.PLAN_10;
     const f = (x) => Object.assign({ symbol: 'SPXW', tipo: 'CALL', accion: 'compra', strike: 5800, expiracion: '2026-12-18', cantidad: 1, priceType: 'LIMIT', limitPrice: 5, orderTerm: 'DAY' }, x || {});
@@ -366,7 +366,7 @@ const RANGOS = RC.rangosContextoOrden(EST);   // _ord.ctx.rangos tal como lo arm
     igual(A.avisosOrden(f(), { plan: P10, focoHoy: 'SPX', opsHoy: 1 }), ['Sería la 2ª operación del día (plan: 1 al día)'], 'SPXW con SPX de compañía y ya una operación hoy: SOLO el cupo del día (regla de verdad)');
     igual(A.avisosOrden(f({ limitPrice: 7 }), { plan: P10, focoHoy: 'SPX', rango: { lo: 400, hi: 600 } }), ['Prima $700 FUERA del rango óptimo $400–$600 — así se perdió en agosto'], 'SPXW a 7.00 con SPX de compañía: SOLO el rango (el de SPX)');
     // con el catálogo de respaldo (sin SPX) SPXW sí está fuera, y el aviso nombra SPXW
-    const R = construir(['avisosOrden', 'semaforoRango', 'requiereOverride'].concat(BASE, V76S), { usd: C.usd }, { consts: ['PLANES', 'TICKERS', 'OPS_SEMANA', 'TAMANO_PCT', 'SPREAD_MAX_PCT'] });
+    const R = construir(['spreadAlto', 'avisosOrden', 'semaforoRango', 'requiereOverride'].concat(BASE, V76S), { usd: C.usd }, { consts: ['PLANES', 'TICKERS', 'OPS_SEMANA', 'TAMANO_PCT', 'SPREAD_MAX_PCT'] });
     igual(R.avisosOrden(f(), { plan: R.PLANES.PLAN_35 }), ['SPXW no está en tus 5 tickers (AAPL, TSLA, NVDA, SPY, META)'], 'catálogo de respaldo (sin SPX): «SPXW no está en tus 5 tickers» sigue, con SPXW tal cual');
   }
 
@@ -381,7 +381,7 @@ const RANGOS = RC.rangosContextoOrden(EST);   // _ord.ctx.rangos tal como lo arm
       if (cadena[0][0] === 'insert') { reg.inserts.push(cadena[0][1][0]); return { data: { id: 500 + reg.inserts.length }, error: null }; }
       return { data: [], error: null };
     });
-    const M = construir(['ordenPreview', 'pintarAvisosOrden', 'avisosOrden', 'leerFormOrden', 'validarOrden', 'requiereOverride', 'propositoDe', 'construirOrden', 'clientOrderIdNuevo',
+    const M = construir(['spreadAlto', 'ordenPreview', 'pintarAvisosOrden', 'avisosOrden', 'leerFormOrden', 'validarOrden', 'requiereOverride', 'propositoDe', 'construirOrden', 'clientOrderIdNuevo',
       'semaforoRango', 'mensajeError', 'etError', 'filaOrdenDe', 'recortarJson', 'textoBotonPreview'].concat(BASE, V76, V76S, V80),
     { $: (q) => nodos[q] || null, esc, usd: C.usd, BROKER_NOMBRE, TICKERS: E.tickers, pintarContraOrden: () => {}, spreadDeForm: () => null, fueraVentanaNY: () => false,
       ordenPreviewSchwab: async (f, av) => { reg.schwab.push({ symbol: f.symbol, av }); }, etCreds: () => ({ token: 't', token_secret: 's' }), etDiaVencido: () => false,
@@ -494,7 +494,7 @@ const RANGOS = RC.rangosContextoOrden(EST);   // _ord.ctx.rangos tal como lo arm
     const tarjeta = F.tarjetaPlanDia(F.PLANES.PLAN_10, r1.ops, HOY, { symbol_foco: 'SPX', foco_fecha: HOY });
     assert(/>1 \/ 1</.test(tarjeta) && !/>2 \/ 1</.test(tarjeta), 'Copiloto: «Plan del día 1 / 1» (no 2 / 1)', (/\d+ \/ \d+/.exec(tarjeta) || [''])[0]);
     const opsHoy = r1.ops.filter(p => (p.abierta_fecha_ny || '') === HOY).length;
-    const A = construir(['avisosOrden', 'semaforoRango', 'requiereOverride'].concat(BASE, V76S), { usd: C.usd, TICKERS: CAT }, { consts: ['PLANES', 'OPS_SEMANA', 'TAMANO_PCT', 'SPREAD_MAX_PCT'] });
+    const A = construir(['spreadAlto', 'avisosOrden', 'semaforoRango', 'requiereOverride'].concat(BASE, V76S), { usd: C.usd, TICKERS: CAT }, { consts: ['PLANES', 'OPS_SEMANA', 'TAMANO_PCT', 'SPREAD_MAX_PCT'] });
     igual(A.avisosOrden({ symbol: 'SPXW', tipo: 'CALL', accion: 'compra', strike: 5800, expiracion: '2026-12-18', cantidad: 1, priceType: 'LIMIT', limitPrice: 5, orderTerm: 'DAY' },
       { plan: A.PLANES.PLAN_10, focoHoy: 'SPX', opsHoy }), ['Sería la 2ª operación del día (plan: 1 al día)'], 'la orden siguiente: «Sería la 2ª operación del día» (no la 3ª)');
 
