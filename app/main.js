@@ -180,8 +180,11 @@ window.addEventListener('hashchange', ruta);
 // la Mesa instalada como app en la Mac y en el iPhone). Hasta la v81 la Mesa se RECARGABA SOLA en cuanto no había un cuadro,
 // una orden, una salida ni un texto a medias, y solo si algo la frenaba salía una franja discreta: Andrés no se enteraba.
 // Ahora, con la app abierta, NO se recarga sola nunca:
-//   · sale un AVISO fijo arriba, en todas las pestañas y por encima de un cuadro abierto (que se aparta para no quedar
-//     tapado): «Hay una versión nueva de la Mesa (v82). Tienes la v81.» con «Actualizar» y ✕.
+//   · sale un AVISO fijo arriba del todo, en todas las pestañas y por encima de un cuadro abierto: «Hay una versión nueva de
+//     la Mesa (v82). Tienes la v81.» con «Actualizar» y ✕. La página entera (cabecera incluida), el cuadro abierto y las
+//     tarjetas de señal bajan su alto: no tapa nada en reposo; con la página desplazada, lo que se ve no salta; un toque en
+//     «Actualizar» en los 0,8 s después de salir no cuenta (iba a lo de debajo). ⚙ Tu cuenta lleva también «Actualizar a la
+//     vNN» (tras ✕ no había dónde tocar). (juez v82)
 //   · ✕ lo oculta, pero vuelve a salir al volver a la app (visibilitychange, focus, pageshow) o a los 30 min mientras siga
 //     pendiente (y enseguida si se publica OTRA).
 //   · «Actualizar» (actualizarAhora) es el toque de Andrés: recarga aunque haya un cuadro o un texto (los pierde a sabiendas),
@@ -198,6 +201,7 @@ const VERSION_RECARGA_TOPE_MS = 1500;            // v82: «Actualizar» espera a
 const VERSION_RECARGA_K = 'mz_recarga_version';  // sessionStorage: { v, ts, avisada? } de la última recarga por versión nueva
 const VERSION_RECARGA_VENTANA_MS = 10 * 60000;   // «atascada»: ya se recargó por esa versión hace < 10 min y sigue la vieja
 const VERSION_VISTA_K = 'mz_version_vista';      // v82, localStorage: la última versión que corrió en este aparato
+const VERSION_TOQUE_MIN_MS = 800;                // v82 (juez): un toque en «Actualizar» antes de 0,8 s de salir el aviso no cuenta (iba a lo de debajo)
 function versionPublicada(html) {
   const m = /app\/main\.js\?v=(\d+)/.exec(String(html || ''));
   return m ? Number(m[1]) : 0;
@@ -303,8 +307,8 @@ function avisarVersionNueva() {
   if (_verEstado.oculta === v && Date.now() < _verEstado.ocultaHasta) { pintarVersionCab(); return; }
   franjaVersion(estado);
 }
-// v66 · El aviso de arriba, debajo de la cabecera (no tapa ⚙ ni la calculadora) y encima de un cuadro abierto (z-index sobre
-// .modal), y la marca de la cabecera. estado: 'nueva', 'atascada' o '' (lo quita). v82: más visible (ya no es «discreto»:
+// v66 · El aviso de arriba, encima de un cuadro abierto (z-index sobre .modal), y la marca de la cabecera. v82 (juez): barra fija
+// arriba del todo y la página entera baja su alto (marcarFranjaVersion): no tapa ⚙, la calculadora ni la primera tarjeta. estado: 'nueva', 'atascada' o '' (lo quita). v82: más visible (ya no es «discreto»:
 // es EL aviso), con la versión que corre y la nueva, y «Actualizar» siempre (si no se puede, el toque lo dice).
 function franjaVersion(estado) {
   let el = $('#verNueva');
@@ -314,26 +318,47 @@ function franjaVersion(estado) {
   const sub = estado === 'atascada' ? `Sigue cargando la v${VERSION_APP}.` : `Tienes la v${VERSION_APP}.`;
   const html = `<span><b>${esc(titulo)}</b> ${esc(sub)}</span><button type="button" onclick="MZ.actualizarAhora()">Actualizar</button>` +
     `<button type="button" class="vercerrar" onclick="MZ.ocultarFranjaVersion()" aria-label="Ocultar este aviso">✕</button>`;
-  if (!el) { el = document.createElement('div'); el.id = 'verNueva'; el.className = 'vernueva'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
+  if (!el) {
+    el = document.createElement('div'); el.id = 'verNueva'; el.className = 'vernueva'; el.setAttribute('role', 'status'); document.body.appendChild(el);
+    try { if (typeof ResizeObserver === 'function') new ResizeObserver(() => remedirFranjaVersion()).observe(el); } catch (_) {}   // v82 (juez): girar / estrechar
+    _verEstado.pintado = Date.now();             // v82 (juez): acaba de salir (el toque que ya iba en camino no lo recarga)
+  }
   if (el.innerHTML !== html) el.innerHTML = html;   // cada 5 min llega lo mismo: no se repinta (ni se pierde el foco del botón)
   marcarFranjaVersion(el);
   pintarVersionCab();
 }
-// v66 rev68 (revisor de A1) · El aviso está fijo a 64 px bajo la muesca, encima del .modal: tapaba la primera banda de las
-// hojas altas (.hoja llega al 92dvh y empieza en y ≈ 65 px a 375×812): el ✕ de la calculadora quedaba debajo del ✕ del aviso,
-// y el título y el subtítulo del formulario de orden debajo del aviso. Con el aviso a la vista, el body lleva .con-vernueva y
-// --vernueva-alto (su alto medido): el CSS baja el borde de arriba del cuadro por debajo del aviso (padding del .modal) y la
-// hoja cabe en lo que queda. el = null lo quita.
+// v66 rev68 (revisor de A1) · Con el aviso a la vista, el body lleva .con-vernueva y --vernueva-alto (su alto medido): el CSS
+// aparta lo que quedaría debajo. el = null lo quita.
+// v82 (juez): el aviso ya no flota a 64 px sobre la cabecera y la vista (a 375 px con «El informe de la mañana» y la píldora
+// «worker caído» la cabecera mide 130 px: tapaba la calculadora, ⚙, 🔔 y la alarma; y sin franjas encima de la vista tapaba la
+// primera tarjeta —«Cortar», «Vender»—). Ahora es una barra fija ARRIBA DEL TODO (top 0, con la muesca dentro) y TODA la página
+// (cabecera incluida) baja su alto (padding-top del body): en reposo no tapa nada; el cuadro abierto y las tarjetas de señal
+// empiezan debajo. Y si la página estaba desplazada, se compensa el desplazamiento para que lo que Andrés miraba (y está a punto
+// de tocar) NO salte al salir, crecer o quitarse el aviso (sea cual sea el navegador: se mide #vista antes y después).
 function marcarFranjaVersion(el) {
   try {
     const b = document.body, r = document.documentElement;
     if (!b || !b.classList) return;
+    const w = typeof window !== 'undefined' ? window : null;
+    const vista = w && Number(w.scrollY) > 0 ? $('#vista') : null;
+    const antes = vista && vista.getBoundingClientRect ? vista.getBoundingClientRect().top : null;
     b.classList.toggle('con-vernueva', !!el);
     if (el && r && r.style && r.style.setProperty) {
       const alto = Math.ceil(Number(el.offsetHeight) || 0);
       if (alto > 0) r.style.setProperty('--vernueva-alto', alto + 'px');
     }
+    if (antes != null && w.scrollBy) {
+      const d = vista.getBoundingClientRect().top - antes;
+      if (d) w.scrollBy(0, d);
+    }
   } catch (_) {}
+}
+// v82 (juez) · El alto del aviso se vuelve a medir si cambia (girar el iPhone, estrechar la ventana de la Mac: a 1024 px mide 64 y
+// a 375 px 77; con el alto viejo el cuadro abierto quedaba 5 px debajo del aviso). Lo llaman el ResizeObserver del aviso y el
+// resize de la ventana.
+function remedirFranjaVersion() {
+  const el = $('#verNueva');
+  if (el) marcarFranjaVersion(el);
 }
 function pintarVersionCab() {
   const el = $('#verCab'); if (!el) return;
@@ -358,6 +383,9 @@ function ocultarFranjaVersion() {
 function actualizarAhora() {
   const por = porQueNoActualizar();
   if (por) { toast(por); return; }
+  // v82 (juez): el aviso acaba de salir (< 0,8 s) y el dedo ya iba hacia lo que había debajo (Cortar, Vender…): ese toque no
+  // recarga (sin mensaje: no lo quiso). El siguiente, sí.
+  if (_verEstado.pintado && Date.now() - _verEstado.pintado < VERSION_TOQUE_MIN_MS) return;
   if (_verEstado.recargando) return;              // dos toques seguidos = una recarga
   const v = _versionPendiente;
   toast('Actualizando la Mesa' + (v ? ' a la v' + v : '') + '…');
@@ -389,6 +417,12 @@ function avisoVersionActualizada() {
   } catch (_) {}
   return (antes > 0 && VERSION_APP > antes) || porToque ? `Mesa actualizada a la v${VERSION_APP}` : '';
 }
+// v82 (juez) · ⚙ Tu cuenta, con una versión pendiente: su propio «Actualizar a la vNN» (con el aviso cerrado con ✕ no había
+// dónde tocar durante 30 min). Las mismas reglas que el del aviso (actualizarAhora). '' si no hay pendiente.
+function botonActualizarCuenta() {
+  if (!(_versionPendiente > VERSION_APP)) return '';
+  return `<button class="pri" id="cpActualizar" type="button" style="width:100%;margin-top:8px" onclick="MZ.actualizarAhora()">Actualizar a la v${_versionPendiente}</button>`;
+}
 // ⚙ Tu cuenta: la versión que corre (el número sale de VERSION_APP, no escrito a mano) y cuándo se cargó, en hora NY.
 function textoVersionApp(ahora) {
   const t = VERSION_CARGADA_MS;
@@ -396,7 +430,7 @@ function textoVersionApp(ahora) {
   let s = `Mesa 2.0 · ${VERSION_APP ? 'versión ' + VERSION_APP : 'versión sin número'} · cargada ${dia === hoy ? 'hoy' : 'el ' + fechaCorta(dia)} a las ${horaNY(t)} ET`;
   if (_versionPendiente > VERSION_APP) {
     s += _verEstado.atascada === _versionPendiente ? ` · ya está la v${_versionPendiente}: cierra y vuelve a abrir la Mesa`
-      : ` · hay una nueva (v${_versionPendiente}): toca «Actualizar» en el aviso de arriba`;
+      : ` · hay una nueva (v${_versionPendiente}): toca «Actualizar»`;
   }
   return s;
 }
@@ -433,6 +467,7 @@ window.addEventListener('focus', () => {
   setTimeout(() => { try { if (sesionActiva && typeof revisarSenalesPerdidas === 'function') revisarSenalesPerdidas(false).catch(() => {}); } catch (_) {} }, 1200);
 });
 window.addEventListener('online', () => { buscarVersionNueva(); });
+window.addEventListener('resize', () => { remedirFranjaVersion(); });   // v82 (juez): el alto del aviso al girar o estrechar
 window.addEventListener('pageshow', (e) => { if (e && e.persisted) versionAlVolver(); });
 
 // Un mark del worker (fila de posiciones) no cambia nada del Diario: con él a la vista no se redibuja
@@ -3432,7 +3467,7 @@ function abrirCuenta() {
       <div class="mut" id="ordArmEstado" style="flex:1">desarmado</div>
       <button class="btnsec oculto" id="ordArmBtn" style="flex:none;padding:8px 14px" onclick="MZ.armar()">Armar</button></div>
     <button class="btnsec" style="width:100%;margin-top:12px" onclick="MZ.salir()">Salir de la Mesa</button>
-    <div class="fresco" id="cpVersion" style="margin-top:10px;text-align:center">${esc(textoVersionApp())}</div>
+    <div class="fresco" id="cpVersion" style="margin-top:10px;text-align:center">${esc(textoVersionApp())}</div>${botonActualizarCuenta()}
   </div>`;
   document.body.appendChild(m);
   diagSesion().then(t => { const d = $('#cpDiag'); if (d) d.textContent = t; });

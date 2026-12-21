@@ -20,6 +20,10 @@
    con las reglas de siempre: aunque haya un cuadro o texto, nunca con una salida o una orden esperando al bróker ni sobre el
    formulario de una orden — lo dice (4e, 4b) — y vuelve a mirar al dispararse (4f, 4c); «Cierra y vuelve a abrir la Mesa
    para la vNN» si tras recargar sigue la vieja (4g); «Mesa actualizada a la vNN» tras actualizar (4h).
+   v82 (juez): el aviso es una barra fija ARRIBA DEL TODO y la página entera baja su alto (no tapa la cabecera de 130 px ni la
+   primera tarjeta); con la página desplazada se compensa (nada salta bajo el dedo); se vuelve a medir al girar / estrechar
+   (resize + ResizeObserver); un toque en «Actualizar» en los 0,8 s después de salir no cuenta; ⚙ Tu cuenta lleva su propio
+   «Actualizar a la vNN» (tras ✕ no había dónde tocar) — 4i y CSS de 4d.
    Funciones REALES del fuente con dependencias falsas (casa_pruebas.js).
    Uso: node test_version.js mesa-2-app/app/main.js */
 'use strict';
@@ -117,14 +121,20 @@ function armarBusqueda(E) {
   // «Tienes que hacer que me salga un mensaje para actualizarla cuando hay versiones actualizadas» (Andrés 2026-12-21).
   const AVISO = ['avisarVersionNueva', 'versionAlVolver', 'porQueNoActualizar', 'avisoVersionActualizada', 'motivoNoRecargar', 'campoConTexto', 'recargaYaIntentada',
     'anotarRecarga', 'pedirActualizarSW', 'franjaVersion', 'marcarFranjaVersion', 'pintarVersionCab', 'actualizarAhora', 'textoVersionApp', 'ocultarFranjaVersion'];
+  // v82 (juez): las dos nuevas van aparte (sin ellas, el resto de la sección corre igual y cada hallazgo falla por su cuenta)
+  const JUEZ = ['remedirFranjaVersion', 'botonActualizarCuenta'];
   const sesionFalsa = (inicial, rota) => {
     const alm = Object.assign({}, inicial || {});
     return { alm, getItem: (k) => { if (rota) throw new Error('bloqueado'); return k in alm ? alm[k] : null; }, setItem: (k, v) => { if (rota) throw new Error('bloqueado'); alm[k] = String(v); } };
   };
   function armarAviso(E) {
     E = Object.assign({ pendiente: 82, version: 81, modal: null, corte: false, venta: false, ord: null, escrituras: 0, activo: null, sesion: null, sesionRota: false,
-      local: null, localRoto: false, sw: 'ok', altoFranja: 65, formOrden: false }, E || {});
-    const reg = { toasts: [], timers: [], reloads: 0, updates: 0, busquedas: 0, dom: {}, cab: { texto: '', oculto: true }, body: {}, vars: {} };
+      local: null, localRoto: false, sw: 'ok', altoFranja: 65, formOrden: false, scrollY: 0 }, E || {});
+    const reg = { toasts: [], timers: [], reloads: 0, updates: 0, busquedas: 0, dom: {}, cab: { texto: '', oculto: true }, body: {}, vars: {}, scrolls: [], observados: [] };
+    // v82 (juez): la vista empieza a 200 px de lo alto de la página y baja el alto del aviso con body.con-vernueva (el padding-top
+    // del body); la ventana está desplazada scrollY px (scrollBy lo mueve)
+    const win = { get scrollY() { return E.scrollY; }, scrollBy: (x, y) => { reg.scrolls.push(y); E.scrollY += y; } };
+    reg.dom['#vista'] = { getBoundingClientRect: () => ({ top: 200 + (reg.body['con-vernueva'] ? parseInt(reg.vars['--vernueva-alto'] || '64', 10) : 0) - E.scrollY }) };
     if (E.formOrden) reg.dom['#modalOrden'] = { id: 'modalOrden' };   // rev68: el formulario de una orden abierto
     const ss = sesionFalsa(E.sesion, E.sesionRota), ls = sesionFalsa(E.local, E.localRoto);
     const verCab = { set textContent(t) { reg.cab.texto = t; }, get textContent() { return reg.cab.texto; }, classList: { toggle: (c, on) => { if (c === 'oculto') reg.cab.oculto = !!on; } } };
@@ -138,18 +148,21 @@ function armarBusqueda(E) {
     };
     const swDif = C.diferido(), corte = { enCurso: E.corte };
     const sw = E.sw === 'no' ? undefined : { getRegistration: () => { reg.updates++; return E.sw === 'cuelga' ? swDif.promesa : Promise.resolve({ update: () => Promise.resolve() }); } };
-    const M = construir(AVISO, {
+    const M = construir(AVISO.concat(JUEZ.filter(tiene)), {
       document: doc, $, esc: C.esc, VERSION_APP: E.version, VERSION_CARGADA_MS: Date.parse('2026-10-31T14:42:00Z'),
       _corte: corte, _venta: { enCurso: E.venta }, _ord: E.ord, _escriturasBroker: E.escrituras, toast: (t) => reg.toasts.push(t),
       setTimeout: (fn, ms) => { reg.timers.push({ fn, ms }); return reg.timers.length; },
       location: { reload: () => reg.reloads++ }, sessionStorage: ss, localStorage: ls, buscarVersionNueva: () => { reg.busquedas++; },
-      navigator: { serviceWorker: sw },
+      navigator: { serviceWorker: sw }, window: win,
+      ResizeObserver: function (fn) { this.observe = (n) => reg.observados.push({ n, fn }); },
       ymdNY: C.ymdNY, horaNY: (ms) => new Intl.DateTimeFormat('es', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(ms)),
       fechaCorta: (ymd) => Number(String(ymd).slice(8, 10)) + ' ' + ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sept', 'oct', 'nov', 'dic'][Number(String(ymd).slice(5, 7)) - 1],
-    }, { consts: ['VERSION_REAPARECE_MS', 'VERSION_RECARGA_TOPE_MS', 'VERSION_RECARGA_K', 'VERSION_RECARGA_VENTANA_MS', 'VERSION_VISTA_K'].filter(C.existeConst),
+    }, { consts: ['VERSION_REAPARECE_MS', 'VERSION_RECARGA_TOPE_MS', 'VERSION_RECARGA_K', 'VERSION_RECARGA_VENTANA_MS', 'VERSION_VISTA_K', 'VERSION_TOQUE_MIN_MS'].filter(C.existeConst),
       prefijo: ESTADO.replace('_versionPendiente = 0', '_versionPendiente = ' + E.pendiente),
       sufijo: 'function __estado() { return _verEstado; } function __pend(v) { _versionPendiente = v; }', extras: ['__estado', '__pend'] });
-    return { M, reg, E, ss, ls, swDif, corte };
+    // v82 (juez): el aviso salió hace rato (pasó el 0,8 s en que un toque no cuenta)
+    const viejo = () => { if (M.__estado().pintado) M.__estado().pintado -= 5000; };
+    return { M, reg, E, ss, ls, swDif, corte, viejo };
   }
   const franja = (reg) => reg.dom['#verNueva'] ? reg.dom['#verNueva'].innerHTML : '';
   const AVISO_82 = '<span><b>Hay una versión nueva de la Mesa (v82).</b> Tienes la v81.</span><button type="button" onclick="MZ.actualizarAhora()">Actualizar</button>' +
@@ -174,7 +187,7 @@ function armarBusqueda(E) {
       const nodo0 = reg.dom['#verNueva'];
       M.avisarVersionNueva(); M.avisarVersionNueva();
       igual([reg.dom['#verNueva'] === nodo0, franja(reg), reg.reloads, reg.timers.length], [true, AVISO_82, 0, 0], '(v82) cada pregunta de 5 min que la vuelve a encontrar deja el MISMO aviso (no se repinta ni apila esperas)');
-      assert(/toca «Actualizar» en el aviso de arriba$/.test(M.textoVersionApp()), '(v82) ⚙ Tu cuenta: «hay una nueva (v82): toca «Actualizar» en el aviso de arriba»', M.textoVersionApp());
+      assert(/ · hay una nueva \(v82\): toca «Actualizar»$/.test(M.textoVersionApp()), '(v82) ⚙ Tu cuenta: «hay una nueva (v82): toca «Actualizar»» (ya no manda «al aviso de arriba»: tras ✕ no está)', M.textoVersionApp());
     }
     // (b) ninguna situación la recarga sola: ni libre, ni con cuadro, salida, orden o texto
     for (const [nombre, E] of [['nada abierto', {}], ['un cuadro abierto', { modal: {} }], ['un corte en curso', { corte: true }], ['una venta con cancelación', { venta: true }],
@@ -221,8 +234,12 @@ function armarBusqueda(E) {
     }
     // (d) «Actualizar»: pide al SW que se actualice y recarga
     {
-      const { M, reg, ss } = armarAviso();
+      const { M, reg, ss, viejo } = armarAviso();
       M.avisarVersionNueva();
+      M.actualizarAhora();
+      igual([reg.toasts.length, reg.updates, reg.reloads], [0, 0, 0], '(v82 juez) un toque en «Actualizar» en cuanto sale el aviso (< 0,8 s: el dedo iba a lo de debajo, Cortar o Vender) NO recarga, ni avisa');
+      igual(C.existeConst('VERSION_TOQUE_MIN_MS') && C.extraerConst('VERSION_TOQUE_MIN_MS').replace(/\s*\/\/.*$/, ''), 'const VERSION_TOQUE_MIN_MS = 800;', '(v82 juez) esa ventana es de 0,8 s');
+      viejo();
       M.actualizarAhora();
       igual([reg.toasts[0], reg.updates], ['Actualizando la Mesa a la v82…', 1], '(v82) «Actualizar»: «Actualizando la Mesa a la v82…» y le pide al service worker que mire sw.js (registration.update)');
       await respirar3();
@@ -289,7 +306,7 @@ function armarBusqueda(E) {
       const { M, reg } = armarAviso({ sesion: s }); M.avisarVersionNueva();
       igual(franja(reg), AVISO_82, '(v66) una anotación ' + nombre + ' no la da por atascada: el aviso normal');
     }
-    { const { M, reg } = armarAviso({ sesionRota: true }); M.avisarVersionNueva(); M.actualizarAhora(); await respirar3(); igual([franja(reg), reg.reloads], [AVISO_82, 1], '(v66) sin sessionStorage (bloqueado) el aviso sale y «Actualizar» recarga, sin reventar'); }
+    { const { M, reg, viejo } = armarAviso({ sesionRota: true }); M.avisarVersionNueva(); viejo(); M.actualizarAhora(); await respirar3(); igual([franja(reg), reg.reloads], [AVISO_82, 1], '(v66) sin sessionStorage (bloqueado) el aviso sale y «Actualizar» recarga, sin reventar'); }
     // (h) tras actualizar: «Mesa actualizada a la vNN»
     {
       const { M, ls } = armarAviso({ pendiente: 0, version: 82, local: { mz_version_vista: '81' } });
@@ -307,6 +324,50 @@ function armarBusqueda(E) {
     { const { M } = armarAviso({ pendiente: 0, version: 82, local: { mz_version_vista: '82' }, sesion: { mz_recarga_version: JSON.stringify({ v: 83, ts: Date.now() - 2000 }) } }); igual(M.avisoVersionActualizada(), '', '(v82) se tocó «Actualizar» por la v83 y llegó la v82 (caché): no dice «actualizada a la v83» ni a la v82'); }
     { const { M } = armarAviso({ pendiente: 0, version: 0, local: { mz_version_vista: '81' } }); igual(M.avisoVersionActualizada(), '', '(v82) sin número de versión no dice nada'); }
     { const { M } = armarAviso({ pendiente: 0, version: 82, localRoto: true, sesionRota: true }); igual(M.avisoVersionActualizada(), '', '(v82) sin localStorage ni sessionStorage (bloqueados) no revienta'); }
+    // (i) v82 (juez) · el aviso no tapa nada en reposo: la página baja su alto, sin saltar si estaba desplazada
+    {
+      const { M, reg, E } = armarAviso({ scrollY: 0 });
+      M.avisarVersionNueva();
+      igual([reg.body['con-vernueva'], reg.vars['--vernueva-alto'], reg.scrolls], [true, '65px', []], '(v82 juez) arriba del todo (sin desplazar): la página baja el alto del aviso (cabecera incluida) y no se desplaza nada');
+      M.ocultarFranjaVersion();
+      igual([reg.body['con-vernueva'], reg.scrolls, E.scrollY], [false, [], 0], '(v82 juez) ✕ sin desplazar: la página sube a su sitio, sin desplazamientos');
+    }
+    {
+      const { M, reg, E } = armarAviso({ scrollY: 300 });
+      const vistaTop = () => reg.dom['#vista'].getBoundingClientRect().top;
+      const t0 = vistaTop();
+      M.avisarVersionNueva();
+      igual([reg.scrolls, vistaTop()], [[65], t0], '(v82 juez) con la página DESPLAZADA, al salir el aviso se compensa (+65 px): lo que Andrés miraba (Cortar, Vender) NO salta bajo el dedo');
+      reg.dom['#verNueva'].offsetHeight = 77;    // gira el iPhone o se estrecha la ventana de la Mac: el texto se parte en más líneas
+      if (M.remedirFranjaVersion) M.remedirFranjaVersion(); else C.falla('(v82 juez) falta remedirFranjaVersion (volver a medir el aviso)');
+      igual([reg.vars['--vernueva-alto'], reg.scrolls, vistaTop()], ['77px', [65, 12], t0], '(v82 juez) al girar / estrechar se VUELVE A MEDIR el alto (64→77: el cuadro ya no queda 5 px debajo del aviso) y la vista sigue quieta');
+      M.ocultarFranjaVersion();
+      igual([reg.body['con-vernueva'], reg.scrolls, vistaTop()], [false, [65, 12, -77], t0], '(v82 juez) ✕ con la página desplazada: la página sube y se compensa (−77 px): nada salta');
+      E.scrollY = 0; if (M.remedirFranjaVersion) M.remedirFranjaVersion();
+      igual([reg.body['con-vernueva'], reg.scrolls.length], [false, 3], '(v82 juez) sin aviso a la vista, volver a medir no hace nada');
+    }
+    {
+      const { M, reg } = armarAviso();
+      M.avisarVersionNueva();
+      igual(reg.observados.map(o => o.n === reg.dom['#verNueva']), [true], '(v82 juez) el aviso lleva un ResizeObserver (girar, estrechar, la letra que llega tarde): cambia de alto → se vuelve a medir');
+      reg.dom['#verNueva'].offsetHeight = 90; if (reg.observados[0]) reg.observados[0].fn();
+      igual(reg.vars['--vernueva-alto'], '90px', '(v82 juez) …y su aviso vuelve a medir');
+      M.avisarVersionNueva(); M.ocultarFranjaVersion(); M.versionAlVolver();
+      igual(reg.observados.length, 2, '(v82 juez) un observador por aviso pintado (el repintado de cada 5 min no añade otro)');
+    }
+    // ⚙ Tu cuenta: su propio «Actualizar» (tras ✕ no había dónde tocar durante 30 min)
+    {
+      const { M, reg, viejo } = armarAviso();
+      M.avisarVersionNueva(); viejo(); M.ocultarFranjaVersion();
+      igual(franja(reg), '', '(v82 juez) aviso cerrado con ✕…');
+      igual(M.botonActualizarCuenta ? M.botonActualizarCuenta() : '(no existe)', '<button class="pri" id="cpActualizar" type="button" style="width:100%;margin-top:8px" onclick="MZ.actualizarAhora()">Actualizar a la v82</button>',
+        '(v82 juez) …⚙ Tu cuenta lleva «Actualizar a la v82» (el mismo actualizarAhora, con sus bloqueos)');
+      M.actualizarAhora(); await respirar3();
+      igual(reg.reloads, 1, '(v82 juez) y tocarlo actualiza');
+    }
+    { const { M } = armarAviso({ pendiente: 0 }); igual(M.botonActualizarCuenta ? M.botonActualizarCuenta() : '(no existe)', '', '(v82 juez) sin versión pendiente, ⚙ no lleva botón'); }
+    { const { M } = armarAviso({ pendiente: 81 }); igual(M.botonActualizarCuenta ? M.botonActualizarCuenta() : '(no existe)', '', '(v82 juez) ni con una «pendiente» que no es mayor'); }
+    assert(/\$\{esc\(textoVersionApp\(\)\)\}<\/div>\$\{botonActualizarCuenta\(\)\}/.test(C.extraer('abrirCuenta')), '(v82 juez) ⚙ Tu cuenta pinta el botón justo debajo de la versión');
     // la versión que corre: ⚙ Tu cuenta y la cabecera
     {
       const { M, reg } = armarAviso({ pendiente: 0, version: 66 });
@@ -366,10 +427,16 @@ function armarBusqueda(E) {
     const raiz = path.resolve(path.dirname(process.argv[2]), '..'), index = path.join(raiz, 'index.html');
     if (fs.existsSync(index)) {
       const css = fs.readFileSync(index, 'utf8');
-      const topF = /\.vernueva\{[^}]*top:calc\(env\(safe-area-inset-top\) \+ (\d+)px\)/.exec(css);
-      const padM = /body\.con-vernueva \.modal\{padding-top:calc\(env\(safe-area-inset-top\) \+ (\d+)px \+ var\(--vernueva-alto,\d+px\)\)\}/.exec(css);
-      assert(topF && padM && Number(padM[1]) > Number(topF[1]),
-        '(rev68) index.html: con .con-vernueva el .modal empieza por debajo del aviso (muesca + ' + (padM && padM[1]) + ' px + su alto > muesca + ' + (topF && topF[1]) + ' px + su alto)');
+      // v82 (juez): barra ARRIBA DEL TODO (top 0, la muesca dentro) y la página entera baja su alto: en reposo no tapa la cabecera
+      // (130 px a 375 con «worker caído»: calculadora, ⚙, 🔔) ni la primera tarjeta de la vista (Cortar, Vender)
+      assert(/\.vernueva\{[^}]*position:fixed;top:0;/.test(css) && /\.vernueva\{[^}]*padding:calc\(env\(safe-area-inset-top\) \+ 8px\)/.test(css),
+        '(v82 juez) el aviso es una barra fija arriba del todo (top 0) con la muesca del iPhone dentro de su relleno');
+      assert(!/\.vernueva\{[^}]*top:calc\(env\(safe-area-inset-top\) \+ 64px\)/.test(css), '(v82 juez) ya no flota a 64 px sobre la cabecera y la vista');
+      assert(/body\.con-vernueva\{padding-top:var\(--vernueva-alto,64px\)\}/.test(css), '(v82 juez) con el aviso, la página ENTERA (cabecera y vista) empieza debajo: padding-top del body = su alto medido');
+      assert(/body\.con-vernueva header\.top\{padding-top:12px\}/.test(css), '(v82 juez) y la cabecera deja el relleno de la muesca (ya lo lleva el aviso)');
+      assert(!/body\.con-vernueva #(avisoBrk|avisoPush|platDia)/.test(css), '(v82 juez) las franjas de encima de la vista ya no llevan su propio margen (bajaría dos veces)');
+      assert(/body\.con-vernueva \.modal\{padding-top:calc\(var\(--vernueva-alto,64px\) \+ 8px\)\}/.test(css), '(rev68) con .con-vernueva el .modal empieza por debajo del aviso (su alto, muesca incluida, + 8 px)');
+      assert(/body\.con-vernueva \.avsen\{top:calc\(var\(--vernueva-alto,64px\) \+ 60px\)\}/.test(css), '(v82 juez) las tarjetas de señal, bajo la cabecera que bajó');
       assert(/body\.con-vernueva \.modal>\.hoja\{max-height:min\(92dvh,100%\)\}/.test(css), '(rev68) …y la hoja cabe en lo que queda (max-height: min(92dvh, 100%))');
       // v82: es EL aviso, no una franja discreta: legible en el iPhone y en la Mac
       const regla = (sel) => { const m = new RegExp(sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\{([^}]*)\\}').exec(css); return m ? m[1] : ''; };
@@ -409,7 +476,7 @@ function armarBusqueda(E) {
         location: { reload: () => reg.reloads++ },
         setTimeout: (f, ms) => { reg.timers.push({ f, ms }); return reg.timers.length; }, clearTimeout: () => {}, clearInterval: () => {},
         sessionStorage: { getItem: () => null, setItem: () => {} }, navigator: {},
-      }, { consts: ['VERSION_RECARGA_TOPE_MS', 'VERSION_RECARGA_K', 'VERSION_RECARGA_VENTANA_MS'].filter(C.existeConst).concat(hayContador ? ['_escriturasBroker'] : []),
+      }, { consts: ['VERSION_RECARGA_TOPE_MS', 'VERSION_RECARGA_K', 'VERSION_RECARGA_VENTANA_MS', 'VERSION_TOQUE_MIN_MS'].filter(C.existeConst).concat(hayContador ? ['_escriturasBroker'] : []),
         prefijo: "let _ord = null; const _corte = { enCurso: false }; const _venta = { enCurso: false };\n" +
           "let _versionPendiente = 67; const _verEstado = { ultima: 0, timer: 0, atascada: 0, oculta: 0, ocultaHasta: 0, recargando: 0 };",
         sufijo: 'function __set(o) { _ord = o; } function __ord() { return _ord; }', extras: ['__set', '__ord'] });
@@ -478,7 +545,7 @@ function armarBusqueda(E) {
         sessionStorage: { getItem: (k) => reg.sesion[k] || null, setItem: (k, v) => { reg.sesion[k] = v; } },
         navigator: { serviceWorker: { getRegistration: () => sw.promesa } },
       }, {
-        consts: ['VERSION_RECARGA_TOPE_MS', 'VERSION_RECARGA_K', 'VERSION_RECARGA_VENTANA_MS', 'GTC_AUTO_K'].concat(C.existeConst('_escriturasBroker') ? ['_escriturasBroker'] : []),
+        consts: ['VERSION_RECARGA_TOPE_MS', 'VERSION_RECARGA_K', 'VERSION_RECARGA_VENTANA_MS', 'GTC_AUTO_K'].concat(['VERSION_TOQUE_MIN_MS'].filter(C.existeConst)).concat(C.existeConst('_escriturasBroker') ? ['_escriturasBroker'] : []),
         prefijo: "let _ord = null; const _venta = { enCurso: false }; const _corte = { enCurso: false };\n" +
           "let _versionPendiente = 67; const _verEstado = { ultima: 0, timer: 0, atascada: 0, oculta: 0, ocultaHasta: 0, recargando: 0 };",
         sufijo: 'function __corte() { return _corte; }', extras: ['__corte'],
@@ -527,6 +594,8 @@ function armarBusqueda(E) {
   assert(/if \(!window\._mzTimerVersion\)/.test(FUENTE), 'el timer no se duplica');
   assert(/window\.addEventListener\('focus', \(\) => \{ versionAlVolver\(\); \}\);/.test(FUENTE), '(v82) en focus (volver a la ventana de la computadora): versionAlVolver');
   assert(/window\.addEventListener\('online', \(\) => \{ buscarVersionNueva\(\); \}\);/.test(FUENTE), '(v66) en online (vuelve la red)');
+  assert(/window\.addEventListener\('resize', \(\) => \{ remedirFranjaVersion\(\); \}\);/.test(FUENTE), '(v82 juez) en resize (girar el iPhone, estrechar la ventana): se vuelve a medir el aviso');
+  assert(/new ResizeObserver\(\(\) => remedirFranjaVersion\(\)\)\.observe\(el\)/.test(C.extraer('franjaVersion')), '(v82 juez) y con un ResizeObserver sobre el aviso, al crearlo');
   assert(/window\.addEventListener\('pageshow', \(e\) => \{ if \(e && e\.persisted\) versionAlVolver\(\); \}\);/.test(FUENTE), '(v82) en pageshow desde el bfcache (persisted): versionAlVolver');
   assert(/if \(!window\._mzAvisoVersion\) \{ window\._mzAvisoVersion = true; setTimeout\(\(\) => \{ try \{ const t = avisoVersionActualizada\(\); if \(t\) toast\(t, 5000\); \} catch \(_\) \{\} \}, 1500\); \}/.test(FUENTE),
     '(v82) al cargar (una sola vez), si es una actualización: «Mesa actualizada a la vNN» 5 s');
@@ -551,7 +620,7 @@ function armarBusqueda(E) {
     const css = (html.match(/<style>[\s\S]*?<\/style>/) || [''])[0];
     const zFranja = Number((/\.vernueva\{[^}]*z-index:(\d+)/.exec(css) || [])[1]), zModal = Number((/\.modal\{[^}]*z-index:(\d+)/.exec(css) || [])[1]), zToast = Number((/\.toast\{[^}]*z-index:(\d+)/.exec(css) || [])[1]);
     assert(zFranja > zModal && zFranja > zToast && zFranja > 60, '(v66) el aviso va por encima de un cuadro abierto (z-index ' + zFranja + ' > .modal ' + zModal + ', los cuadros de 55/60 y el toast ' + zToast + ')');
-    assert(/\.vernueva\{[^}]*max-width:calc\(100vw - 32px\)/.test(css) && /\.vernueva\{[^}]*top:calc\(env\(safe-area-inset-top\) \+ 64px\)/.test(css), '(v66) cabe a 375 px (16 px de margen a cada lado), respeta la muesca del iPhone y va DEBAJO de la cabecera (no tapa ⚙ ni la calculadora)');
+    assert(/\.vernueva\{[^}]*left:0;right:0;margin:0 auto;max-width:720px/.test(css) && /\.vernueva\{[^}]*box-sizing:border-box/.test(css), '(v82 juez) cabe a 375 px (de lado a lado, sin desbordar) y en la Mac no pasa de 720 px, centrado');
   }
   if (fs.existsSync(sw)) {
     const swTxt = fs.readFileSync(sw, 'utf8');

@@ -212,16 +212,21 @@
   .card.quitada{background:transparent;border-style:dashed}
   .card.quitada .tenue{opacity:.55}
   .card.quitada .btnquitar,.vacio .btnquitar{color:var(--oro);border-color:rgba(231,181,77,.45)}
-  /* v66 (A1): el aviso de «versión nueva» (arriba, justo debajo de la cabecera para no tapar ⚙ ni la calculadora, y por encima
-     de un cuadro abierto: .modal es 50-60) con «Actualizar» y ✕, y la marca «v65 → v66» junto a la fecha de la cabecera (solo
-     mientras haya una pendiente).
+  /* v66 (A1): el aviso de «versión nueva» (por encima de un cuadro abierto: .modal es 50-60) con «Actualizar» y ✕, y la marca
+     «v65 → v66» junto a la fecha de la cabecera (solo mientras haya una pendiente).
      v82 («que me salga un mensaje para actualizarla», Andrés 2026-12-21): ya no es una franja discreta: es EL aviso (la Mesa
      ya no se recarga sola). Borde oro de 2 px, letra de 14 px legible en el iPhone y en la Mac, «Actualizar» grande (44 px
-     de alto: se toca bien con el dedo) y ✕ también de 44 px. A 375 px cabe (16 px de margen a cada lado) y el texto se parte. */
-  .vernueva{position:fixed;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top) + 64px);z-index:70;
-    display:flex;align-items:center;gap:10px;width:max-content;max-width:calc(100vw - 32px);box-sizing:border-box;
-    background:var(--card);color:var(--tx);border:2px solid var(--oro);border-radius:14px;
-    padding:8px 6px 8px 14px;font-size:14px;font-weight:500;line-height:1.35;box-shadow:0 8px 28px rgba(0,0,0,.45)}
+     de alto: se toca bien con el dedo) y ✕ también de 44 px. A 375 px el texto se parte.
+     v82 (juez): flotando a 64 px tapaba la cabecera cuando mide más (130 px a 375 con «El informe de la mañana» y «worker
+     caído»: la calculadora, ⚙, 🔔) y la primera tarjeta de la vista. Ahora es una BARRA ARRIBA DEL TODO (top 0, la muesca
+     dentro de su relleno) y la página entera baja su alto medido (body.con-vernueva, --vernueva-alto): cabecera y vista
+     empiezan debajo; la cabecera ya no necesita el relleno de la muesca. */
+  .vernueva{position:fixed;top:0;left:0;right:0;margin:0 auto;max-width:720px;z-index:70;
+    display:flex;align-items:center;gap:10px;box-sizing:border-box;
+    background:var(--card);color:var(--tx);border:2px solid var(--oro);border-top:0;border-radius:0 0 14px 14px;
+    padding:calc(env(safe-area-inset-top) + 8px) 6px 8px 14px;font-size:14px;font-weight:500;line-height:1.35;box-shadow:0 8px 28px rgba(0,0,0,.45)}
+  body.con-vernueva{padding-top:var(--vernueva-alto,64px)}
+  body.con-vernueva header.top{padding-top:12px}
   .vernueva span{flex:1;min-width:0;overflow-wrap:anywhere}
   .vernueva b{color:var(--oro);font-weight:700}
   .vernueva button{flex:none;background:var(--oro);color:#0B0E14;border:0;border-radius:10px;padding:0 16px;min-height:44px;
@@ -269,12 +274,12 @@
   .aviso.gfvav.nose{color:var(--avoro);background:rgba(231,181,77,.10);border-color:rgba(231,181,77,.55)}
   .liqcta.viejo{color:var(--avoro)}
   .liqf{white-space:nowrap}
-  /* rev70: con la franja fija de «versión nueva» a la vista (top 64 px, z 70) la de brókeres empieza DEBAJO: le tapaba el título */
-  body.con-vernueva #avisoBrk:not(:empty){margin-top:calc(var(--vernueva-alto,48px) + 8px)}
-  /* rev68 (revisor de A1): con la franja a la vista (body.con-vernueva, --vernueva-alto = su alto medido), el cuadro abierto
-     empieza DEBAJO de ella: tapaba la primera banda de las hojas altas (el ✕ de la calculadora, el título del formulario de
-     orden). La hoja cabe en lo que queda (max-height 100% del .modal, sin pasar del 92dvh de siempre) */
-  body.con-vernueva .modal{padding-top:calc(env(safe-area-inset-top) + 72px + var(--vernueva-alto,48px))}
+  /* rev68 (revisor de A1): con el aviso a la vista (body.con-vernueva, --vernueva-alto = su alto medido), el cuadro abierto
+     empieza DEBAJO de él: tapaba la primera banda de las hojas altas (el ✕ de la calculadora, el título del formulario de
+     orden). La hoja cabe en lo que queda (max-height 100% del .modal, sin pasar del 92dvh de siempre). v82 (juez): el aviso
+     va arriba del todo y su alto ya incluye la muesca. v82 (juez): también las franjas de brókeres, avisos y plataforma del
+     día dejan de llevar su propio margen: ahora baja la página entera (body.con-vernueva). */
+  body.con-vernueva .modal{padding-top:calc(var(--vernueva-alto,64px) + 8px)}
   body.con-vernueva .modal>.hoja{max-height:min(92dvh,100%)}
   /* v74 (spec75) · EL AVISO DE «CUÁNDO ENTRAR». B3: la campana 🔔 de la cabecera (con el número de señales de hoy sin ver),
      las tarjetas flotantes de señal (fijas bajo la cabecera, sobre la vista y los cuadros —z 66: por debajo de la franja de
@@ -286,7 +291,7 @@
     color:#fff;font:700 10px/17px var(--sans);text-align:center;box-shadow:0 0 0 2px var(--bg)}
   .avsen{position:fixed;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top) + 64px);z-index:66;
     display:flex;flex-direction:column;gap:8px;width:min(440px,calc(100vw - 24px));box-sizing:border-box}
-  body.con-vernueva .avsen{top:calc(env(safe-area-inset-top) + 72px + var(--vernueva-alto,48px))}
+  body.con-vernueva .avsen{top:calc(var(--vernueva-alto,64px) + 60px)}   /* v82 (juez): bajo la cabecera, que bajó el alto del aviso */
   /* v74 rev (jueces): con un cuadro abierto (la hoja de la orden, el panel de señales, el chart…) las tarjetas flotantes NO
      lo tapan (fijas a 64 px y apiladas hasta 3, tapaban el título, el bróker y el ticker de la orden justo de 9:32 a 9:47):
      se esconden y queda la campana con su número; al cerrar el cuadro vuelven (siguen en la lista hasta «Ver» o «✕») */
@@ -324,7 +329,6 @@
   .senest{font-size:12px;color:var(--tx3)}
   .senest.viva{color:var(--oro);font-weight:700}
   .senq{font-size:11px;color:var(--tx3);border:1px dashed var(--line);border-radius:999px;padding:0 7px}
-  body.con-vernueva #avisoPush:not(:empty){margin-top:calc(var(--vernueva-alto,48px) + 8px)}
   /* v74 parte 2 (spec76) · PLATAFORMA DEL DÍA y ORDEN LISTA. E1: la etiqueta «Hoy operas en: … · Cambiar» encima de la vista
      (Informe y Copiloto) y los cuatro botones grandes del cuadro «¿Con qué plataforma operas hoy?» (y de ⚙). E2: la «Orden
      lista» dentro de la tarjeta de la señal (filas etiqueta · valor · Copiar; el límite se teclea; − / + de contratos) y su
@@ -332,10 +336,6 @@
   .platdiaw{margin:2px 16px 4px}
   .platdiaw:empty{display:none}
   @media (min-width:900px){#app.ancho .platdiaw{margin:2px 24px 4px}}
-  /* rev (jueces): con la franja fija de «versión nueva» (body.con-vernueva) la PRIMERA de las de arriba que se ve empieza debajo
-     de ella (la etiqueta «Hoy operas en…» también: quedaba tapada) y las siguientes van pegadas, sin el hueco repetido */
-  body.con-vernueva #platDia:not(:empty){margin-top:calc(var(--vernueva-alto,48px) + 8px)}
-  body.con-vernueva :is(#avisoBrk,#avisoPush,#platDia):not(:empty)~:is(#avisoBrk,#avisoPush,#platDia):not(:empty){margin-top:2px}
   .platdia{font-size:12.5px;color:var(--tx2);padding:2px 4px;overflow-wrap:anywhere}
   .platdia b{color:var(--tx)}
   .platdia[data-plat="ultima"] b,.platdia[data-plat="sin"] b{color:var(--oro)}

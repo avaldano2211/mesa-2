@@ -754,11 +754,11 @@ const WORKER = [process.env.MESA2_WORKER, path.join(RAIZ, '..', 'wt-w018'), path
     const css = (INDEX.match(/<style>[\s\S]*?<\/style>/) || [''])[0];
     ['.platdiaw{', '.platdiaw:empty{display:none}', '.platbtns{display:grid;grid-template-columns:1fr 1fr', '.platbtn.on{', '.ordlista{', '.ordlista.cad{opacity:.75}', '.olfila{', 'input.olin{', '.olcp{', '.olcptodo{', '.avsent .avsenol{']
       .forEach(x => assert(css.includes(x), 'CSS: ' + x));
-    assert(css.includes('body.con-vernueva #platDia:not(:empty){margin-top:calc(var(--vernueva-alto,48px) + 8px)}'),
-      'rev (jueces): con la franja fija de «versión nueva», la etiqueta (si es la primera visible) empieza DEBAJO de ella');
-    assert(css.includes('body.con-vernueva :is(#avisoBrk,#avisoPush,#platDia):not(:empty)~:is(#avisoBrk,#avisoPush,#platDia):not(:empty){margin-top:2px}')
-      && css.indexOf(':is(#avisoBrk,#avisoPush,#platDia):not(:empty)~') > css.indexOf('body.con-vernueva #avisoPush:not(:empty){'),
-      '…y las que van debajo de la primera visible, pegadas (2 px, el de siempre): sin el hueco repetido bajo una franja');
+    // v82 (juez): el aviso de «versión nueva» es una barra arriba del todo y baja la página ENTERA (body.con-vernueva): la etiqueta
+    // y las franjas de encima de la vista quedan debajo sin margen propio (con él bajarían dos veces)
+    assert(css.includes('body.con-vernueva{padding-top:var(--vernueva-alto,64px)}') && !/body\.con-vernueva[^{]*#platDia/.test(css),
+      'rev (jueces) → v82: con el aviso de «versión nueva» baja la página entera: la etiqueta no queda tapada y no lleva margen propio');
+    assert(!/body\.con-vernueva :is\(#avisoBrk,#avisoPush,#platDia\)/.test(css), '…ni las franjas de debajo (2 px, el de siempre, sin hueco repetido)');
     assert(/\.ordlista\{[^}]*overflow-wrap:anywhere/.test(css) && /\.platbtn\{[^}]*overflow-wrap:anywhere/.test(css) && /\.platdia\{[^}]*overflow-wrap:anywhere/.test(css), 'a 375 px nada desborda de lado');
     assert(/config\.js\?v=81"/.test(INDEX) && /app\/main\.js\?v=81"/.test(INDEX) && /const VER = 'mesa2-v70';/.test(SW), 'la versión es la v81 (index ?v=81, sw mesa2-v70)');
     const corr = fs.readFileSync(path.join(__dirname, 'correr_suites.sh'), 'utf8');

@@ -358,8 +358,10 @@ igual(RED, { fetch: 0, proxy: 0, sb: 0 }, 'en TODO el recorrido (crear, repintar
   const res = bloques.map(b => { const bg = tok(b, 'bg'), r = tok(b, 'avrojo'), o = tok(b, 'avoro');
     return (bg && r && o) ? [ratio(r, mezcla('#F26D5F', 0.10, bg)), ratio(o, mezcla('#E7B54D', 0.10, bg))].map(x => Math.round(x * 100) / 100) : null; });
   assert(res.every(x => x && x[0] >= 4.5 && x[1] >= 4.5), 'rev70: el título rojo y el ámbar llegan a AA (≥ 4,5:1) en oscuro y en los dos bloques del claro (antes 3,69 y 3,33 en claro)', JSON.stringify(res));
-  assert(/body\.con-vernueva #avisoBrk:not\(:empty\)\{margin-top:calc\(var\(--vernueva-alto,48px\) \+ 8px\)\}/.test(css),
-    'rev70: con la franja fija de «versión nueva» a la vista, la de brókeres baja su alto (no le tapa el título; gana al margen de #app.ancho)');
+  // v82 (juez): el aviso de «versión nueva» es una barra arriba del todo y baja la página ENTERA (body.con-vernueva): la franja de
+  // brókeres queda debajo sin margen propio (con él bajaría dos veces)
+  assert(/body\.con-vernueva\{padding-top:var\(--vernueva-alto,64px\)\}/.test(css) && !/body\.con-vernueva #avisoBrk/.test(css),
+    'rev70 → v82: con el aviso de «versión nueva» a la vista baja la página entera (la franja de brókeres no queda tapada) y la franja no lleva margen propio');
   assert(/\.avbrk:empty\{display:none\}/.test(css) && /#app\.ancho \.avbrk\{margin:2px 24px 4px\}/.test(css), 'vacía no ocupa sitio; en la computadora sigue el margen de la vista ancha');
 }
 
