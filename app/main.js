@@ -17574,7 +17574,11 @@ function motorContratosVivos(m) {
   // la misma operación por las dos vías: manda la versión más alta (una foto vieja de Supabase
   // no puede seguir «viva» cuando el flujo ya la cerró: J-C3)
   const ops = (a && b && a.id === b.id) ? [(Number(b.version) > Number(a.version)) ? b : a] : [a, b];
+  // v82 (juez): una operación de PAPEL vive en la cuenta de práctica de moomoo, nunca en las reales: no cuenta.
+  // Si no, la posición REAL del mismo contrato (TSLA 0DTE en papel y en real el mismo día) perdería su GTC automática,
+  // su «Orden lista» y la adopción. Sin `entorno` en la operación, vale el modo del motor.
   ops.forEach(op => {
+    if (motorEnPapel((op && op.entorno) || motorModo(m))) return;
     if (motorNoTerminal(op) && op.occ && !out.some(x => x.occ === op.occ && x.broker === op.broker)) out.push({ broker: op.broker, occ: op.occ, simbolo: op.simbolo });
   });
   return out;
@@ -17698,7 +17702,8 @@ function motorTicketHtml(t) {
     <label>Monto en dólares</label>
     <input id="mtMonto" inputmode="decimal" autocomplete="off" placeholder="500" value="${esc(t.montoTxt || '')}" oninput="MZ.motorTicket('monto', this.value)">
     <div class="mtplat">Plataforma: <b>${esc(MOTOR_BROKER_TXT[t.broker] || '—')}</b>${t.delDia ? ' <small>(la del día)</small>' : ''}
-      <button type="button" class="btnsec mtplatbtn" onclick="MZ.motorTicket('broker','${otro}')">cambiar a ${esc(MOTOR_BROKER_TXT[otro])}</button></div>
+      ${motorEnPapel(t.entorno) ? `<small data-mt="etpapel">· E*TRADE fuera del papel (no tiene cuenta de práctica)</small>`
+        : `<button type="button" class="btnsec mtplatbtn" onclick="MZ.motorTicket('broker','${otro}')">cambiar a ${esc(MOTOR_BROKER_TXT[otro])}</button>`}</div>
     <div id="mtBoton">${motorBotonComprarHtml(t.est, t, t.entorno, t.cuentaFin)}</div>
     <div id="mtBajo" class="mtbajo">${motorBajoBotonHtml(t.bajo)}</div>
   </div>`;
@@ -17785,13 +17790,15 @@ function motorSalirTuyasHtml(salir, ahoraMs, ent) {
   </div>`;
 }
 // PURA: los ajustes (con «Aplicar» si hay operación ABIERTA; si no, son los de la próxima compra) y el aviso «esto vende ya»
-function motorAjustesHtml(a, op, pend, err) {
+function motorAjustesHtml(a, op, pend, err, ent) {
   a = a || MOTOR_AJUSTES_FABRICA;
+  // v82 (juez): «Aplicar y VENDER» vende ya: lleva la marca PAPEL / REAL como COMPRAR y SALIR YA
+  const marca = pend && pend.disparo ? motorEntornoMarcaHtml((op && op.entorno) || (ent && ent.modo), ent && ent.fin, true) : '';
   const enVivo = !!(op && op.estado === 'ABIERTA');
   const campo = (k, t) => `<label>${t}</label><input id="mtAj_${k}" class="mtaj" inputmode="numeric" maxlength="3" value="${esc(a[k] == null ? '' : a[k])}" oninput="MZ.motorAjuste('${k}', this.value)">`;
   const modo = (M, t) => `<button type="button" class="mtlado${a.modo === M ? ' on' : ''}" onclick="MZ.motorAjuste('modo','${M}')">${t}</button>`;
   const vende = pend && pend.disparo ? `<div class="mtvende">ESTO VENDE YA: ${esc(pend.disparo.tipo || '')} con nivel ${esc(motorFmtC(pend.disparo.nivel_c))} y el bid en ${esc(motorFmtC(pend.disparo.bid_c))}.
-      <div class="dos" style="margin-top:6px"><button type="button" class="btnsec" onclick="MZ.motorAplicarNo()">No</button><button type="button" class="mtsalir mtsalirchico" onclick="MZ.motorAplicar(true)">Aplicar y VENDER</button></div></div>` : '';
+      ${marca}<div class="dos" style="margin-top:6px"><button type="button" class="btnsec" onclick="MZ.motorAplicarNo()">No</button><button type="button" class="mtsalir mtsalirchico" onclick="MZ.motorAplicar(true)">Aplicar y VENDER</button></div></div>` : '';
   return `<div class="card mtajustes"><div class="fila"><h3>Ajustes</h3><span class="fresco">${enVivo ? 'de la operación abierta' : 'para la próxima compra'}</span></div>
     <div class="mtlados">${modo('TRAILING', 'TRAILING')}${modo('ESCALON', 'ESCALÓN')}</div>
     <div class="mtajg">${campo('sl_pct', 'Stop −%')}${campo('act_pct', 'Activación y piso +%')}${campo('trail_pct', 'Trailing −% del máximo')}${campo('esc_bajo', 'Escalón bajo +%')}${campo('esc_alto', 'Escalón alto +%')}</div>
@@ -18185,14 +18192,26 @@ function motorEtradeAuto() {
 
 // ---------- acciones (las llama la UI) ----------
 function motorTicketActual() {
-  if (_motor.ticket) return _motor.ticket;
+  if (_motor.ticket) return motorTicketAlModo();
   let montoTxt = '';
   try { montoTxt = localStorage.getItem(MOTOR_K.monto) || ''; } catch (_) {}
   let dia = null; try { dia = plataformaDiaActual(); } catch (_) {}
   const pd = dia && MOTOR_BROKERS.includes(dia.plataforma) ? dia.plataforma : null;
   const tk = motorTickersTabla(TICKERS, RANGOS_TABLA);
   _motor.ticket = { simbolo: tk[0] || '', lado: 'CALL', montoTxt, broker: pd || 'moomoo', delDia: !!pd };
-  return _motor.ticket;
+  return motorTicketAlModo();
+}
+// El ticket con el modo del motor aplicado; si pasó de E*TRADE a moomoo, lo preparado para E*TRADE ya no vale.
+function motorTicketAlModo() {
+  const antes = _motor.ticket.broker, t = motorTicketDelModo(_motor.ticket, motorModo(_motor));
+  if (t.broker !== antes) { _motor.candidato = null; _motor.saltados = []; _motor.prepMotivo = null; _motor.prepTexto = null; _motor.preparadoId = null; }
+  return t;
+}
+// PURA (v82, juez / D-ETPAPEL): con el motor en PAPEL el ticket va siempre a moomoo (E*TRADE no tiene cuenta de práctica):
+// aunque la plataforma del día sea E*TRADE, el ticket no se queda en un COMPRAR gris para siempre. Cambia el ticket en sitio.
+function motorTicketDelModo(t, modo) {
+  if (t && motorEnPapel(modo) && t.broker === 'etrade') { t.broker = 'moomoo'; t.delDia = false; }
+  return t;
 }
 function motorAjustesActuales() {
   if (_motor.ajEdit) return _motor.ajEdit;
@@ -18211,7 +18230,7 @@ function motorTicket(campo, v) {
   else if (campo === 'monto') {
     t.montoTxt = String(v == null ? '' : v).slice(0, 16);
     try { if (motorMontoC(t.montoTxt)) localStorage.setItem(MOTOR_K.monto, t.montoTxt); } catch (_) {}
-  } else if (campo === 'broker' && MOTOR_BROKERS.includes(v)) { t.broker = v; t.delDia = false; try { const d = plataformaDiaActual(); t.delDia = !!(d && d.plataforma === v); } catch (_) {} }
+  } else if (campo === 'broker' && MOTOR_BROKERS.includes(v) && !(v === 'etrade' && motorEnPapel(motorModo(_motor)))) { t.broker = v; t.delDia = false; try { const d = plataformaDiaActual(); t.delDia = !!(d && d.plataforma === v); } catch (_) {} }
   _motor.candidato = null; _motor.saltados = []; _motor.prepMotivo = null; _motor.prepTexto = null; _motor.preparadoId = null;
   if (campo !== 'monto') motorPintarVista(); else motorRepintar();
   if (_motorPrepT) clearTimeout(_motorPrepT);
@@ -18525,15 +18544,14 @@ function vistaMotor() {
   const op = motorOpVista(_motor);
   const t = motorTicketActual();
   const hay = motorNoTerminal(op);
-  const entorno = _motor.estado && _motor.estado.motor && _motor.estado.motor.modo_ordenes;
   const ent = { modo: motorModo(_motor), fin: motorCuentaFin(_motor) };   // v82: la marca PAPEL / REAL
   v.innerHTML = `<div class="mtvista">
     <div id="mtEntorno">${motorEntornoMarcaHtml(ent.modo, ent.fin)}</div>
     <div id="mtHuer">${motorHuerfanaHtml(op, _motor.huErr)}</div>
     <div id="mtPanel">${op ? motorPanelHtml(op, _motor.precio, Date.now(), _motor.alarmas, motorSalirActual(_motor), ent) : ''}</div>
     <div id="mtTuyas">${hay || !motorLatidoMs(_motor) ? '' : motorSalirTuyasHtml(motorSalirActual(_motor), Date.now(), ent)}</div>
-    <div id="mtTicket">${hay ? '' : motorTicketHtml(Object.assign({}, t, { tickers: motorTickersTabla(TICKERS, RANGOS_TABLA), entorno, cuentaFin: ent.fin, est: motorEstadoComprar(), bajo: motorBajoActual() }))}</div>
-    <div id="mtAjustes">${motorAjustesHtml(motorAjustesActuales(), op, _motor.aplicarPend, _motor.ajErr)}</div>
+    <div id="mtTicket">${hay ? '' : motorTicketHtml(Object.assign({}, t, { tickers: motorTickersTabla(TICKERS, RANGOS_TABLA), entorno: ent.modo, cuentaFin: ent.fin, est: motorEstadoComprar(), bajo: motorBajoActual() }))}</div>
+    <div id="mtAjustes">${motorAjustesHtml(motorAjustesActuales(), op, _motor.aplicarPend, _motor.ajErr, ent)}</div>
     <div id="mtAccesos">${motorAccesosHtml({ equipo: _motor.equipo, alcanzable: !!_motor.alcanzable, accesos: _motor.accesos || motorAccesosDeSb(_motor.sb), ahoraMs: Date.now(), etLocal: !!(etCreds() && !etDiaVencido()), modo: ent.modo })}</div>
     <div id="mtRegistro">${motorRegistroHtml(_motor.eventos)}</div>
   </div>`;
@@ -18569,7 +18587,7 @@ function motorRepintar() {
     set('mtTuyas', motorNoTerminal(op) || !motorLatidoMs(_motor) ? '' : motorSalirTuyasHtml(motorSalirActual(_motor), Date.now(), ent));
     set('mtHuer', motorHuerfanaHtml(op, _motor.huErr));
     const t = motorTicketActual();
-    set('mtBoton', motorBotonComprarHtml(motorEstadoComprar(), t, _motor.estado && _motor.estado.motor && _motor.estado.motor.modo_ordenes, ent.fin));
+    set('mtBoton', motorBotonComprarHtml(motorEstadoComprar(), t, ent.modo, ent.fin));   // v82 (juez): la misma marca que arriba
     set('mtBajo', motorBajoBotonHtml(motorBajoActual()));
     set('mtRegistro', motorRegistroHtml(_motor.eventos));
   }, 250);
