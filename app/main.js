@@ -18474,7 +18474,7 @@ const MOTOR_CSS = `.mtbar{font-size:12px;color:var(--tx2);padding:6px 12px;borde
 .mtsalir.mtsalirchico{padding:10px;font-size:15px;margin-top:0}
 .mtent{font-weight:900;font-size:18px;text-align:center;padding:12px 10px;border-radius:10px;margin:8px 0;letter-spacing:.03em}
 .mtent.mtchica{font-size:14px;padding:7px 8px;margin:10px 0 0}
-.mtent.mtpapel{background:repeating-linear-gradient(135deg,rgba(58,160,255,.24) 0 12px,rgba(58,160,255,.10) 12px 24px);border:2px dashed #3aa0ff;color:#9fd0ff}
+.mtent.mtpapel{background:repeating-linear-gradient(135deg,#1559b8 0 12px,#1d6fd6 12px 24px);border:2px dashed #0b3a80;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.45)}
 .mtent.mtreal{background:rgba(242,109,95,.20);border:2px solid var(--rojo);color:var(--rojo)}
 .mtent.mtdesc{background:rgba(140,150,171,.16);border:2px dashed var(--oro);color:var(--oro)}
 .mtsinbid{width:100%;margin-top:6px}
