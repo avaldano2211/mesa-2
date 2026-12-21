@@ -212,17 +212,21 @@
   .card.quitada{background:transparent;border-style:dashed}
   .card.quitada .tenue{opacity:.55}
   .card.quitada .btnquitar,.vacio .btnquitar{color:var(--oro);border-color:rgba(231,181,77,.45)}
-  /* v66 (A1): la franja discreta de «versión nueva» (arriba, justo debajo de la cabecera para no tapar ⚙ ni la calculadora, y
-     por encima de un cuadro abierto: .modal es 50-60) con «Actualizar ahora» y ✕, y la marca «v65 → v66» junto a la fecha de
-     la cabecera (solo mientras haya una pendiente) */
+  /* v66 (A1): el aviso de «versión nueva» (arriba, justo debajo de la cabecera para no tapar ⚙ ni la calculadora, y por encima
+     de un cuadro abierto: .modal es 50-60) con «Actualizar» y ✕, y la marca «v65 → v66» junto a la fecha de la cabecera (solo
+     mientras haya una pendiente).
+     v82 («que me salga un mensaje para actualizarla», Andrés 2026-12-21): ya no es una franja discreta: es EL aviso (la Mesa
+     ya no se recarga sola). Borde oro de 2 px, letra de 14 px legible en el iPhone y en la Mac, «Actualizar» grande (44 px
+     de alto: se toca bien con el dedo) y ✕ también de 44 px. A 375 px cabe (16 px de margen a cada lado) y el texto se parte. */
   .vernueva{position:fixed;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top) + 64px);z-index:70;
     display:flex;align-items:center;gap:10px;width:max-content;max-width:calc(100vw - 32px);box-sizing:border-box;
-    background:var(--card);color:var(--tx);border:1px solid rgba(231,181,77,.45);border-radius:12px;
-    padding:7px 8px 7px 12px;font-size:12px;font-weight:600;line-height:1.35;box-shadow:0 6px 20px rgba(0,0,0,.3)}
-  .vernueva span{flex:1;min-width:0}
-  .vernueva button{flex:none;background:var(--oro);color:#0B0E14;border:0;border-radius:9px;padding:7px 10px;
-    font:700 12px var(--sans);cursor:pointer;white-space:nowrap;-webkit-tap-highlight-color:transparent}
-  .vernueva .vercerrar{background:transparent;color:var(--tx2);padding:7px 6px;font-size:13px}
+    background:var(--card);color:var(--tx);border:2px solid var(--oro);border-radius:14px;
+    padding:8px 6px 8px 14px;font-size:14px;font-weight:500;line-height:1.35;box-shadow:0 8px 28px rgba(0,0,0,.45)}
+  .vernueva span{flex:1;min-width:0;overflow-wrap:anywhere}
+  .vernueva b{color:var(--oro);font-weight:700}
+  .vernueva button{flex:none;background:var(--oro);color:#0B0E14;border:0;border-radius:10px;padding:0 16px;min-height:44px;
+    font:700 14px var(--sans);cursor:pointer;white-space:nowrap;-webkit-tap-highlight-color:transparent}
+  .vernueva .vercerrar{background:transparent;color:var(--tx2);padding:0;min-width:44px;font-size:16px}
   .vercab{color:var(--oro);margin-right:6px;letter-spacing:.02em}
   /* v68 A: la franja «bróker sin conexión» (#avisoBrk, la pone main.js entre la cabecera y la vista: en TODAS las pestañas),
      una línea por bróker: roja (más de 1 día hábil sin sincronizar) o ámbar (falta el login de hoy), con «Conectar» y
