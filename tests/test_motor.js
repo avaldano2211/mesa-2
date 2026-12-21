@@ -735,7 +735,7 @@ async function tramo3() {
     igual([sinExp(P80), P80.PLAN_10.avisoExpHoy, 'avisoExpHoy' in P81.PLAN_10], [P81, true, false], 'PLANES = los de la v80 sin avisoExpHoy (P33)');
   }
   // el módulo entero carga; apagado no hay pestaña ni barra ni reloj del motor
-  const M = C.cargarModuloEntero({ src: './app/main.js?v=80' });
+  const M = C.cargarModuloEntero({ src: './app/main.js?v=81' });
   assert(M.cargo, 'el módulo entero carga', M.error);
   if (M.cargo) {
     igual(['motorComprar', 'motorSalirYa', 'motorAplicar', 'motorRetoma', 'motorYaVendi', 'motorRegistrar', 'motorDesbloqueo', 'motorSesionEtrade', 'motorBorrarSesionEtrade', 'motorTicket'].map(k => typeof M.win.MZ[k]), Array(10).fill('function'), 'window.MZ: las acciones del motor');
