@@ -22,6 +22,9 @@ self.addEventListener('fetch', (e) => {
   // Datos de mercado / auth / proxy de brókeres: SIEMPRE a la red, nunca caché.
   if (url.hostname.endsWith('supabase.co') || url.hostname.endsWith('fonts.gstatic.com')
       || url.hostname.endsWith('ts.net')) return;
+  // v82 (21-dic): el motor de la Mac (127.0.0.1:8790) NUNCA pasa por aquí: si fallaba, el respaldo de abajo devolvía
+  // index.html (200) y la app creía que el motor «no responde». Lo de otro origen que no sea Supabase/fuentes, tampoco.
+  if (url.hostname === '127.0.0.1' || url.hostname === 'localhost' || url.hostname === '[::1]') return;
   // la página de retorno del OAuth de Schwab va SIEMPRE a la red: nunca cachear ?code=
   if (url.pathname.endsWith('/oauth-schwab.html')) return;
   // Shell: network-first con respaldo a caché (offline abre la app).

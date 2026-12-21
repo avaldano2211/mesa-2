@@ -674,3 +674,11 @@ function armarBusqueda(E) {
 
   C.resumen();
 })().catch(e => { console.log('FALLA: excepción inesperada → ' + (e && e.stack || e)); process.exit(1); });
+
+// v82 (21-dic): el service worker no se mete con el motor de la Mac (127.0.0.1): si no, un fallo devolvía index.html.
+{
+  const swTxt = require('fs').readFileSync(require('path').join(__dirname, '..', 'sw.js'), 'utf8');
+  const i = swTxt.indexOf("url.hostname === '127.0.0.1'"), j = swTxt.indexOf('e.respondWith(');
+  if (!(i > 0 && j > 0 && i < j)) { console.log('FALLA: sw.js deja pasar 127.0.0.1 antes de respondWith'); process.exitCode = 1; }
+  else console.log('ok: sw.js no intercepta el motor de la Mac (127.0.0.1)');
+}
