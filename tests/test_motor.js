@@ -22,10 +22,10 @@ const wc = globalThis.crypto;
 const CONSTS = ['MOTOR_BASE', 'MOTOR_ORIGEN', 'MOTOR_CONTRATO', 'MOTOR_PREAMBULO', 'MOTOR_SIN_LATIDO_MS', 'MOTOR_FLUJO_MUDO_MS', 'MOTOR_SALUD_TOPE_MS',
   'MOTOR_TOPE_MS', 'MOTOR_RESERVA_ESPERA_MS', 'MOTOR_EVENTOS_MAX', 'MOTOR_ESTADOS', 'MOTOR_TERMINALES', 'MOTOR_TEXTO_ESTADO', 'MOTOR_CON_SALIR', 'MOTOR_BROKERS',
   'MOTOR_BROKER_TXT', 'MOTOR_MODOS', 'MOTOR_ENTORNO_TXT', 'MOTOR_AJUSTES_FABRICA', 'MOTOR_LIMITES', 'MOTOR_MOTIVOS', 'MOTOR_CIERRE', 'MOTOR_HUERFANA',
-  'MOTOR_ALARMAS', 'MOTOR_ERRORES', 'MOTOR_TXT_APP', 'MOTOR_K', 'MOTOR_IDB', 'MOTOR_TXT_DEL_MOTOR', 'TAB_MOTOR', 'TABS'];
+  'MOTOR_ALARMAS', 'MOTOR_ALARMAS_SALIR', 'MOTOR_ALARMAS_BANNER', 'MOTOR_ERRORES', 'MOTOR_TXT_APP', 'MOTOR_K', 'MOTOR_IDB', 'MOTOR_TXT_DEL_MOTOR', 'TAB_MOTOR', 'TABS'];
 const PURAS = ['motorActivo', 'motorNoTerminal', 'motorFmtC', 'motorFmtPrima', 'motorFmtMc', 'motorFmtPbs', 'motorMontoC', 'motorStrikeTxt', 'motorOcc',
   'motorOccDe', 'motorContratoTxt', 'motorTextoFirma', 'motorB64url', 'motorCodigoNorm', 'motorValidarAjustes', 'motorTextoRespuesta', 'motorParsearNdjson',
-  'motorAplicarLinea', 'motorPonAlarma', 'motorAlarmasVigentes', 'motorContratosVivos', 'motorPoseeContrato', 'motorLatidoMs', 'motorSinLatido', 'motorOpVista',
+  'motorAplicarLinea', 'motorPonSalir', 'motorSalirVende', 'motorTuyosMismo', 'motorTuyosTxt', 'motorSalirTuyasHtml', 'motorBannerMacHtml', 'motorPonAlarma', 'motorAlarmasVigentes', 'motorContratosVivos', 'motorPoseeContrato', 'motorLatidoMs', 'motorSinLatido', 'motorOpVista',
   'motorDesbloqueoTxt', 'motorTickersTabla', 'motorComprarEstado', 'motorSaltadoTxt', 'motorBajoBotonHtml', 'motorBotonComprarHtml', 'motorTicketHtml',
   'motorSobreBid', 'motorNivelesHtml', 'motorPanelHtml', 'motorAjustesHtml', 'motorHoraMs', 'motorRegistroHtml', 'motorHuerfanaHtml', 'motorAlarmasHtml',
   'motorBarraHtml', 'motorAccesosHtml', 'motorTarjetaDelMotor', 'motorNotaOrdenLista', 'tabsNav', 'motorEsDelMotor', 'motorFiltrarPosiciones',
@@ -176,7 +176,20 @@ async function seguir() {
   P.motorAplicarLinea(m, { tipo: 'alarma', codigo: 'VENTA_EN_ESPERA', texto: 'Venta en espera por el límite de moomoo (3 s).', urgente: false, operacion_id: 'op1' }, 1800);
   P.motorAplicarLinea(m, { tipo: 'mac_a_dormir', operacion_id: 'op1', estado: 'ABIERTA' }, 1900);
   igual(P.motorAlarmasVigentes(m).map(a => [a.codigo, a.urgente]), [['VENTA_EN_ESPERA', false], ['MAC_A_DORMIR', true]], 'alarmas: venta en espera y LA MAC SE VA A DORMIR (urgente)');
-  igual(P.motorAlarmasHtml(P.motorAlarmasVigentes(m)).includes('LA MAC SE VA A DORMIR CON UNA OPERACIÓN ABIERTA'), true, 'MAC_A_DORMIR en grande');
+  // D-DORMIR («solo avísame en grande»): banner rojo .mtban en la barra (todas las pestañas), no una línea de la lista
+  const barraMac = (al) => P.motorBarraHtml({ activo: true, alcanzable: true, conFlujo: true, latidoMs: 1900, ahoraMs: 1950, op: m.op, alarmas: al });
+  igual(P.motorAlarmasHtml(P.motorAlarmasVigentes(m)).includes('LA MAC SE VA A DORMIR'), false, 'MAC_A_DORMIR no va en la lista pequeña');
+  assert(/<div class="mtban" data-mt="dormir">LA MAC SE VA A DORMIR CON UNA OPERACIÓN ABIERTA<small>TSLA 500 C[^<]*moomoo/.test(barraMac(P.motorAlarmasVigentes(m))), 'MAC_A_DORMIR: banner rojo grande con el contrato y el bróker');
+  P.motorAplicarLinea(m, { tipo: 'mac_desperto', operacion_id: 'op1', durmio_ms: 95000, estado: 'ABIERTA' }, 1960);
+  igual(P.motorAlarmasVigentes(m).map(a => a.codigo), ['VENTA_EN_ESPERA', 'MAC_DURMIO'], 'al despertar MAC_DURMIO releva a MAC_A_DORMIR');
+  assert(/data-mt="durmio">LA MAC SE DURMIÓ CON UNA OPERACIÓN ABIERTA<small>La Mac se durmió con una operación abierta\. \(95 s dormida\)/.test(barraMac(P.motorAlarmasVigentes(m))), 'al despertar: banner grande con lo que durmió');
+  igual(barraMac([{ codigo: 'MAC_A_DORMIR', operacion_id: 'otra', texto: 'x' }]).includes('mtban'), false, 'banner de la Mac: solo de la operación viva');
+  P.motorAplicarLinea(m, { tipo: 'mac_a_dormir', operacion_id: 'op1', estado: 'ABIERTA' }, 1970);
+  igual(P.motorAlarmasVigentes(m).map(a => a.codigo), ['VENTA_EN_ESPERA', 'MAC_A_DORMIR'], 'se vuelve a dormir: otra vez MAC_A_DORMIR');
+  // el iPhone (sin flujo) lo ve por motor_eventos de Supabase
+  const mi = estadoVacio(); mi.op = m.op;
+  P.motorAplicarLinea(mi, { tipo: 'evento', evento: { seq: 1, ts: '2026-12-21T15:00:00Z', tipo: 'ALARMA', operacion_id: 'op1', texto: 'LA MAC SE VA A DORMIR CON UNA OPERACIÓN ABIERTA', datos: { codigo: 'MAC_A_DORMIR' } } }, 2000);
+  assert(P.motorBarraHtml({ activo: true, alcanzable: false, latidoMs: 1990, ahoraMs: 2000, op: mi.op, alarmas: P.motorAlarmasVigentes(mi), deSupabase: true }).includes('data-mt="dormir"'), 'iPhone: el banner de la Mac sale del evento ALARMA de Supabase');
   P.motorAplicarLinea(m, { tipo: 'mac_a_dormir', operacion_id: null, estado: null }, 1950);
   igual(P.motorAlarmasVigentes(m).length, 2, 'mac_a_dormir sin operación: sin alarma');
   P.motorAplicarLinea(m, { tipo: 'operacion', operacion: opAbierta({ version: 9, estado: 'CERRADA', motivo_cierre: 'TRAILING' }) }, 2000);
@@ -186,6 +199,51 @@ async function seguir() {
   // registro en vivo: lo más nuevo arriba, hora NY con milisegundos
   const html = P.motorRegistroHtml([{ ts: '2026-12-21T14:31:02.123Z', tipo: 'COMPRA', texto: 'primero' }, { ts: '2026-12-21T14:31:05.000Z', tipo: 'ALARMA', texto: 'segundo' }]);
   assert(html.indexOf('segundo') < html.indexOf('primero') && html.includes('09:31:02.123') && html.includes('mtrojo'), 'registro: nuevo arriba, hora NY con ms, ALARMA en rojo');
+}
+
+// ════════════════ 5b. SALIR YA opción B (spec83, 20-dic 22:08 ET): «Vende: …» y P17 ════════════════
+{
+  const SPY = 'SPY   261221C00600000';
+  const vista = { moomoo: { largas: [{ occ: SPY, raiz: 'SPY', lado: 'CALL', strike_c: 60000, cantidad: 3 }], cortas: [] },
+    etrade: { largas: [{ occ: 'QQQ   261221C00520000', raiz: 'QQQ', lado: 'CALL', strike_c: 52000, cantidad: 2 }], cortas: [{ occ: 'X', raiz: 'IWM', lado: 'PUT', strike_c: 20050, cantidad: -1 }] } };
+  const op5 = opAbierta({ contratos_llenos: 5, contratos_pedidos: 5 });
+  // la vista del motor trae su propia posición (5 TSLA) además de las tuyas
+  const v = { moomoo: { largas: vista.moomoo.largas.concat([{ occ: OCC, raiz: 'TSLA', lado: 'CALL', strike_c: 50000, cantidad: 5 }]), cortas: [] }, etrade: vista.etrade };
+  const r = P.motorSalirVende(op5, { vista: v, vendiendo: {} });
+  igual(r.texto, 'Vende: 5 TSLA 500C (motor) + 3 SPY 600C (tuyas) + 2 QQQ 520C (tuyas) · moomoo / E*TRADE', 'la línea junto a SALIR YA: lo del motor, lo tuyo y los brókeres');
+  igual([r.motor, r.tuyas, r.cortas], [5, 5, ['IWM 200.5P en E*TRADE']], 'cuenta lo del motor, lo tuyo y las cortas que no se tocan');
+  igual(P.motorSalirVende(op5, { vista: { moomoo: { largas: [{ occ: SPY, raiz: 'SPY', lado: 'CALL', strike_c: 60000, cantidad: 3 }] } } }).texto,
+    'Vende: 5 TSLA 500C (motor) + 3 SPY 600C (tuyas) · moomoo', 'el ejemplo de Andrés: 5 TSLA del motor + 3 SPY tuyos');
+  igual(P.motorSalirVende(op5, null).texto, 'Vende: 5 TSLA 500C (motor) + tus opciones de las cuentas del motor · moomoo', 'sin vista (iPhone): lo del motor y el aviso de las tuyas');
+  igual(P.motorSalirVende(null, { vista: { moomoo: { largas: [{ occ: SPY, raiz: 'SPY', lado: 'CALL', strike_c: 60000, cantidad: 3 }] } } }).texto, 'Vende: 3 SPY 600C (tuyas) · moomoo', 'solo tuyas (sin operación del motor)');
+  igual(P.motorSalirVende(null, { vista: {} }).texto, '', 'nada que vender: sin línea');
+  igual(P.motorSalirVende(opAbierta({ contratos_llenos: 3, contratos_vendidos: 1 }), null).motor, 2, 'lo del motor = llenos − vendidos');
+  // P17: tuyos del MISMO contrato que la operación
+  const mismo = { vista: { moomoo: { largas: [{ occ: OCC, raiz: 'TSLA', lado: 'CALL', strike_c: 50000, cantidad: 7 }] } } };
+  igual(P.motorTuyosMismo(op5, mismo), 2, 'P17: 7 en la cuenta − 5 del motor = 2 tuyos del mismo contrato');
+  igual(P.motorSalirVende(op5, mismo).texto, 'Vende: 5 TSLA 500C (motor) + 2 TSLA 500C (tuyas) · moomoo', 'mismo contrato: los tuyos aparte');
+  const hp = P.motorPanelHtml(op5, null, 0, [], mismo);
+  assert(hp.includes('data-mt="tuyos">Tienes 2 contratos tuyos de este mismo contrato: el motor no los gestiona con sus disparos, pero SALIR YA también los vende.'), 'P17: el aviso en el panel');
+  assert(hp.includes('data-mt="vende">Vende: 5 TSLA 500C (motor) + 2 TSLA 500C (tuyas) · moomoo'), 'el panel lleva la línea junto a SALIR YA');
+  igual(P.motorTuyosTxt(1), 'Tienes 1 contrato tuyo de este mismo contrato: el motor no lo gestiona con sus disparos, pero SALIR YA también lo vende.', 'P17 en singular');
+  igual(P.motorPanelHtml(op5, null, 0, [], { vista: { moomoo: { largas: [{ occ: OCC, cantidad: 5 }] } } }).includes('data-mt="tuyos"'), false, 'sin tuyos del mismo contrato: sin aviso');
+  igual(P.motorPanelHtml(opAbierta({ estado: 'CERRADA' }), null, 0, [], mismo).includes('data-mt="tuyos"'), false, 'operación cerrada: sin aviso P17');
+  // sin operación: la tarjeta de SALIR YA con tus opciones
+  const ht = P.motorSalirTuyasHtml({ vista, vendiendo: {} });
+  assert(ht.includes('MZ.motorSalirYa(false)') && ht.includes('Vende: 3 SPY 600C (tuyas) + 2 QQQ 520C (tuyas) · moomoo / E*TRADE') && ht.includes('No se tocan (cortas): IWM 200.5P en E*TRADE'), 'sin operación: SALIR YA para tus opciones, con las cortas aparte');
+  igual(P.motorSalirTuyasHtml({ vista: {}, vendiendo: {} }), '', 'sin opciones tuyas: nada');
+  // el reductor: «hola» con salir_ya y la línea «posiciones»; al terminar de vender se van las alarmas pasajeras
+  const m = estadoVacio();
+  P.motorAplicarLinea(m, { tipo: 'hola', arranque_id: 'A1', estado: { operacion: null, salir_ya: { vista, vendiendo: {} } } }, 100);
+  igual(P.motorSalirVende(null, m.salir).tuyas, 5, '«hola» trae la vista de SALIR YA');
+  P.motorAplicarLinea(m, { tipo: 'posiciones', vista, vendiendo: { moomoo: true, etrade: false } }, 200);
+  P.motorAplicarLinea(m, { tipo: 'alarma', codigo: 'SALIR_SIN_BID', texto: 'SALIR YA: SPY 600C sin bid válido. La venta mantiene su último precio.', urgente: true, operacion_id: null }, 300);
+  P.motorAplicarLinea(m, { tipo: 'alarma', codigo: 'POSICION_CORTA', texto: 'Posición corta IWM 200.5P: el motor no la toca.', urgente: true, operacion_id: null }, 310);
+  igual(P.motorAlarmasVigentes(m).map(a => a.codigo), ['SALIR_SIN_BID', 'POSICION_CORTA'], 'alarmas de SALIR YA sin operación (operacion_id null): se ven');
+  assert(P.motorAlarmasHtml(P.motorAlarmasVigentes(m)).includes('Posición corta IWM 200.5P: el motor no la toca.'), 'la corta se enseña con su texto');
+  P.motorAplicarLinea(m, { tipo: 'posiciones', vista: { moomoo: { largas: [], cortas: [] } }, vendiendo: { moomoo: false, etrade: false } }, 400);
+  igual(P.motorAlarmasVigentes(m).map(a => a.codigo), ['POSICION_CORTA'], 'terminó de vender: se quitan las pasajeras, la corta sigue');
+  igual(['POSICION_CORTA', 'SALIR_SIN_LECTURA', 'SALIR_NO_VENDE', 'SALIR_SIN_BID', 'SALIR_ORDEN_TUYA'].every(k => typeof P.MOTOR_ALARMAS[k] === 'string'), true, 'los 5 códigos nuevos en la app');
 }
 
 // ════════════════ 6. «MOTOR SIN LATIDO, VENDE TÚ» a los 10 s con una operación abierta ════════════════
@@ -419,6 +477,21 @@ async function seguir() {
       const B = montar({ m: Object.assign(estadoVacio(), { sb: { op: opAbierta() }, equipo: { id: 'eq-9', par } }), sb: sb2, setTimeout: (f) => f(), Date: FakeDate, fetch: async () => ({ status: 0, data: {}, red: true }) });
       await B.X.motorSalirYa(false);
       assert(/VENDE TÚ/.test(B.toasts.join(' ')), 'reserva sin respuesta: «VENDE TÚ en la app del bróker»');
+    }
+    // SALIR YA opción B: sin operación del motor pero con opciones largas tuyas → operacion_id null; sin nada → no llama
+    {
+      const m = estadoVacio(); m.alcanzable = true; m.equipo = { id: 'eq', par: {} };
+      m.salir = { vista: { moomoo: { largas: [{ occ: 'SPY   261221C00600000', raiz: 'SPY', lado: 'CALL', strike_c: 60000, cantidad: 3 }], cortas: [] } }, vendiendo: {} };
+      const A = montar({ m, fetch: async () => ({ status: 200, data: { ok: true, operacion: null, manuales: { moomoo: 'VENDIENDO' } } }) });
+      await A.X.motorSalirYa(false);
+      igual([A.llamadas.length, A.llamadas[0].ruta, A.llamadas[0].cuerpo.operacion_id, A.toasts[0]], [1, '/motor/salir_ya', null, 'SALIR YA: vendiendo.'], 'SALIR YA solo con tus opciones: operacion_id null');
+      const B = montar({ m: Object.assign(estadoVacio(), { alcanzable: true, equipo: { id: 'eq', par: {} } }) });
+      await B.X.motorSalirYa(false);
+      igual([B.llamadas.length, B.toasts[0]], [0, 'No hay nada que vender.'], 'sin operación ni opciones tuyas: no llama al motor');
+      const mo = estadoVacio(); mo.op = opAbierta(); mo.alcanzable = true; mo.equipo = { id: 'eq', par: {} };
+      const C = montar({ m: mo, fetch: async () => ({ status: 200, data: { ok: true, operacion: opAbierta({ estado: 'VENDIENDO' }) } }) });
+      await C.X.motorSalirYa(false);
+      igual(C.llamadas[0].cuerpo.operacion_id, 'op1', 'con operación del motor: su id');
     }
     // HUÉRFANA: retoma y ya vendí con la versión
     {

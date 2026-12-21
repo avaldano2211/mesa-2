@@ -17096,7 +17096,17 @@ const MOTOR_ALARMAS = {
   CIERRE_PENDIENTE: 'Pasó el cierre forzado y sigue algo abierto.', OPEND_PIDE_LOGIN: 'OpenD pide entrar en tu cuenta.',
   VENTA_EN_ESPERA: 'Venta en espera por el límite de moomoo ({segundos} s).', ORDEN_AJENA: 'Hay otra orden reservando los contratos de esta operación.',
   MAC_A_DORMIR: 'LA MAC SE VA A DORMIR CON UNA OPERACIÓN ABIERTA', MAC_DURMIO: 'La Mac se durmió con una operación abierta.',
+  // SALIR YA, opción B (spec83, 20-dic 22:08 ET): las opciones largas de las cuentas del motor
+  POSICION_CORTA: 'Posición corta {contrato}: el motor no la toca.',
+  SALIR_SIN_LECTURA: 'SALIR YA no pudo leer tus posiciones de {broker}: reintentando.',
+  SALIR_NO_VENDE: 'SALIR YA no puede vender en {broker} ({motivo}): VENDE TÚ allí tus opciones.',
+  SALIR_SIN_BID: 'SALIR YA: {contrato} sin bid válido. La venta mantiene su último precio.',
+  SALIR_ORDEN_TUYA: 'Tu orden de venta de {contrato} no se dejó cancelar: el motor vende solo lo libre ({libre}).',
 };
+// Las alarmas de SALIR YA que dejan de valer cuando el motor termina de vender (POSICION_CORTA sigue: es un hecho)
+const MOTOR_ALARMAS_SALIR = ['SALIR_SIN_LECTURA', 'SALIR_SIN_BID', 'SALIR_ORDEN_TUYA'];
+// Las de la Mac dormida van en el banner rojo grande de la barra (todas las pestañas), no en la lista de alarmas
+const MOTOR_ALARMAS_BANNER = ['MAC_A_DORMIR', 'MAC_DURMIO'];
 const MOTOR_ERRORES = {
   cuerpo_invalido: 'Petición mal formada.', ajuste_fuera_de_rango: 'Un ajuste está fuera de su rango.', sin_token: 'Falta la sesión de la Mesa.',
   token_invalido: 'La sesión de la Mesa no es válida.', token_caducado: 'La sesión de la Mesa caducó: recarga la app.',
@@ -17289,6 +17299,7 @@ function motorAplicarLinea(m, l, ahoraMs) {
       if (l.arranque_id && l.arranque_id !== m.arranqueId) { m.arranqueId = l.arranque_id; m.eventos = []; }
       m.estado = e;
       if (e.accesos) m.accesos = e.accesos;
+      if (e.salir_ya) motorPonSalir(m, e.salir_ya);
       if ('operacion' in e) {
         if (e.operacion) ponOp(e.operacion);
         else {
@@ -17306,6 +17317,12 @@ function motorAplicarLinea(m, l, ahoraMs) {
       if (!Array.isArray(m.eventos)) m.eventos = [];
       if (k && m.eventos.some(x => (x.clave || 'seq:' + x.seq) === k)) break;
       m.eventos.push(ev);
+      // la Mac dormida también se ve en grande en el iPhone (que solo tiene motor_eventos de Supabase)
+      const cod = ev.tipo === 'ALARMA' && ev.datos && ev.datos.codigo;
+      if (ev.operacion_id && MOTOR_ALARMAS_BANNER.includes(cod)) {
+        const t = Date.parse(ev.ts || '');
+        motorPonAlarma(m, { codigo: cod, texto: ev.texto || MOTOR_ALARMAS[cod], urgente: true, operacion_id: ev.operacion_id, ts_ms: Number.isFinite(t) ? t : m.ultimoLatidoMs });
+      }
       if (m.eventos.length > MOTOR_EVENTOS_MAX) m.eventos.splice(0, m.eventos.length - MOTOR_EVENTOS_MAX);
       break;
     }
@@ -17317,6 +17334,7 @@ function motorAplicarLinea(m, l, ahoraMs) {
       }
       break;
     case 'accesos': if (l.accesos) { m.accesos = l.accesos; if (m.estado) m.estado.accesos = l.accesos; } break;
+    case 'posiciones': motorPonSalir(m, { vista: l.vista, vendiendo: l.vendiendo }); break;
     case 'alarma': motorPonAlarma(m, { codigo: l.codigo, texto: l.texto, urgente: !!l.urgente, operacion_id: l.operacion_id || null, ts_ms: l.ts_ms || m.ultimoLatidoMs }); break;
     case 'mac_a_dormir':
       if (l.operacion_id) motorPonAlarma(m, { codigo: 'MAC_A_DORMIR', texto: MOTOR_ALARMAS.MAC_A_DORMIR, urgente: true, operacion_id: l.operacion_id, ts_ms: l.ts_ms || m.ultimoLatidoMs });
@@ -17328,13 +17346,63 @@ function motorAplicarLinea(m, l, ahoraMs) {
   }
   return m;
 }
+// PURA: lo que vendería SALIR YA (POSICIONES del CONTRATO §4.4). Al terminar de vender en todos los brókeres, las alarmas
+// pasajeras de SALIR YA se quitan.
+function motorPonSalir(m, s) {
+  if (!m || !s || typeof s !== 'object') return m;
+  const antes = m.salir && m.salir.vendiendo, ahora = s.vendiendo || {};
+  const vendia = !!(antes && Object.keys(antes).some(k => antes[k])), vende = Object.keys(ahora).some(k => ahora[k]);
+  m.salir = { vista: s.vista && typeof s.vista === 'object' ? s.vista : {}, vendiendo: ahora };
+  if (vendia && !vende && Array.isArray(m.alarmas)) m.alarmas = m.alarmas.filter(a => !MOTOR_ALARMAS_SALIR.includes(a.codigo));
+  return m;
+}
+// PURA: «Vende: 5 TSLA 500C (motor) + 3 SPY 600C (tuyas) · moomoo / E*TRADE». Las tuyas salen de la vista del motor
+// (las opciones LARGAS de sus cuentas) menos lo del motor en ese contrato. Sin vista (iPhone): solo lo del motor y
+// «+ tus opciones de las cuentas del motor». Devuelve { texto, motor, tuyas, cortas, brokers }.
+function motorSalirVende(op, salir) {
+  const txt = (raiz, lado, strike_c) => `${raiz} ${motorStrikeTxt(strike_c)}${lado === 'PUT' ? 'P' : 'C'}`;
+  const vista = (salir && salir.vista) || {}, partes = [], brokers = [];
+  let motorN = 0, tuyas = 0, cortas = [];
+  const usa = (b) => { if (b && !brokers.includes(b)) brokers.push(b); };
+  if (op && MOTOR_CON_SALIR.includes(op.estado)) {
+    motorN = Math.max(0, (Number(op.contratos_llenos) || 0) - (Number(op.contratos_vendidos) || 0));
+    partes.push(`${motorN ? motorN + ' ' : ''}${txt(op.raiz || op.simbolo, op.lado, op.strike_c)} (motor)`);
+    usa(op.broker);
+  }
+  MOTOR_BROKERS.forEach(b => {
+    const v = vista[b]; if (!v) return;
+    (Array.isArray(v.largas) ? v.largas : []).forEach(p => {
+      let n = Number(p.cantidad) || 0;
+      if (op && MOTOR_CON_SALIR.includes(op.estado) && op.broker === b && op.occ === p.occ) n -= motorN;
+      if (n <= 0) return;
+      tuyas += n; partes.push(`${n} ${txt(p.raiz, p.lado, p.strike_c)} (tuyas)`); usa(b);
+    });
+    (Array.isArray(v.cortas) ? v.cortas : []).forEach(p => cortas.push(`${txt(p.raiz, p.lado, p.strike_c)} en ${MOTOR_BROKER_TXT[b]}`));
+  });
+  const sinVista = !MOTOR_BROKERS.some(b => vista[b]);
+  if (!partes.length) return { texto: '', motor: 0, tuyas: 0, cortas, brokers };
+  const orden = MOTOR_BROKERS.filter(b => brokers.includes(b)).map(b => MOTOR_BROKER_TXT[b]);
+  return { texto: `Vende: ${partes.join(' + ')}${sinVista ? ' + tus opciones de las cuentas del motor' : ''} · ${orden.join(' / ')}`, motor: motorN, tuyas, cortas, brokers };
+}
+// PURA (P17): contratos tuyos del MISMO contrato que la operación: el motor no los gestiona con sus disparos, pero SALIR YA sí los vende
+function motorTuyosMismo(op, salir) {
+  if (!op || !motorNoTerminal(op) || !op.occ) return 0;
+  const v = salir && salir.vista && salir.vista[op.broker];
+  const p = v && Array.isArray(v.largas) ? v.largas.find(x => x.occ === op.occ) : null;
+  if (!p) return 0;
+  return Math.max(0, (Number(p.cantidad) || 0) - Math.max(0, (Number(op.contratos_llenos) || 0) - (Number(op.contratos_vendidos) || 0)));
+}
 // PURA: pone (o reemplaza) una alarma por código + operación
 function motorPonAlarma(m, a) {
   if (!m || !a || !a.codigo) return m;
   if (!Array.isArray(m.alarmas)) m.alarmas = [];
-  const i = m.alarmas.findIndex(x => x.codigo === a.codigo && (x.operacion_id || null) === (a.operacion_id || null));
   const t = a.texto || MOTOR_ALARMAS[a.codigo] || a.codigo;
   const nueva = Object.assign({}, a, { texto: t });
+  // la Mac dormida: MAC_A_DORMIR y MAC_DURMIO se relevan (el banner enseña la última)
+  if (MOTOR_ALARMAS_BANNER.includes(a.codigo)) {
+    m.alarmas = m.alarmas.filter(x => !(MOTOR_ALARMAS_BANNER.includes(x.codigo) && x.codigo !== a.codigo && (x.operacion_id || null) === (a.operacion_id || null)));
+  }
+  const i = m.alarmas.findIndex(x => x.codigo === a.codigo && (x.operacion_id || null) === (a.operacion_id || null));
   if (i >= 0) m.alarmas[i] = nueva; else m.alarmas.push(nueva);
   return m;
 }
@@ -17499,8 +17567,9 @@ function motorNivelesHtml(op) {
   return `<div class="mtniv mono">${it.join(' · ')}</div>`;
 }
 // PURA: el panel de la operación (diseño §9.1)
-function motorPanelHtml(op, precio, ahoraMs, alarmas) {
+function motorPanelHtml(op, precio, ahoraMs, alarmas, salir) {
   if (!op) return '';
+  const vende = motorSalirVende(op, salir), tuyos = motorTuyosMismo(op, salir);
   const est = MOTOR_TEXTO_ESTADO[op.estado] || op.estado || '';
   const sb = motorSobreBid(op, precio);
   const col = sb.pbs == null ? '' : sb.pbs > 0 ? ' mtverde' : sb.pbs < 0 ? ' mtrojo' : '';
@@ -17509,8 +17578,9 @@ function motorPanelHtml(op, precio, ahoraMs, alarmas) {
   if (precio) fuente = `Precio: ${esc(precio.fuente || '—')}${Number.isInteger(precio.edad_ms) ? ` · hace ${esc((precio.edad_ms / 1000).toFixed(1))} s` : ''} · ${precio.valido ? '<b class="mtverde">válido</b>' : '<b class="mtrojo">NO válido: el motor no dispara con él</b>'}`;
   const fin = op.estado === 'CERRADA' ? `<div class="mtres">${esc(MOTOR_CIERRE[op.motivo_cierre] || op.motivo_cierre || 'Cerrada')}${Number.isInteger(op.ganancia_c) ? ` · resultado <b class="${op.ganancia_c >= 0 ? 'mtverde' : 'mtrojo'}">${esc(motorFmtC(op.ganancia_c))}</b> (sin comisiones)` : ''}${Number.isInteger(op.precio_venta_mc) ? ` · venta media ${esc(motorFmtMc(op.precio_venta_mc))}` : ''}</div>`
     : op.estado === 'ERROR' ? `<div class="mtres">${esc(motorTextoRespuesta(op) || MOTOR_TEXTO_ESTADO.ERROR)}</div>` : '';
-  const salir = MOTOR_CON_SALIR.includes(op.estado)
+  const salirBtn = MOTOR_CON_SALIR.includes(op.estado)
     ? `<button type="button" class="mtsalir" onclick="MZ.motorSalirYa(false)">SALIR YA</button>`
+      + (vende.texto ? `<div class="mtvendeya mono" data-mt="vende">${esc(vende.texto)}</div>` : '')
       + (precio && precio.valido === false && (op.estado === 'VENDIENDO' || op.estado === 'ABIERTA') ? `<button type="button" class="btnsec mtsinbid" onclick="MZ.motorSalirYa(true)">Vender aunque no haya bid (puede bajar hasta $0.01)</button>` : '')
     : '';
   return `<div class="card mtpanel" data-op="${esc(op.id)}">
@@ -17525,8 +17595,23 @@ function motorPanelHtml(op, precio, ahoraMs, alarmas) {
     ${motorNivelesHtml(op)}
     <div class="fresco mtfuente">${fuente}</div>
     ${espera ? `<div class="mtespera">${esc(espera.texto)}</div>` : ''}
+    ${tuyos ? `<div class="mttuyos" data-mt="tuyos">${esc(motorTuyosTxt(tuyos))}</div>` : ''}
     ${fin}
-    ${salir}
+    ${salirBtn}
+  </div>`;
+}
+// P17: el aviso de contratos tuyos del mismo contrato
+function motorTuyosTxt(n) {
+  return `Tienes ${n} ${n === 1 ? 'contrato tuyo' : 'contratos tuyos'} de este mismo contrato: el motor no ${n === 1 ? 'lo gestiona' : 'los gestiona'} con sus disparos, pero SALIR YA también ${n === 1 ? 'lo vende' : 'los vende'}.`;
+}
+// PURA: SALIR YA sin operación del motor, si las cuentas del motor tienen opciones largas tuyas (opción B)
+function motorSalirTuyasHtml(salir) {
+  const v = motorSalirVende(null, salir);
+  const vendiendo = !!(salir && salir.vendiendo && Object.keys(salir.vendiendo).some(k => salir.vendiendo[k]));
+  if (!v.tuyas && !vendiendo) return '';
+  return `<div class="card mtpanel" data-mt="tuyas"><div class="fila"><h3>Tus opciones en las cuentas del motor</h3>${vendiendo ? '<span class="chip">Vendiendo…</span>' : ''}</div>
+    ${v.texto ? `<button type="button" class="mtsalir" onclick="MZ.motorSalirYa(false)">SALIR YA</button><div class="mtvendeya mono" data-mt="vende">${esc(v.texto)}</div>` : ''}
+    ${v.cortas.length ? `<div class="mut" style="margin-top:6px">No se tocan (cortas): ${esc(v.cortas.join(', '))}</div>` : ''}
   </div>`;
 }
 // PURA: los ajustes (con «Aplicar» si hay operación ABIERTA; si no, son los de la próxima compra) y el aviso «esto vende ya»
@@ -17573,7 +17658,7 @@ function motorHuerfanaHtml(op, err) {
 }
 // PURA: las alarmas vigentes en grande
 function motorAlarmasHtml(alarmas) {
-  const a = (Array.isArray(alarmas) ? alarmas : []).filter(x => x && x.codigo !== 'VENTA_EN_ESPERA');
+  const a = (Array.isArray(alarmas) ? alarmas : []).filter(x => x && x.codigo !== 'VENTA_EN_ESPERA' && !MOTOR_ALARMAS_BANNER.includes(x.codigo));
   if (!a.length) return '';
   return a.map(x => `<div class="mtalarma${x.urgente ? ' mturg' : ''}" data-alarma="${esc(x.codigo)}">${esc(x.texto || MOTOR_ALARMAS[x.codigo] || x.codigo)}</div>`).join('');
 }
@@ -17584,7 +17669,8 @@ function motorBarraHtml(b) {
   if (!b.activo) return '';
   const sinLat = motorSinLatido(b.op, b.latidoMs, b.ahoraMs);
   const seg = Number.isFinite(b.latidoMs) ? Math.round((b.ahoraMs - b.latidoMs) / 1000) : null;
-  const ban = sinLat ? `<div class="mtban" data-mt="sinlatido">MOTOR SIN LATIDO, VENDE TÚ<small>${seg == null ? 'Sin señal del motor' : `Sin señal del motor desde hace ${seg} s`} con ${esc(motorContratoTxt(b.op) || b.op.occ || 'una operación')} abierta en ${esc(MOTOR_BROKER_TXT[b.op.broker] || b.op.broker || 'el bróker')}.</small></div>` : '';
+  const ban = (sinLat ? `<div class="mtban" data-mt="sinlatido">MOTOR SIN LATIDO, VENDE TÚ<small>${seg == null ? 'Sin señal del motor' : `Sin señal del motor desde hace ${seg} s`} con ${esc(motorContratoTxt(b.op) || b.op.occ || 'una operación')} abierta en ${esc(MOTOR_BROKER_TXT[b.op.broker] || b.op.broker || 'el bróker')}.</small></div>` : '')
+    + motorBannerMacHtml(b.op, b.alarmas);
   const acc = b.accesos || {};
   let motor;
   if (b.alcanzable && b.conFlujo && !(Number.isFinite(b.latidoMs) && b.ahoraMs - b.latidoMs > MOTOR_SIN_LATIDO_MS)) motor = '<b class="mtverde">vivo</b>';
@@ -17600,6 +17686,18 @@ function motorBarraHtml(b) {
   if (acc.mac && acc.mac.evita_reposo) it.push('la Mac no se duerme sola (operación abierta)');
   if (motorNoTerminal(b.op)) it.push(`operación: <b>${esc(MOTOR_TEXTO_ESTADO[b.op.estado] || b.op.estado)}</b>`);
   return `${ban}<div class="mtbar" role="status">${it.join(' · ')}</div>`;
+}
+// PURA: la Mac dormida con una operación abierta, en el banner rojo grande de la barra (todas las pestañas; D-DORMIR:
+// «yo cierro todo antes, solo avísame en grande»). Solo con la operación de la alarma todavía viva.
+function motorBannerMacHtml(op, alarmas) {
+  if (!motorNoTerminal(op)) return '';
+  const de = (c) => (Array.isArray(alarmas) ? alarmas : []).filter(a => a && a.codigo === c && a.operacion_id === op.id).pop();
+  const ultima = de('MAC_A_DORMIR') || de('MAC_DURMIO');     // se relevan en motorPonAlarma: hay una o ninguna
+  if (!ultima) return '';
+  const que = `${esc(motorContratoTxt(op) || op.occ || 'una operación')} en ${esc(MOTOR_BROKER_TXT[op.broker] || op.broker || 'el bróker')}`;
+  return ultima.codigo === 'MAC_A_DORMIR'
+    ? `<div class="mtban" data-mt="dormir">LA MAC SE VA A DORMIR CON UNA OPERACIÓN ABIERTA<small>${que}. El motor no vende mientras duerme: ciérrala tú o deja la Mac despierta.</small></div>`
+    : `<div class="mtban" data-mt="durmio">LA MAC SE DURMIÓ CON UNA OPERACIÓN ABIERTA<small>${esc(ultima.texto || '')} ${que}: revisa la operación en el bróker.</small></div>`;
 }
 // PURA: el cuadro del equipo y los accesos (registro P32, desbloqueo de moomoo P26, sesión de E*TRADE en el motor)
 // a = { equipo: {id, nombre}|null, alcanzable, accesos, ahoraMs, etLocal (hay sesión de E*TRADE válida en ESTE equipo) }
@@ -17673,6 +17771,7 @@ const _motor = {
   eventos: [], alarmas: [], ultimoLatidoMs: null, flujo: null, sb: { latido: null, op: null, dia: null, ts: 0 },
   equipo: null, ticket: null, ajEdit: null, ajErr: '', aplicarPend: null, huErr: '', enVuelo: {}, etArranque: null,
   timer: null, tick: 0, repintarPend: false, sonadas: {}, estadoMs: 0,
+  salir: null,     // POSICIONES (CONTRATO §4.4): lo que vendería SALIR YA (opción B)
 };
 
 // ---------- firma del equipo (P32): WebCrypto ECDSA P-256, clave privada NO extraíble en IndexedDB ----------
@@ -17998,12 +18097,14 @@ async function motorComprar() {
   motorPintarVista();
   return r;
 }
-// SALIR YA (sin versión ni límite de frecuencia; por la reserva si el motor local no responde)
+// SALIR YA (sin versión ni límite de frecuencia; por la reserva si el motor local no responde). Opción B: también vende
+// las opciones largas tuyas de las cuentas del motor; sin operación del motor va con operacion_id null.
 async function motorSalirYa(sinBid) {
   const op = motorOpVista(_motor);
-  if (!op || !MOTOR_CON_SALIR.includes(op.estado)) { toast('No hay operación que vender.'); return null; }
+  const conOp = !!(op && MOTOR_CON_SALIR.includes(op.estado));
+  if (!conOp && !motorSalirVende(null, _motor.salir).tuyas) { toast('No hay nada que vender.'); return null; }
   if (sinBid && !confirm('Sin bid válido el motor puede bajar el precio hasta $0.01. ¿Vender igual?')) return null;
-  const r = await motorComando('/motor/salir_ya', { operacion_id: op.id, sin_bid_vender_a_minimo: !!sinBid }, { reserva: 'SALIR_YA' });
+  const r = await motorComando('/motor/salir_ya', { operacion_id: conOp ? op.id : null, sin_bid_vender_a_minimo: !!sinBid }, { reserva: 'SALIR_YA' });
   const d = r.data || {};
   if ((r.status === 200 || r.status === 0) && d.ok) { if (d.operacion) motorAplicarLinea(_motor, { tipo: 'operacion', operacion: d.operacion }, Date.now()); toast(d.ya_vendiendo ? 'Ya estaba vendiendo.' : 'SALIR YA: vendiendo.'); }
   else toast(motorTextoRespuesta(d) || 'SALIR YA no salió: VENDE TÚ en el bróker.');
@@ -18170,6 +18271,7 @@ const MOTOR_CSS = `.mtbar{font-size:12px;color:var(--tx2);padding:6px 12px;borde
 .mtsalir{width:100%;padding:18px;font-size:22px;font-weight:900;border-radius:12px;border:0;background:var(--rojo);color:#fff;margin-top:10px;letter-spacing:.04em}
 .mtsalir.mtsalirchico{padding:10px;font-size:15px;margin-top:0}
 .mtsinbid{width:100%;margin-top:6px}
+.mtvendeya{font-size:12.5px;margin-top:6px;color:var(--tx)}.mttuyos{color:var(--oro);font-weight:700;margin-top:6px;font-size:13px}
 .mtgrid{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;margin:8px 0;font-size:12px;color:var(--tx2)}.mtgrid b{display:block;font-size:15px;color:var(--tx)}
 .mtniv{font-size:12px;margin:6px 0}.mtespera{color:var(--oro);font-weight:700;margin-top:6px}.mtres{margin-top:6px;font-weight:600}
 .mtvende{background:rgba(242,109,95,.16);border:1px solid var(--rojo);border-radius:10px;padding:10px;margin:8px 0;color:var(--rojo);font-weight:700}
@@ -18189,7 +18291,7 @@ function pintarBarraMotor() {
     const op = motorOpVista(_motor);
     html = motorBarraHtml({ activo: true, alcanzable: !!_motor.alcanzable, conFlujo: !!_motor.flujo, latidoMs: motorLatidoMs(_motor), ahoraMs: Date.now(),
       op, accesos: _motor.accesos || motorAccesosDeSb(_motor.sb), modo: (_motor.estado && _motor.estado.motor && _motor.estado.motor.modo_ordenes) || (_motor.sb.latido && _motor.sb.latido.modo_ordenes),
-      deSupabase: !_motor.flujo && !!_motor.sb.latido }) + motorAlarmasHtml(motorAlarmasVigentes(_motor));
+      deSupabase: !_motor.flujo && !!_motor.sb.latido, alarmas: motorAlarmasVigentes(_motor) }) + motorAlarmasHtml(motorAlarmasVigentes(_motor));
     motorCss();
     let el = document.getElementById('motorBarra');
     if (!el) {
@@ -18238,7 +18340,8 @@ function vistaMotor() {
   const entorno = _motor.estado && _motor.estado.motor && _motor.estado.motor.modo_ordenes;
   v.innerHTML = `<div class="mtvista">
     <div id="mtHuer">${motorHuerfanaHtml(op, _motor.huErr)}</div>
-    <div id="mtPanel">${op ? motorPanelHtml(op, _motor.precio, Date.now(), _motor.alarmas) : ''}</div>
+    <div id="mtPanel">${op ? motorPanelHtml(op, _motor.precio, Date.now(), _motor.alarmas, _motor.salir) : ''}</div>
+    <div id="mtTuyas">${hay ? '' : motorSalirTuyasHtml(_motor.salir)}</div>
     <div id="mtTicket">${hay ? '' : motorTicketHtml(Object.assign({}, t, { tickers: motorTickersTabla(TICKERS, RANGOS_TABLA), entorno, est: motorEstadoComprar(), bajo: motorBajoActual() }))}</div>
     <div id="mtAjustes">${motorAjustesHtml(motorAjustesActuales(), op, _motor.aplicarPend, _motor.ajErr)}</div>
     <div id="mtAccesos">${motorAccesosHtml({ equipo: _motor.equipo, alcanzable: !!_motor.alcanzable, accesos: _motor.accesos || motorAccesosDeSb(_motor.sb), ahoraMs: Date.now(), etLocal: !!(etCreds() && !etDiaVencido()) })}</div>
@@ -18270,7 +18373,8 @@ function motorRepintar() {
     const foco = document.activeElement, enCampo = !!(foco && foco.closest && foco.closest('.mtticket, .mtajustes'));
     if (v._mtOp !== k && !enCampo) { vistaMotor(); return; }
     const set = (id, h) => { const el = document.getElementById(id); if (el && el._h !== h) { el.innerHTML = h; el._h = h; } };
-    set('mtPanel', op ? motorPanelHtml(op, _motor.precio, Date.now(), _motor.alarmas) : '');
+    set('mtPanel', op ? motorPanelHtml(op, _motor.precio, Date.now(), _motor.alarmas, _motor.salir) : '');
+    set('mtTuyas', motorNoTerminal(op) ? '' : motorSalirTuyasHtml(_motor.salir));
     set('mtHuer', motorHuerfanaHtml(op, _motor.huErr));
     const t = motorTicketActual();
     set('mtBoton', motorBotonComprarHtml(motorEstadoComprar(), t, _motor.estado && _motor.estado.motor && _motor.estado.motor.modo_ordenes));
