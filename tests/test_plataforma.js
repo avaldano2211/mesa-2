@@ -779,7 +779,7 @@ const WORKER = [process.env.MESA2_WORKER, path.join(RAIZ, '..', 'wt-w018'), path
       'rev (jueces) → v82: con el aviso de «versión nueva» baja la página entera: la etiqueta no queda tapada y no lleva margen propio');
     assert(!/body\.con-vernueva :is\(#avisoBrk,#avisoPush,#platDia\)/.test(css), '…ni las franjas de debajo (2 px, el de siempre, sin hueco repetido)');
     assert(/\.ordlista\{[^}]*overflow-wrap:anywhere/.test(css) && /\.platbtn\{[^}]*overflow-wrap:anywhere/.test(css) && /\.platdia\{[^}]*overflow-wrap:anywhere/.test(css), 'a 375 px nada desborda de lado');
-    assert(/config\.js\?v=83"/.test(INDEX) && /app\/main\.js\?v=83"/.test(INDEX) && /const VER = 'mesa2-v72';/.test(SW), 'la versión es la v81 (index ?v=83, sw mesa2-v72)');
+    assert(/config\.js\?v=84"/.test(INDEX) && /app\/main\.js\?v=84"/.test(INDEX) && /const VER = 'mesa2-v73';/.test(SW), 'la versión es la v81 (index ?v=84, sw mesa2-v73)');
     const corr = fs.readFileSync(path.join(__dirname, 'correr_suites.sh'), 'utf8');
     assert(/ test_plataforma\.js[ ;]/.test(corr), 'correr_suites.sh corre esta suite');
   }

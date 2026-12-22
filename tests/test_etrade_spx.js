@@ -380,7 +380,7 @@ const V80J = ['fechaMensualAmPosible', 'claveCarteraOtraRaiz'].filter(tiene);
         'E*TRADE no dijo si el bid es en vivo: míralo en la cadena antes de enviar.'],
     'DELAYED: «RETRASADO»; CLOSING/EH_*: no es en vivo (mercado cerrado); sin estado: el bróker no lo dijo');
     // el formulario REAL del corte (módulo entero): el aviso va dentro del cuadro rojo del corte, y solo cuando hace falta
-    const W = C.cargarModuloEntero({ src: './app/main.js?v=83' });
+    const W = C.cargarModuloEntero({ src: './app/main.js?v=84' });
     if (W.cargo) {
       const hoja = (pre) => {
         const creados = [];

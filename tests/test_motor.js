@@ -27,7 +27,7 @@ const PURAS = ['motorActivo', 'motorNoTerminal', 'motorFmtC', 'motorFmtPrima', '
   'motorOccDe', 'motorContratoTxt', 'motorTextoFirma', 'motorB64url', 'motorCodigoNorm', 'motorValidarAjustes', 'motorTextoRespuesta', 'motorParsearNdjson',
   'motorAplicarLinea', 'motorPonSalir', 'motorEnPapel', 'motorEntornoConocido', 'motorModo', 'motorCuentaFin', 'motorEntornoMarcaHtml', 'motorSalirDelModo', 'motorTicketDelModo', 'motorAlarmaDeEtrade', 'motorVistaFresca', 'motorSalirVende', 'motorTuyosMismo', 'motorSalirActual', 'motorSalirNadaSeguro', 'motorTuyosTxt', 'motorSalirTuyasHtml', 'motorBannerMacHtml', 'motorPonAlarma', 'motorAlarmasVigentes', 'motorContratosVivos', 'motorPoseeContrato', 'motorLatidoMs', 'motorSinLatido', 'motorOpVista',
   'motorDesbloqueoTxt', 'motorTickersTabla', 'motorComprarEstado', 'motorSaltadoTxt', 'motorBajoBotonHtml', 'motorBotonComprarHtml', 'motorTicketHtml',
-  'motorSobreBid', 'motorNivelesHtml', 'motorPanelHtml', 'motorAjustesHtml', 'motorHoraMs', 'motorRegistroHtml', 'motorHuerfanaHtml', 'motorAlarmasHtml',
+  'motorSobreBid', 'motorNivelesHtml', 'motorPanelHtml', 'motorAjustesHtml', 'motorHoraMs', 'motorRegistroHtml', 'motorDiaNY', 'motorMotivoOpTxt', 'motorOpsHoyHtml', 'motorHuerfanaHtml', 'motorAlarmasHtml',
   'motorBarraHtml', 'motorAccesosHtml', 'motorTarjetaDelMotor', 'motorNotaOrdenLista', 'tabsNav', 'motorEsDelMotor', 'motorFiltrarPosiciones',
   'motorSenalDelMotor', 'motorBloqueaEtradeApp', 'motorRespuestaBloqueoEt', 'motorPruebaEquipo', 'motorFirmar', 'motorJwkPublica', 'motorUuid'];
 const estadoVacio = () => ({ alcanzable: null, estado: null, accesos: null, arranqueId: null, seq: 0, op: null, precio: null, preparadoId: null, candidato: null,
@@ -199,6 +199,31 @@ async function seguir() {
   // registro en vivo: lo más nuevo arriba, hora NY con milisegundos
   const html = P.motorRegistroHtml([{ ts: '2026-12-21T14:31:02.123Z', tipo: 'COMPRA', texto: 'primero' }, { ts: '2026-12-21T14:31:05.000Z', tipo: 'ALARMA', texto: 'segundo' }]);
   assert(html.indexOf('segundo') < html.indexOf('primero') && html.includes('09:31:02.123') && html.includes('mtrojo'), 'registro: nuevo arriba, hora NY con ms, ALARMA en rojo');
+}
+
+// ════════════════ 5a. v84: «Operaciones de hoy» (motor_operaciones de Supabase; no se borra al reiniciar el motor) ════════════════
+{
+  igual(P.motorDiaNY('2026-12-22T04:30:00Z'), '2026-12-21', 'día NY: las 23:30 ET del 21 son el 21');
+  igual(P.motorDiaNY('2026-12-22T14:46:55Z'), '2026-12-22', 'día NY de una compra de las 9:46 ET');
+  const ops = [
+    { id: 'a', entorno: 'SIMULACION', broker: 'moomoo', simbolo: 'SPY', raiz: 'SPY', lado: 'PUT', strike_c: 72300, contratos_pedidos: 2, contratos_llenos: 0,
+      estado: 'CERRADA', motivo_cierre: 'NO_LLENO', creada_at: '2026-12-22T14:46:55.555Z' },
+    { id: 'b', entorno: 'SIMULACION', broker: 'moomoo', simbolo: 'SPY', raiz: 'SPY', lado: 'PUT', estado: 'ERROR', motivo: 'rechazo_broker', creada_at: '2026-12-22T14:44:32.000Z' },
+    { id: 'c', entorno: 'REAL', broker: 'etrade', simbolo: 'TSLA', raiz: 'TSLA', lado: 'CALL', strike_c: 45000, contratos_pedidos: 3, contratos_llenos: 3,
+      precio_compra_mc: 152000, precio_venta_mc: 198000, ganancia_c: 13800, estado: 'CERRADA', motivo_cierre: 'TRAILING', creada_at: '2026-12-22T15:10:00.000Z' },
+    { id: 'z', entorno: 'SIMULACION', broker: 'moomoo', simbolo: 'SPY', raiz: 'SPY', lado: 'CALL', estado: 'ERROR', motivo: 'contrato_cambio', creada_at: '2026-12-21T20:00:00.000Z' },
+  ];
+  const h = P.motorOpsHoyHtml(ops, '2026-12-22', true);
+  assert(h.includes('Operaciones de hoy') && !h.includes('data-op="z"'), 'hoy: solo las del día NY (la de ayer no sale)');
+  assert(h.indexOf('data-op="c"') < h.indexOf('data-op="a"') && h.indexOf('data-op="a"') < h.indexOf('data-op="b"'), 'hoy: la más nueva arriba');
+  assert(h.includes('09:46:55') && h.includes('SPY 723 P') && h.includes('moomoo PAPEL') && h.includes('La compra no entró.') && h.includes('0 de 2 contratos'), 'NO_LLENO: hora NY, contrato, PAPEL, motivo y 0 de 2', h);
+  assert(h.includes('No compró: moomoo rechazó la compra: ….'), 'ERROR: el motivo con el bróker y sin llaves sueltas', h);
+  assert(h.includes('3 de 3 contratos a 1.52') && h.includes('venta 1.98') && h.includes('mtverde') && h.includes('$138.00') && h.includes('Vendida por el trailing.'), 'cerrada con ganancia: compra, venta y resultado en verde', h);
+  assert(!/\{\w+\}/.test(h), 'sin {llaves} sin reemplazar');
+  igual(/Cargando…/.test(P.motorOpsHoyHtml([], '2026-12-22', false)), true, 'antes de la primera lectura: «Cargando…»');
+  igual(/Ninguna operación del motor hoy\./.test(P.motorOpsHoyHtml(ops, '2026-12-23', true)), true, 'día sin operaciones');
+  assert(P.motorOpsHoyHtml([{ id: '<x>', raiz: '<b>', lado: 'PUT', estado: 'ERROR', motivo: '<i>', creada_at: '2026-12-22T15:00:00Z' }], '2026-12-22', true).includes('&lt;B&gt;'), 'escapa lo que viene de la base (raíz)');
+  assert(!P.motorOpsHoyHtml([{ id: 'e', raiz: 'SPY', lado: 'PUT', estado: 'ERROR', motivo: '<i>', creada_at: '2026-12-22T15:00:00Z' }], '2026-12-22', true).includes('<i>'), 'escapa lo que viene de la base (motivo)');
 }
 
 // ════════════════ 5b. SALIR YA opción B (spec83, 20-dic 22:08 ET): «Vende: …» y P17 ════════════════
@@ -765,7 +790,7 @@ async function tramo3() {
     igual([sinExp(P80), P80.PLAN_10.avisoExpHoy, 'avisoExpHoy' in P81.PLAN_10, P80.PLAN_35.ventana, P81.PLAN_35.ventana], [P81, true, false, 'no_antes_1030', null], 'PLANES = los de la v80 sin avisoExpHoy (P33) y (v82) sin la ventana de las 10:30 del Plan 35');
   }
   // el módulo entero carga; apagado no hay pestaña ni barra ni reloj del motor
-  const M = C.cargarModuloEntero({ src: './app/main.js?v=83' });
+  const M = C.cargarModuloEntero({ src: './app/main.js?v=84' });
   assert(M.cargo, 'el módulo entero carga', M.error);
   if (M.cargo) {
     igual(['motorComprar', 'motorSalirYa', 'motorAplicar', 'motorRetoma', 'motorYaVendi', 'motorRegistrar', 'motorDesbloqueo', 'motorSesionEtrade', 'motorBorrarSesionEtrade', 'motorTicket'].map(k => typeof M.win.MZ[k]), Array(10).fill('function'), 'window.MZ: las acciones del motor');

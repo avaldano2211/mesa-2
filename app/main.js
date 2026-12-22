@@ -16856,6 +16856,52 @@ function motorRegistroHtml(eventos, max) {
   if (!ev.length) return '<div class="card mtregistro"><h3>Registro</h3><div class="mut">Sin eventos todavía.</div></div>';
   return `<div class="card mtregistro"><h3>Registro</h3>${ev.map(e => `<div class="mtev${e.tipo === 'ALARMA' ? ' mtrojo' : ''}"><span class="mono">${esc(motorHoraMs(e.ts))}</span> <b>${esc(e.tipo || '')}</b> ${esc(e.texto || '')}</div>`).join('')}</div>`;
 }
+// v84 (22-dic, Andrés «¿dónde veo las compras?»): las operaciones del motor de HOY, leídas de Supabase
+// (motor_operaciones). El registro de arriba es en vivo y empieza de cero en cada arranque del motor; esta lista no.
+// PURA: 'AAAA-MM-DD' del día en Nueva York
+function motorDiaNY(t) {
+  const ms = typeof t === 'number' ? t : Date.parse(String(t || ''));
+  if (!Number.isFinite(ms)) return '';
+  const f = motorDiaNY._f || (motorDiaNY._f = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }));
+  return f.format(new Date(ms));
+}
+// PURA: cómo terminó (o en qué va) una operación, en palabras
+function motorMotivoOpTxt(o) {
+  if (!o || typeof o !== 'object') return '';
+  if (o.estado === 'CERRADA') return MOTOR_CIERRE[o.motivo_cierre] || o.motivo_cierre || 'Cerrada';
+  if (o.estado === 'ERROR') {
+    const t = MOTOR_MOTIVOS[o.motivo];
+    if (!t) return 'No compró' + (o.motivo ? ` (${o.motivo})` : '') + '.';
+    const datos = { broker: MOTOR_BROKER_TXT[o.broker] || o.broker || 'el bróker', simbolo: o.raiz || o.simbolo || '', lado: o.lado || '',
+      modo: MOTOR_ENTORNO_TXT[o.entorno] || o.entorno || '' };
+    return 'No compró: ' + t.replace(/\{(\w+)\}/g, (x, k) => datos[k] != null && datos[k] !== '' ? String(datos[k]) : '…');
+  }
+  return MOTOR_TEXTO_ESTADO[o.estado] || o.estado || '';
+}
+// PURA: la tarjeta «Operaciones de hoy» (lo más nuevo arriba). ops = filas de motor_operaciones; hoy = motorDiaNY(ahora);
+// cargado = false mientras no llegó la primera lectura
+function motorOpsHoyHtml(ops, hoy, cargado) {
+  const de = (Array.isArray(ops) ? ops : []).filter(o => o && motorDiaNY(o.creada_at) === hoy)
+    .sort((a, b) => Date.parse(b.creada_at) - Date.parse(a.creada_at));
+  const cab = '<h3>Operaciones de hoy</h3>';
+  if (!de.length) return `<div class="card mtopshoy">${cab}<div class="mut">${cargado ? 'Ninguna operación del motor hoy.' : 'Cargando…'}</div></div>`;
+  const filas = de.map(o => {
+    const papel = MOTOR_PAPEL.includes(o.entorno);
+    const llenos = Number.isInteger(o.contratos_llenos) ? o.contratos_llenos : 0;
+    const comp = Number.isInteger(o.contratos_pedidos)
+      ? `${llenos} de ${o.contratos_pedidos} contrato${o.contratos_pedidos === 1 ? '' : 's'}${llenos > 0 && Number.isInteger(o.precio_compra_mc) ? ` a ${motorFmtMc(o.precio_compra_mc)}` : ''}`
+      : '';
+    const extra = [comp,
+      Number.isInteger(o.precio_venta_mc) ? `venta ${motorFmtMc(o.precio_venta_mc)}` : '',
+      Number.isInteger(o.ganancia_c) && llenos > 0 ? `<b class="${o.ganancia_c >= 0 ? 'mtverde' : 'mtrojo'}">${esc(motorFmtC(o.ganancia_c))}</b>` : ''].filter(Boolean);
+    const mal = o.estado === 'ERROR' || (o.estado === 'CERRADA' && o.motivo_cierre === 'NO_LLENO');
+    return `<div class="mtev mtophoy" data-op="${esc(o.id || '')}"><span class="mono">${esc(motorHoraMs(o.creada_at).slice(0, 8))}</span> `
+      + `<b>${esc(motorContratoTxt({ raiz: o.raiz, simbolo: o.simbolo, lado: o.lado, strike_c: o.strike_c }) || ((o.raiz || o.simbolo || '') + ' ' + (o.lado || '')))}</b>`
+      + ` · ${esc(MOTOR_BROKER_TXT[o.broker] || o.broker || '')}${papel ? ' PAPEL' : ''}`
+      + `<div class="${mal ? 'mut' : ''}">${esc(motorMotivoOpTxt(o))}${extra.length ? ' · ' + extra.map(x => x.startsWith('<b') ? x : esc(x)).join(' · ') : ''}</div></div>`;
+  }).join('');
+  return `<div class="card mtopshoy">${cab}${filas}</div>`;
+}
 // PURA: el bloque HUÉRFANA con «retoma» y «ya vendí»
 function motorHuerfanaHtml(op, err) {
   if (!op || op.estado !== 'HUERFANA') return '';
@@ -16990,6 +17036,7 @@ const _motor = {
   equipo: null, ticket: null, ajEdit: null, ajErr: '', aplicarPend: null, huErr: '', enVuelo: {}, etArranque: null,
   timer: null, tick: 0, repintarPend: false, sonadas: {}, estadoMs: 0,
   salir: null,     // POSICIONES (CONTRATO §4.4): lo que vendería SALIR YA (opción B)
+  hoy: { ops: [], ts: 0, cargado: false },   // v84: «Operaciones de hoy» (motor_operaciones de Supabase)
 };
 
 // ---------- firma del equipo (P32): WebCrypto ECDSA P-256, clave privada NO extraíble en IndexedDB ----------
@@ -17182,6 +17229,7 @@ async function motorTic() {
     if (ahora - _motor.estadoMs > 5000) await motorLeerEstado();
   }
   if (!_motor.flujo && ahora - (_motor.sb.ts || 0) > 3000) await motorLeerSupabase();
+  if (!document.hidden && document.getElementById('mtHoy') && ahora - (_motor.hoy.ts || 0) > 5000) await motorLeerHoy();   // v84: solo con la pestaña Motor a la vista
   if (_motor.equipo && _motor.equipo.pendiente && !_motor.equipo.id) await motorEquipoPendiente();
   motorRepintar();
 }
@@ -17211,6 +17259,18 @@ async function motorLeerSupabase() {
       const ev = await sb.from('motor_eventos').select('*').eq('operacion_id', _motor.sb.op.id).order('id', { ascending: false }).limit(60);
       if (ev && !ev.error && Array.isArray(ev.data)) ev.data.slice().reverse().forEach(e => motorAplicarLinea(_motor, { tipo: 'evento', evento: Object.assign({ clave: 'sb:' + e.id }, e) }, _motor.ultimoLatidoMs));
     }
+  } catch (_) {}
+}
+// v84: las operaciones del motor de hoy (las de las últimas 30 h; la tarjeta se queda con las del día NY)
+async function motorLeerHoy() {
+  const uid = planUid(); if (!uid) return;
+  _motor.hoy.ts = Date.now();
+  try {
+    const desde = new Date(Date.now() - 30 * 3600 * 1000).toISOString();
+    const r = await sb.from('motor_operaciones')
+      .select('id,entorno,broker,simbolo,raiz,lado,strike_c,contratos_pedidos,contratos_llenos,precio_compra_mc,precio_venta_mc,ganancia_c,estado,motivo,motivo_cierre,creada_at')
+      .eq('user_id', uid).gte('creada_at', desde).order('creada_at', { ascending: false }).limit(60);
+    if (r && !r.error && Array.isArray(r.data)) { _motor.hoy.ops = r.data; _motor.hoy.cargado = true; }
   } catch (_) {}
 }
 // Con la sesión de E*TRADE válida en ESTE equipo y el motor sin ella: la manda sola, una vez por arranque del motor
@@ -17587,6 +17647,7 @@ function vistaMotor() {
     <div id="mtPanel">${op ? motorPanelHtml(op, _motor.precio, Date.now(), _motor.alarmas, motorSalirActual(_motor), ent) : ''}</div>
     <div id="mtTuyas">${hay || !motorLatidoMs(_motor) ? '' : motorSalirTuyasHtml(motorSalirActual(_motor), Date.now(), ent)}</div>
     <div id="mtTicket">${hay ? '' : motorTicketHtml(Object.assign({}, t, { tickers: motorTickersTabla(TICKERS, RANGOS_TABLA), entorno: ent.modo, cuentaFin: ent.fin, est: motorEstadoComprar(), bajo: motorBajoActual() }))}</div>
+    <div id="mtHoy">${motorOpsHoyHtml(_motor.hoy.ops, motorDiaNY(Date.now()), _motor.hoy.cargado)}</div>
     <div id="mtAjustes">${motorAjustesHtml(motorAjustesActuales(), op, _motor.aplicarPend, _motor.ajErr, ent)}</div>
     <div id="mtAccesos">${motorAccesosHtml({ equipo: _motor.equipo, alcanzable: !!_motor.alcanzable, accesos: _motor.accesos || motorAccesosDeSb(_motor.sb), ahoraMs: Date.now(), etLocal: !!(etCreds() && !etDiaVencido()), modo: ent.modo })}</div>
     <div id="mtRegistro">${motorRegistroHtml(_motor.eventos)}</div>
@@ -17625,6 +17686,7 @@ function motorRepintar() {
     const t = motorTicketActual();
     set('mtBoton', motorBotonComprarHtml(motorEstadoComprar(), t, ent.modo, ent.fin));   // v82 (juez): la misma marca que arriba
     set('mtBajo', motorBajoBotonHtml(motorBajoActual()));
+    set('mtHoy', motorOpsHoyHtml(_motor.hoy.ops, motorDiaNY(Date.now()), _motor.hoy.cargado));
     set('mtRegistro', motorRegistroHtml(_motor.eventos));
   }, 250);
 }

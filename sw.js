@@ -2,7 +2,7 @@
    de la mesa privada: JAMÁS cachear datos de mercado. Toda petición a
    *.supabase.co se deja pasar a la red SIEMPRE — una foto vieja no puede
    disfrazarse del mercado de ahora. Offline: abre el shell y falla honesto. */
-const VER = 'mesa2-v72';   // v72: app v83 (fuera la plataforma que Andrés no usa: se opera con E*TRADE y moomoo; la historia se queda)
+const VER = 'mesa2-v73';   // v73: app v84 (Motor › «Operaciones de hoy» desde Supabase: no se borra al reiniciar el motor)
 const SHELL = [
   './', './index.html', './app/main.js',
   './vendor/supabase.js', './manifest.webmanifest',
