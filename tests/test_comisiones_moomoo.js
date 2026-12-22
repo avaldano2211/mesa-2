@@ -251,8 +251,8 @@ const RAIZ = path.join(path.dirname(process.argv[2]), '..');
     const x = L([FM('x', 'compra', 1, 1.00, T0, { comision: 0.5, comision_fuente: 'moomoo_orden', comision_detalle: { orden_total: 0.5, ejecuciones: 1, conceptos: { '"><img src=x onerror=alert(1)>': 0.5 } } })]);
     assert(!/<img/.test(x) && /title="comisión de la orden \$0\.50: &quot;&gt;&lt;img src=x onerror=alert\(1\)&gt; \$0\.50"/.test(x), 'XSS: un concepto con «"><img …>» no rompe el title ni mete etiquetas', (x.match(/margin-top:2px;text-align:right"[^\n]*/) || [''])[0]);
     // el pie de la lista
-    assert(/moomoo la cobra por ORDEN y la asienta minutos después: la Mesa la pide a los 30 min y la reparte entre las ejecuciones de la orden por contratos/.test(h) && /las de Schwab \(histórico\) llegaron sin comisiones/.test(h) && !/moomoo \(ejecuciones de OpenD\)/.test(h),
-      'el pie de la lista: moomoo SÍ (por orden, repartida entre sus ejecuciones); Schwab (histórico) no');
+    assert(/moomoo la cobra por ORDEN y la asienta minutos después: la Mesa la pide a los 30 min y la reparte entre las ejecuciones de la orden por contratos/.test(h) && !/Schwab/.test(h) && !/moomoo \(ejecuciones de OpenD\)/.test(h),
+      'el pie de la lista: moomoo SÍ (por orden, repartida entre sus ejecuciones); (v83) sin ejecuciones de Schwab, el pie no nombra Schwab');
     assert(/^function seccionEjecucionesDiario\(fills, filtro, todas, ahoraMs[,)]/.test(extraer('seccionEjecucionesDiario')), 'seccionEjecucionesDiario recibe `ahoraMs` (sin él, la hora del equipo)');
   }
 

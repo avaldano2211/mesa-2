@@ -351,9 +351,12 @@ if (D71) {
     const fsSin = quitarCuentas(fsP);
     const A0 = D.emparejarFillsFIFO(fsSin, HOY).abiertos;
     igual(D.seccionAbiertosDiario(A0, [], [], false), D71.seccionAbiertosDiario(R71.abiertos, [], []), 'abiertos sin cuentas = v71 byte a byte (enlace incluido)');
-    // v83: la única frase que cambia es la nota de Schwab (salió de la app; sus ejecuciones son historia)
-    igual(ej1, D71.seccionEjecucionesDiario(fsP, 'todos', true, Date.parse('2026-11-09T21:00:00Z')).replace('Schwab no manda comisiones en sus órdenes', 'las de Schwab (histórico) llegaron sin comisiones'),
-      'ejecuciones con una sola cuenta = v71 byte a byte (salvo la nota de Schwab, v83)');
+    // v83: lo único que cambia es Schwab (salió de la app): sin ejecuciones suyas en el período no hay chip «Schwab 0» ni su
+    // frase en el pie
+    igual(ej1, D71.seccionEjecucionesDiario(fsP, 'todos', true, Date.parse('2026-11-09T21:00:00Z'))
+      .replace(`<button class="chip2" onclick="MZ.diarioBroker('schwab')">Schwab<small>0</small></button>`, '')
+      .replace('; Schwab no manda comisiones en sus órdenes', ''),
+      'ejecuciones con una sola cuenta = v71 byte a byte (salvo Schwab, v83: sin chip ni frase cuando no tiene ejecuciones)');
   }
   // vistaDiario lo cablea con las cuentas del LIBRO entero
   const vd = extraer('vistaDiario');
@@ -380,8 +383,8 @@ if (D71) {
   const h = D.seccionCoberturaDiario(cob, null);
   assert(h.includes('<b>E*TRADE</b> desde <b>2026-10-28</b> · <span style="color:var(--oro)">sin conexión ahora (se muestra lo guardado)</span> · <span class="fresco">última ejecución el 30-oct · leída por última vez el 2-nov 13:50</span>'),
     'E*TRADE caducada: «última ejecución el 30-oct · leída por última vez el 2-nov 13:50» (hora NY, ya en horario de invierno)');
-  assert(h.includes('<b>Charles Schwab (histórico)</b> desde <b>2026-10-27</b> <span class="fresco">(ya no se opera desde la Mesa; se muestra lo guardado)</span></span>') && !/thinkorswim/.test(h),
-    '(v83) Schwab: «Charles Schwab (histórico)», lo guardado, sin «sin conexión ahora» ni pedir reconectar', h);
+  assert(h.includes('<b>Schwab (histórico)</b> desde <b>2026-10-27</b> <span class="fresco">(ya no se opera desde la Mesa; se muestra lo guardado)</span></span>') && !/thinkorswim/.test(h),
+    '(v83) Schwab: «Schwab (histórico)», lo guardado, sin «sin conexión ahora» ni pedir reconectar', h);
   assert(/<b>tastytrade<\/b> desde <b>2026-09-25<\/b> <span class="fresco">\(la escribe el worker\)<\/span><\/span>/.test(h) && /<b>moomoo<\/b> desde <b>2026-11-06<\/b> <span class="fresco">\(la escribe el worker\)<\/span><\/span>/.test(h),
     'las del worker, como siempre (sin «hasta»)');
   const hOk = D.seccionCoberturaDiario(D.coberturaFills(fsH, { etrade: 'ok', schwab: 'ok', tasty: 'worker', moomoo: 'worker' }), null);

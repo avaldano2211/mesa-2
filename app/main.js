@@ -13034,12 +13034,17 @@ async function vistaDisciplina() {
   const conCorte = new Set(((corR && corR.data) || []).map(o => String(o.posicion_id)));
   const posic = (posR.data || []).map(p => conCorte.has(String(p.id)) ? { ...p, _salida_corte: true } : p);
   const { ops, fusionadas, fuentes } = unirOperaciones(posic, btR.data || [], libroDis);
-  const snaps = csR.data || [];
+  // v83: la foto vieja de Schwab en cuenta_snapshots (Schwab salió de la app) no entra en el SALDO total ni en los topes
+  // que se ENSEÑAN, como en Cuentas. Solo la regla de tamaño de una operación HISTÓRICA de Schwab sigue midiendo contra su
+  // saldo (saldosRegla), sin mostrarlo. La fila se queda en la base sin tocar.
+  const snapsTodos = (csR.data || []).filter(Boolean);
+  const snaps = snapsTodos.filter(c => c.broker !== 'schwab');
   const saldo = snaps.reduce((s, c) => s + (Number(c.saldo_neto) || 0), 0);
   const haySaldo = snaps.length > 0 && saldo > 0;
   // saldo de cada bróker (una fila por bróker): la regla de tamaño mide contra el de la operación
-  const saldos = {};
+  const saldos = {}, saldosRegla = {};
   snaps.forEach(c => { if (c.broker && Number(c.saldo_neto) > 0) saldos[c.broker] = Number(c.saldo_neto); });
+  snapsTodos.forEach(c => { if (c.broker && Number(c.saldo_neto) > 0) saldosRegla[c.broker] = Number(c.saldo_neto); });
   const topesTxt = (pct) => Object.entries(saldos).map(([b, s]) => `${BROKER_NOMBRE[b] || b} ${usd(s * pct / 100)}`).join(' · ');
   const inicioMes = inicioPeriodo('mes');
   const lun = lunesNY();
@@ -13063,7 +13068,7 @@ async function vistaDisciplina() {
 
   // reglas rotas del mes: cada operación con SU plan congelado (sin plan_pct → Plan 35:
   // cambiar de plan no es retroactivo) y el tamaño contra la cuenta de SU bróker
-  const rotas = reglasRotas(delMes, haySaldo ? saldo : 0, haySaldo ? saldos : null);
+  const rotas = reglasRotas(delMes, haySaldo ? saldo : 0, haySaldo ? saldosRegla : null);
   const costoTotal = rotas.reduce((s, r) => s + (r.costo || 0), 0);
 
   let h = '';
@@ -13117,7 +13122,7 @@ async function vistaDisciplina() {
   } else {
     h += `<div class="card vacio">Ninguna regla rota este mes. 🎯<br>Así se construye la cuenta.</div>`;
   }
-  h += `<div class="mut" style="text-align:center;font-size:11px;padding:8px 12px">fuentes: manual ${fuentes.manual} · E*TRADE ${fuentes.etrade} · tasty ${fuentes.tasty}${fuentes.schwab ? ' · Schwab ' + fuentes.schwab : ''}${fusionadas ? ` · ${fusionadas} manual${fusionadas > 1 ? 'es' : ''} fusionada${fusionadas > 1 ? 's' : ''} con el bróker` : ''}</div>`;
+  h += `<div class="mut" style="text-align:center;font-size:11px;padding:8px 12px">fuentes: manual ${fuentes.manual} · E*TRADE ${fuentes.etrade} · tasty ${fuentes.tasty}${fusionadas ? ` · ${fusionadas} manual${fusionadas > 1 ? 'es' : ''} fusionada${fusionadas > 1 ? 's' : ''} con el bróker` : ''}</div>`;
   $('#vista').innerHTML = h;
 }
 
@@ -14699,7 +14704,11 @@ function tarjetasResumenDiario(M, sel, cob, hoy) {
   const conFills = (cob || []).filter(c => c.n > 0);
   const primera = conFills.map(c => c.primera).filter(Boolean).sort()[0] || null;
   const tarjeta = (lbl, val, sub, col) => `<div class="dcard"><div class="lb">${esc(lbl)}</div><div class="vl" style="color:${col || 'var(--tx)'}">${val}</div><div class="sb">${sub || ''}</div></div>`;
-  const porBroker = ['etrade', 'moomoo', 'schwab', 'tasty'].map(b => conFills.find(c => c.broker === b)).filter(Boolean);
+  // v83: la tarjeta de Schwab (salió de la app) solo entra si el PERÍODO tiene operaciones cerradas de Schwab
+  // (ops_periodo, de vistaDiario), y rotulada «(histórico)»; un fill viejo en el libro ya no la saca en cualquier período.
+  const porBroker = ['etrade', 'moomoo', 'schwab', 'tasty'].map(b => conFills.find(c => c.broker === b))
+    .filter(c => c && (c.broker !== 'schwab' || Number(c.ops_periodo) > 0));
+  const rotuloCta = (b) => b === 'schwab' ? 'CHARLES SCHWAB (HISTÓRICO)' : String(BROKER_NOMBRE[b] || b).toUpperCase();
   const pie = [];
   if (M.ops) pie.push(`mejor ${dineroS(M.mejor)} · peor ${dineroS(M.peor)}`);
   const C = (M.com && typeof M.com === 'object') ? M.com : null;
@@ -14720,7 +14729,7 @@ function tarjetasResumenDiario(M, sel, cob, hoy) {
     ${tarjeta('TOTAL DEL PERÍODO', dineroD(M.total), esc(subtituloPeriodoDiario(sel, H, primera)) + (M.comisiones ? (faltanCom ? ' · neto de las comisiones conocidas' : ' · neto de comisiones') : ''), colD(M.total))}
     ${tarjeta('% GANADO POR $ OPERADO', pctD2(M.pct), `P&amp;L ÷ costo de ${nOps(M.ops, 'cerradas')}`, colD(M.pct))}
     ${tarjeta('ACIERTOS', M.ops ? `${M.aciertos} de ${M.ops}` : '—', M.ops ? `${Math.round(M.aciertos / M.ops * 100)}% de las operaciones en verde · por viaje (de la primera compra a quedar en cero)` : 'sin operaciones cerradas en el período')}
-    ${porBroker.map(c => tarjeta(String(BROKER_NOMBRE[c.broker] || c.broker).toUpperCase(), dineroD(c.pnl_periodo), c.primera ? `cuenta desde ${esc(c.primera)}` : 'sin operaciones', colD(c.pnl_periodo))).join('')}
+    ${porBroker.map(c => tarjeta(rotuloCta(c.broker), dineroD(c.pnl_periodo), c.primera ? `cuenta desde ${esc(c.primera)}` : 'sin operaciones', colD(c.pnl_periodo))).join('')}
     ${tarjeta('PROMEDIO POR DÍA', dineroD(M.prom_dia), `${M.dias_operados} día(s) operado(s)`, colD(M.prom_dia))}
     ${tarjeta('PROYECCIÓN MENSUAL', dineroD(M.proy_mes), '21 días hábiles a este ritmo', colD(M.proy_mes))}
     ${tarjeta('PROYECCIÓN ANUAL', dineroD(M.proy_anio), '252 días hábiles a este ritmo', colD(M.proy_anio))}
@@ -14734,7 +14743,7 @@ function tarjetasResumenDiario(M, sel, cob, hoy) {
 // leida_at, en hora NY). Así se ve que lo posterior de E*TRADE no está en la utilidad del día. Con conexión o
 // del worker, como siempre.
 function seccionCoberturaDiario(cob, errLibro) {
-  const nombre = (b) => (b === 'schwab' ? 'Charles Schwab (histórico)' : (BROKER_NOMBRE[b] || b));   // v83
+  const nombre = (b) => (b === 'schwab' ? 'Schwab (histórico)' : (BROKER_NOMBRE[b] || b));   // v83
   const hasta = (c) => {
     if (!c.n || (c.sesion !== 'sin' && c.sesion !== 'caducada')) return '';
     const partes = [];
@@ -15051,9 +15060,13 @@ function comisionesDiario(cerradas, fills, ahoraMs, libro) {
 // (estadoComisionFill; `ahoraMs` para probarlo) y, debajo, el desglose de su ORDEN (comision_detalle) en una línea pequeña.
 // v72: con más de una cuenta de moomoo en el libro (`multi`), cada ejecución de moomoo dice de cuál («moomoo margen»).
 function seccionEjecucionesDiario(fills, filtro, todas, ahoraMs, multi) {
-  const bs = ['etrade', 'schwab', 'tasty', 'moomoo'];   // v54: moomoo entra al libro por el worker (moomoo_fills)
+  const hayS = (fills || []).some(x => x && x.broker === 'schwab');
+  // v54: moomoo entra al libro por el worker (moomoo_fills) · v83: Schwab (salió de la app) solo si el período tiene
+  // ejecuciones suyas, rotulado «(histórico)»
+  const bs = ['etrade', 'schwab', 'tasty', 'moomoo'].filter(b => b !== 'schwab' || hayS);
+  const corto = (b) => b === 'schwab' ? 'Schwab (histórico)' : BROKER_CORTO[b];
   const cta = (x) => { const t = textoCuentaMoomoo(x, multi); return t ? ' ' + esc(t) : ''; };
-  const f = filtro || 'todos';
+  const f = (filtro === 'schwab' && !hayS) ? 'todos' : (filtro || 'todos');   // v83: un filtro «schwab» viejo sin chip vuelve a Todas
   const lista = (fills || []).filter(x => f === 'todos' || x.broker === f).slice().sort((a, b) => (a.ejecutado_at < b.ejecutado_at ? 1 : a.ejecutado_at > b.ejecutado_at ? -1 : 0));
   const T = 120, n = lista.length, ver = todas ? lista : lista.slice(0, T);
   const cuenta = (b) => (fills || []).filter(x => b === 'todos' || x.broker === b).length;
@@ -15074,7 +15087,7 @@ function seccionEjecucionesDiario(fills, filtro, todas, ahoraMs, multi) {
     return t ? `<div class="fresco" style="margin-top:2px;text-align:right" title="${esc(t.titulo)}">${t.linea}</div>` : '';
   };
   let h = `<div class="sec">EJECUCIONES DEL PERÍODO · ${(fills || []).length}</div>
-    <div class="chips" style="margin-top:0">${['todos'].concat(bs).map(b => `<button class="chip2${f === b ? ' on' : ''}" onclick="MZ.diarioBroker('${b}')">${b === 'todos' ? 'Todas' : esc(BROKER_CORTO[b])}<small>${cuenta(b)}</small></button>`).join('')}</div>`;
+    <div class="chips" style="margin-top:0">${['todos'].concat(bs).map(b => `<button class="chip2${f === b ? ' on' : ''}" onclick="MZ.diarioBroker('${b}')">${b === 'todos' ? 'Todas' : esc(corto(b))}<small>${cuenta(b)}</small></button>`).join('')}</div>`;
   if (!n) return h + `<div class="card vacio">Sin ejecuciones ${f === 'todos' ? '' : 'de ' + esc(BROKER_NOMBRE[f] || f) + ' '}en el período.<br><span class="fresco">Se guardan al sincronizar cada bróker en Cuentas (E*TRADE desde este equipo; tasty y moomoo las escribe el worker).</span></div>`;
   h += `<div class="card" style="padding:2px 13px 8px">${ver.map(x => `<div class="ej" style="padding:8px 0;border-bottom:1px solid var(--line)">
       <div class="fila"><span><b style="font-size:13.5px">${esc(x.symbol)} ${esc(x.direccion || '')} ${x.strike != null ? esc(x.strike) : ''}</b> <span class="fresco">${esc(fechaCorta(x.expiracion))}</span></span>
@@ -15082,7 +15095,7 @@ function seccionEjecucionesDiario(fills, filtro, todas, ahoraMs, multi) {
       <div class="fila fresco" style="margin-top:2px"><span>${sinHoraIso(x.ejecutado_at) ? esc(fechaCorta(String(x.fecha_ny || '').slice(0, 10) || diaOpNY(x.ejecutado_at))) + ' (sin hora)' : esc(fmtFechaNY(x.ejecutado_at, true))} · ${esc(BROKER_CORTO[x.broker] || x.broker)}${cta(x)}</span>
         <span>monto ${dineroD(Number(x.precio) * Number(x.contratos) * 100)}${comTxt(x)}</span></div>${detTxt(x)}</div>`).join('')}
     ${n > T && !todas ? `<div class="fila" style="margin-top:8px"><button class="btnsec" onclick="MZ.diarioMasEjec()">Ver las ${n - T} restantes</button></div>` : ''}
-    <div class="fresco" style="padding:8px 0 0">Precio = prima por contrato · monto = precio × contratos × 100 · E*TRADE reporta comisión por ejecución; moomoo la cobra por ORDEN y la asienta minutos después: la Mesa la pide a los 30 min y la reparte entre las ejecuciones de la orden por contratos (el desglose es el de la orden entera; «pendiente» hasta entonces, «sin dato» si no se pudo saber); las de Schwab (histórico) llegaron sin comisiones; una ejecución que llega sin hora (00:00) muestra solo la fecha.</div></div>`;
+    <div class="fresco" style="padding:8px 0 0">Precio = prima por contrato · monto = precio × contratos × 100 · E*TRADE reporta comisión por ejecución; moomoo la cobra por ORDEN y la asienta minutos después: la Mesa la pide a los 30 min y la reparte entre las ejecuciones de la orden por contratos (el desglose es el de la orden entera; «pendiente» hasta entonces, «sin dato» si no se pudo saber)${hayS ? '; las de Schwab (histórico) llegaron sin comisiones' : ''}; una ejecución que llega sin hora (00:00) muestra solo la fecha.</div></div>`;
   return h;
 }
 
@@ -15445,7 +15458,10 @@ async function vistaDiario(forzar) {
     tasty: 'worker',
     moomoo: 'worker',   // v54: OpenD headless en el VPS; el worker escribe sus ejecuciones (moomoo_fills), sin sesión en este equipo
   };
-  const cob = coberturaFills(fills, sesiones).map(c => ({ ...c, pnl_periodo: Math.round(cerradasSel.filter(x => x.broker === c.broker).reduce((s, x) => s + x.pnl, 0) * 100) / 100 }));
+  const cob = coberturaFills(fills, sesiones).map(c => ({ ...c, pnl_periodo: Math.round(cerradasSel.filter(x => x.broker === c.broker).reduce((s, x) => s + x.pnl, 0) * 100) / 100,
+    ops_periodo: cerradasSel.filter(x => x.broker === c.broker).length }));
+  // v83: en «Historial de cada cuenta», Schwab (histórico) solo cuando el período elegido tiene ejecuciones de Schwab
+  const cobVis = cob.filter(c => c.broker !== 'schwab' || fillsSelDias.some(f => f.broker === 'schwab'));
   const brokersDias = ['etrade', 'schwab', 'tasty', 'moomoo'].filter(b => cerradasSel.some(c => c.broker === b));   // solo columnas con $ en el período
   const partirDias = partirMoomooDiaADia(cerradasSel, cuentasMoomooLibro(fills).length > 1);   // v72: «ef» / «mg» bajo moomoo
   const fillsSel = V.fills.filter(f => enPeriodoDiario(sel, f.fecha_ny));   // v73: sin las ejecuciones de las operaciones ocultas
@@ -15469,7 +15485,7 @@ async function vistaDiario(forzar) {
   // mensual, resumen semanal, y debajo lo demás (día a día, operaciones, abiertos, ejecuciones, notas).
   let h = selectorCuentas('diario') + lineaOcultarPerdidas(ocOn, V.ocultos, 'diario');   // v73
   h += seccionPeriodoDiario(sel, meses, semanas, hoy, _diario.rangoTmp);
-  h += seccionCoberturaDiario(cob, fillsR.error);
+  h += seccionCoberturaDiario(cobVis, fillsR.error);
   h += tarjetasResumenDiario(M, sel, cob, hoy);
   if (notaCuentas) h += `<div class="fresco" style="padding:0 4px">${esc(notaCuentas)}</div>`;
   h += seccionResumenesDiario(meses, semanas, sel);

@@ -170,9 +170,22 @@ const SEMANA = [
     assert(/Plan 10%: 1 operación al día · 30–50% de la cuenta · GTC \+10% · corte -20% · una compañía al día\. El plan manda\./.test(h), 'la tarjeta resume el Plan 10');
     assert(/Excedente: 1 op más allá de la 1ª de hoy \(META CALL\)/.test(h), 'el excedente del día nombra la 2ª');
     assert(!/EXCEDENTE A RETIRAR/.test(h) && !/Plan de la semana/.test(h), 'el Plan 10 no tiene excedente semanal a retirar ni tarjeta de la semana');
-    assert(/tope por operación \(50% de la cuenta de su bróker, saldo actual\): E\*TRADE \$5,000 · Charles Schwab \$2,000/.test(h), 'el tope del 50% por bróker');
+    assert(/saldo \$10,000 · tope por operación \(50% de la cuenta de su bróker, saldo actual\): E\*TRADE \$5,000</.test(h), 'el tope del 50% por bróker');
+    assert(!/Schwab/.test(h) && !/\$14,000/.test(h), '(v83) la foto vieja de Schwab en cuenta_snapshots no entra en el saldo ($10,000, no $14,000) ni en los topes, y nada nombra Schwab');
     assert(!/operaciones esa semana/.test(h) && !/operaciones ese día/.test(h), 'cupos: SPY, AAPL y NVDA (Plan 35) son 3 en su semana y META (Plan 10) es 1 en su día: ningún cupo roto (cada operación con su plan congelado), aunque la tarjeta del día diga 2 / 1');
     assert(/Cortó por debajo del -20% \(-40%\)/.test(h), 'la única regla rota es la TSLA del Plan 10 que no cortó (aquí sin la venta de corte)');
+  }
+
+  {
+    // v83: una ida y vuelta HISTÓRICA de Schwab en broker_trades sigue contando (la historia se queda), pero el pie de
+    // fuentes ya no nombra Schwab (fuentes.schwab sigue en unirOperaciones para las pruebas de historia)
+    const tS = { id: 'bs1', broker: 'schwab', symbol: 'NVDA', direccion: 'CALL', strike: 180, expiracion: '2026-10-10', contratos: 1, prima_fill: 2.10, prima_salida: 2.33,
+      estado: 'cerrada', abierta_at: '2026-09-22T14:00:00Z', abierta_fecha_ny: '2026-09-22', cerrada_at: '2026-09-22T16:00:00Z', resultado_usd: 23 };
+    const { M, vista } = armarVista({ posiciones: [], trades: [tS], snaps: [{ broker: 'etrade', saldo_neto: 10000 }] });
+    await M.vistaDisciplina();
+    const h = vista.innerHTML;
+    igual(M.unirOperaciones([], [tS], null).fuentes.schwab, 1, '(v83) la fila histórica de Schwab se sigue contando en unirOperaciones');
+    assert(/fuentes: manual 0 · E\*TRADE 0 · tasty 0</.test(h) && !/Schwab/.test(h), '(v83) el pie de fuentes de Disciplina no nombra Schwab');
   }
 
   C.resumen();
