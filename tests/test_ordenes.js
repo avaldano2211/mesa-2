@@ -50,6 +50,16 @@ const f = (x) => Object.assign({ symbol: 'spy ', tipo: 'CALL', accion: 'compra',
   assert(!/\/schwab\//.test(FUENTE), '(v83) ninguna ruta /schwab/… del proxy');
 }
 
+// ════════════════ 2b. osiDe / desOsi (no son de Schwab: E*TRADE las usa en osiKey de posiciones y órdenes) ════════════════
+{
+  const S = construir(['osiDe', 'desOsi'], {});
+  igual(S.osiDe('spy', '2026-09-26', 769, 'CALL'), 'SPY   260926C00769000', 'OSI: símbolo a 6, yymmdd, C/P y strike × 1000 a 8 dígitos');
+  igual(S.osiDe('NVDA', '2026-10-03', 180.5, 'PUT'), 'NVDA  261003P00180500', 'un strike con medio dólar');
+  igual(S.desOsi('NVDA  261003P00180500'), { symbol: 'NVDA', expiracion: '2026-10-03', strike: 180.5, direccion: 'PUT' }, 'desOsi deshace osiDe');
+  igual(S.desOsi(S.osiDe('SPY', '2026-09-26', 769, 'CALL')).strike, 769, 'ida y vuelta');
+  igual(S.desOsi('rarísimo'), null, 'un OSI mal formado → null');
+}
+
 // ════════════════ 3. validarOrden ════════════════
 {
   const V = construir(['validarOrden'], {}, { consts: ['PRICE_TYPES'] });

@@ -667,8 +667,8 @@ const evLote = (c, i, valor) => ({ target: { id: 'c' + c.toUpperCase() + i, valu
         deps: { ajustarFormOrden: () => repintes.push('ajustar'), pintarAvisosOrden: () => repintes.push('avisos'), pintarTotalOrden: () => repintes.push('total'),
           itemsCartera: (c) => (c && c.etrade && c.etrade.items) || [], BROKER_NOMBRE: C.BROKER_NOMBRE,
           buscarItemCartera: (k) => [AAPL, MOO_T].find(it => it.clave === k) || null, _diario: { abiertos: ABIERTOS_T },
-          ordenPreview: espia('ordenPreview'), ordenPlace: espia('ordenPlace'), ordenPreviewSchwab: espia('ordenPreviewSchwab'), ordenPlaceSchwab: espia('ordenPlaceSchwab'),
-          etPost: espia('etPost'), swPost: espia('swPost'), abrirOrden: espia('abrirOrden'), construirOrden: espia('construirOrden'), construirOrdenSchwab: espia('construirOrdenSchwab'),
+          ordenPreview: espia('ordenPreview'), ordenPlace: espia('ordenPlace'),
+          etPost: espia('etPost'), swPost: espia('swPost'), abrirOrden: espia('abrirOrden'), construirOrden: espia('construirOrden'),
           sb: { from: espia('sb.from') }, ...(E.deps || {}) } });
       // la hoja de orden abierta, con sus campos
       const orden = H.D.crear(); orden.className = 'modal'; orden.id = 'modalOrden';

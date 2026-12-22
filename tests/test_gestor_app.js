@@ -334,7 +334,7 @@ const TSLA = { id: 9, estado: 'abierta', broker: 'etrade', symbol: 'TSLA', direc
       const VC = construir(['venderGestor', 'venderConCancelacion', 'cancelarVentasVivas', 'preVenta', 'gestorFila', 'markGestor'],
         { esc, sb: sbC, BROKER_NOMBRE, _gestor: { filas: filasC, pend: {}, sinColumnas: false }, _corte: { enCurso: false }, abrirOrden: (pre) => reg.abiertos.push(pre), toast: (t) => reg.toasts.push(t), ruta: () => {},
           confirm: (t) => { reg.confirms.push(t); return true; }, alert: (t) => reg.toasts.push('alert:' + t), document: { querySelector: () => null }, brokersOperables: () => ['etrade'], gtcAutoMarcar: () => {},
-          cancelarOrden: async (id, ext, br, op) => { reg.cancelados.push([br, id, ext, op]); return true; }, cancelarOrdenSchwab: async () => true, ordenesActualizar: async () => { reg.sync++; }, $: () => nodo(),
+          cancelarOrden: async (id, ext, br, op) => { reg.cancelados.push([br, id, ext, op]); return true; }, ordenesActualizar: async () => { reg.sync++; }, $: () => nodo(),
           setTimeout, CORTE_TOPE_MS: 15000, CORTE_PASO_MS: 1 }, { consts: ['_venta'] });
       igual(VC.venderGestor(1), 'cancelando', 'con la GTC viva (_gtcPendiente = false) Vender NO abre la orden de golpe: cancela primero');
       await new Promise(r => setTimeout(r, 30)); await respirar();

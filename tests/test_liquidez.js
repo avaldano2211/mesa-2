@@ -604,7 +604,7 @@ function armarCarga(rutas, op) {
   // d) Cuentas: «liquidado $X» junto al saldo de moomoo
   {
     const K = armarModulo(rutasCash(() => []), { hash: '#/cuentas' });
-    K.mod.ev("_cuentasVista = 'cuentas'; etradeSaldo = async () => null; schwabSaldo = async () => null;");
+    K.mod.ev("_cuentasVista = 'cuentas'; etradeSaldo = async () => null;");
     let revento = null;
     try { await K.mod.ev('vistaCuentasSaldos()'); } catch (e) { revento = String((e && e.stack) || e); }
     assert(!revento, 'vistaCuentasSaldos corre entera', revento);
