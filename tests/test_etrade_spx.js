@@ -153,7 +153,7 @@ const V80J = ['fechaMensualAmPosible', 'claveCarteraOtraRaiz'].filter(tiene);
   // ════════ 6. bidDeContrato (Cortar) por E*TRADE: el contrato exacto ════════
   if (tiene('parsearCotizacionesEtrade')) {
     const reg = [];
-    const B = construir(['bidDeContrato', 'bidDeCadena', 'parsearCadena', 'etError', 'simboloOpcionEtrade', 'claveContrato', 'parsearCotizacionesEtrade', 'markDeCotizacion'].concat(BASE, V80J),
+    const B = construir(['bidDeContrato', 'parsearCadena', 'etError', 'simboloOpcionEtrade', 'claveContrato', 'parsearCotizacionesEtrade', 'markDeCotizacion'].concat(BASE, V80J),
       { etCreds: () => ({ token: 't' }), etRead: FX.etReadFalso(reg, { orden: 'PM' }), swRead: () => Promise.reject(new Error('x')), conTope: (p) => p }, { consts: ['num2', 'INDICES_VIVO'] });
     // v80 (jueces): «SPX» en una diaria (no existe: «invalid symbol») ES la SPXW de esa fecha → su bid (24), como en v79 (antes de los jueces: null)
     const casos = [['SPXW', '2026-12-15', 6990, 24], ['SPXW', '2026-12-18', 6985, 87.8], ['SPX', '2026-12-18', 6985, 82.1], ['SPX', '2026-12-15', 6990, 24]];
@@ -165,9 +165,9 @@ const V80J = ['fechaMensualAmPosible', 'claveCarteraOtraRaiz'].filter(tiene);
     igual([out[2][1], out[3][1]], ['/v1/market/quote/SPX:2026:12:18:CALL:6985.json|OPTIONS', '/v1/market/quote/SPX:2026:12:15:CALL:6990.json|OPTIONS,/v1/market/quote/SPXW:2026:12:15:CALL:6990.json|OPTIONS'],
       'el tercer viernes el «SPX» existe (el AM) y no se mira el SPXW; en la diaria, primero «SPX» (inválido) y después «SPXW»');
     igual(out[0][1], '/v1/market/quote/SPXW:2026:12:15:CALL:6990.json|OPTIONS', 'se cotiza el contrato exacto con su raíz en el primer campo (detailFlag OPTIONS)');
-    const B0 = construir(['bidDeContrato', 'bidDeCadena', 'parsearCadena', 'etError', 'simboloOpcionEtrade', 'claveContrato', 'parsearCotizacionesEtrade', 'markDeCotizacion'].concat(BASE, V80J),
+    const B0 = construir(['bidDeContrato', 'parsearCadena', 'etError', 'simboloOpcionEtrade', 'claveContrato', 'parsearCotizacionesEtrade', 'markDeCotizacion'].concat(BASE, V80J),
       { etCreds: () => ({ token: 't' }), etRead: () => Promise.resolve({ status: 200, data: { QuoteResponse: { QuoteData: [{ Option: { bid: 0, ask: 0.05, osiKey: 'SPXW--261215C06990000' }, quoteStatus: 'REALTIME' }] } } }), swRead: () => Promise.reject(new Error('x')), conTope: (p) => p }, { consts: ['num2', 'INDICES_VIVO'] });
-    igual(await B0.bidDeContrato({ broker: 'etrade', symbol: 'SPXW', expiracion: '2026-12-15', strike: 6990, direccion: 'CALL' }), null, 'bid 0: null (como bidDeCadena)');
+    igual(await B0.bidDeContrato({ broker: 'etrade', symbol: 'SPXW', expiracion: '2026-12-15', strike: 6990, direccion: 'CALL' }), null, 'bid 0: null');
   } else C.falla('parsearCotizacionesEtrade no existe', '');
 
   // ════════ 7. pintarPreviewOrden: el contrato que E*TRADE dice haber previsualizado ════════
@@ -360,7 +360,7 @@ const V80J = ['fechaMensualAmPosible', 'claveCarteraOtraRaiz'].filter(tiene);
     const quoteTsla = (estado, sinIdent) => ({ status: 200, data: { QuoteResponse: { QuoteData: [Object.assign({ Option: Object.assign({ bid: 3.4, ask: 3.6, lastTrade: 3.5 }, sinIdent ? {} : { osiKey: 'TSLA--261218C00452500' }), quoteStatus: estado, dateTimeUTC: 1797282000 },
       sinIdent ? {} : { Product: { symbol: 'TSLA', securityType: 'OPTN', callPut: 'CALL', strikePrice: 452.5, expiryYear: 2026, expiryMonth: 12, expiryDay: 18 } })] } } });
     let resp = quoteTsla('REALTIME');
-    const B = construir(['bidDeContrato', 'bidDeCadena', 'etError', 'simboloOpcionEtrade', 'claveContrato', 'parsearCotizacionesEtrade', 'markDeCotizacion'].concat(BASE, V80J),
+    const B = construir(['bidDeContrato', 'etError', 'simboloOpcionEtrade', 'claveContrato', 'parsearCotizacionesEtrade', 'markDeCotizacion'].concat(BASE, V80J),
       { etCreds: () => ({ token: 't' }), etRead: (cr, p, q) => { reg.push({ path: p, query: q }); return Promise.resolve(resp); }, swRead: () => Promise.reject(new Error('x')), conTope: (p) => p }, { consts: ['num2', 'INDICES_VIVO'] });
     const pTsla = { broker: 'etrade', symbol: 'TSLA', expiracion: '2026-12-18', strike: 452.5, direccion: 'CALL' };
     const r1 = await B.bidDeContrato(pTsla);
@@ -550,7 +550,7 @@ const V80J = ['fechaMensualAmPosible', 'claveCarteraOtraRaiz'].filter(tiene);
       [true, true, true, true, true, true, false, false, false, false, false, false], 'fechaMensualAmPosible: el tercer viernes y el jueves de antes (festivo); cualquier otra fecha no');
     const reg = []; let modo = 'normal';
     const etR = FX.etReadFalso(reg);
-    const B = construir(['bidDeContrato', 'bidDeCadena', 'etError', 'simboloOpcionEtrade', 'claveContrato', 'parsearCotizacionesEtrade', 'markDeCotizacion'].concat(BASE, V80J),
+    const B = construir(['bidDeContrato', 'etError', 'simboloOpcionEtrade', 'claveContrato', 'parsearCotizacionesEtrade', 'markDeCotizacion'].concat(BASE, V80J),
       { etCreds: () => ({ token: 't' }), etRead: (cr, p, q) => modo === 'error' ? (reg.push({ path: p, query: q }), Promise.resolve({ status: 500, data: { Error: { message: 'boom' } } })) : etR(cr, p, q),
         swRead: () => Promise.reject(new Error('x')), conTope: (p) => p }, { consts: ['num2', 'INDICES_VIVO'] });
     const pedir = async (x) => { reg.length = 0; const b = await B.bidDeContrato(Object.assign({ broker: 'etrade', symbol: 'SPX', direccion: 'CALL', strike: 6990, expiracion: '2026-12-15' }, x)); return [b && b.bid, reg.map(r => r.path.replace('/v1/market/quote/', ''))]; };

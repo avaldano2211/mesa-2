@@ -4388,8 +4388,9 @@ window.MZ = Object.assign(window.MZ || {}, { avisoPushActivar, avisoPushOcultar,
 // Solo HECHOS y la orden armada: nada recomienda comprar, vender ni mantener, y nada de aquí envía una orden (E*TRADE
 // sigue con su vista previa y su PIN). Lo único que escribe es la elección de la plataforma (guardarPlanUsuario: upsert
 // PARCIAL de la fila PERSONAL, RLS pu_mia), optimista como «Ocultar pérdidas».
-// v83 (Andrés: «saca a thinkorswim porque no lo uso para nada»): Schwab salió. El check de sql 0027 aún admite 'schwab'; un
-// 'schwab' guardado (plan_usuario o su caché) se lee como moomoo (plataformaNorm), que es también la de por defecto.
+// v83 (Andrés: «saca a thinkorswim porque no lo uso para nada»): Schwab salió. El check de sql 0027 aún admite 'schwab'; una
+// fila de plan_usuario (o su caché) con 'schwab' se lee «sin elegir» (plataformaDeFila: vuelve la pregunta del día) y la orden
+// lista usa la de por defecto, moomoo; en el resto, plataformaNorm lee 'schwab' como moomoo.
 const PLATAFORMAS_DIA = ['moomoo', 'etrade'];   // el orden es el de «armar para otra plataforma»
 const PLATAFORMA_POR_DEFECTO = 'moomoo';
 const CUENTAS_MOOMOO = ['CASH', 'MARGIN'];                // plataforma_cuenta: solo moomoo (sus dos cuentas: efectivo y margen)
@@ -4443,8 +4444,12 @@ function cuentaNorm(p, c) {
 }
 // PURA (E1): la plataforma de una fila de plan_usuario → { plataforma, cuenta, fecha, columna }. columna: ¿la fila trae las
 // columnas de la 0027? (select('*') las trae aunque valgan null); null = no hay fila (no se sabe).
+// v83: una fila que aún dice 'schwab' (elegida antes de v83; la base no se migra) es «sin elegir»: no cuenta como confirmada
+// hoy (vuelve la pregunta y Andrés elige margen, efectivo o E*TRADE, y ese upsert la deja en moomoo/etrade), la orden lista sale
+// con la de por defecto (moomoo, las dos cuentas) y el ticket del motor no la marca «la del día» (como en v82).
 function plataformaDeFila(f) {
   if (!f || typeof f !== 'object') return { plataforma: null, cuenta: null, fecha: null, columna: null };
+  if (String(f.plataforma == null ? '' : f.plataforma).trim().toLowerCase() === 'schwab') return { plataforma: null, cuenta: null, fecha: null, columna: 'plataforma_fecha' in f };
   const p = plataformaNorm(f.plataforma), fe = String(f.plataforma_fecha == null ? '' : f.plataforma_fecha).slice(0, 10);
   return { plataforma: p, cuenta: cuentaNorm(p, f.plataforma_cuenta), fecha: /^\d{4}-\d{2}-\d{2}$/.test(fe) ? fe : null, columna: 'plataforma_fecha' in f };
 }
@@ -9418,7 +9423,9 @@ function vivoToca() {
   if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return false;
   return sesionNY(_hbUltimo) === 'regular';   // solo la sesión regular: en pre/post el bróker devuelve el cierre
 }
-// La fuente: E*TRADE con sesión viva en este equipo; si no, nadie (y se dice). v83: sin el respaldo de Schwab.
+// La fuente: E*TRADE con sesión viva en este equipo; si no, nadie (y se dice). v83: sin el respaldo de Schwab, así que sin el
+// login diario de E*TRADE las posiciones de moomoo (Copiloto y gestor: mark, «Salta en», trailing, aviso de corte) se ven con el
+// mark de la cartera (20 s) y del worker (1 min), no con el de 5 s. Mantenerlo sin E*TRADE pediría que cotice el worker (OpenD).
 function vivoFuente() {
   const cr = etCreds();
   if (cr && !etDiaVencido() && !_vivo.vetoEtrade && !(_cart.etrade && _cart.etrade.estado === 'sesion')) return { fuente: 'etrade', cr };
@@ -11724,11 +11731,6 @@ function avisoBidCorte(estado, broker) {
   if (/DELAY/.test(e)) return `El bid de ${n} es RETRASADO (DELAYED), no en vivo: míralo en la cadena antes de enviar.`;
   if (!e) return `${n} no dijo si el bid es en vivo: míralo en la cadena antes de enviar.`;
   return `El bid de ${n} no es en vivo (${e}: mercado cerrado o fuera de horario): míralo en la cadena antes de enviar.`;
-}
-function bidDeCadena(cad, strike, lado) {
-  const fila = (cad && Array.isArray(cad.filas)) ? cad.filas.find(r => Number(r.strike) === Number(strike)) : null;
-  const o = fila ? (lado === 'PUT' ? fila.put : fila.call) : null;
-  return (o && o.bid != null && Number(o.bid) > 0) ? Number(o.bid) : null;
 }
 // Un cancel aceptado NO es una cancelación confirmada (puede llenarse antes): la
 // fila sigue 'enviada' con estado vivo CANCEL_REQUESTED y la sincronización la

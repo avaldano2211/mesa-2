@@ -166,7 +166,10 @@ const WORKER = [process.env.MESA2_WORKER, path.join(RAIZ, '..', 'wt-w018'), path
       ['moomoo · margen', 'moomoo · efectivo', 'moomoo', 'E*TRADE', 'moomoo', ''], 'los nombres (v83: «schwab» = moomoo)');
     // v83: la plataforma del día nunca es Schwab
     igual([P.plataformaNorm('schwab'), P.plataformaNorm('SCHWAB'), P.plataformaNorm('etrade'), P.plataformaNorm('moomoo'), P.plataformaNorm('tasty')], ['moomoo', 'moomoo', 'etrade', 'moomoo', null], '(v83) plataformaNorm: «schwab» → moomoo; nunca devuelve schwab');
-    igual(P.plataformaDeFila({ plataforma: 'schwab', plataforma_cuenta: null, plataforma_fecha: '2026-12-11' }), { plataforma: 'moomoo', cuenta: null, fecha: '2026-12-11', columna: true }, '(v83) la fila de plan_usuario con «schwab» se lee como moomoo (sin cuenta: las dos)');
+    igual(P.plataformaDeFila({ plataforma: 'schwab', plataforma_cuenta: null, plataforma_fecha: '2026-12-11' }), { plataforma: null, cuenta: null, fecha: null, columna: true }, '(v83) la fila de plan_usuario con «schwab» se lee «sin elegir» (vuelve la pregunta; la orden lista usa moomoo por defecto)');
+    igual(P.plataformaDeFila({ plataforma: ' SCHWAB ', plataforma_cuenta: 'MARGIN', plataforma_fecha: DIA }), { plataforma: null, cuenta: null, fecha: null, columna: true }, '(v83) «schwab» de HOY tampoco cuenta como confirmada');
+    igual(P.debePreguntarPlataforma({ est: P.plataformaDeFila({ plataforma: 'schwab', plataforma_cuenta: null, plataforma_fecha: DIA }), hoy: DIA, min: 545, leida: true, masTarde: false, ocupado: false }), true, '(v83) con «schwab» guardado hoy, la pregunta del día vuelve a salir');
+    igual(P.etiquetaPlataformaHtml(P.plataformaDeFila({ plataforma: 'schwab', plataforma_cuenta: null, plataforma_fecha: DIA }), DIA).includes('data-plat="sin"'), true, '(v83) …y la etiqueta dice «sin elegir», no «Hoy operas en: moomoo»');
     igual([P.PLATAFORMAS_DIA, P.OPCIONES_PLATAFORMA.map(o => o.plataforma), P.PLATAFORMA_POR_DEFECTO], [['moomoo', 'etrade'], ['moomoo', 'moomoo', 'etrade'], 'moomoo'], '(v83) solo moomoo y E*TRADE; por defecto moomoo');
     const est = (fecha, x) => Object.assign({ plataforma: 'moomoo', cuenta: 'MARGIN', fecha, columna: true }, x || {});
     const D = (x) => P.debePreguntarPlataforma(Object.assign({ est: est('2026-12-11'), hoy: DIA, min: 545, leida: true, masTarde: false, ocupado: false }, x || {}));
@@ -602,7 +605,8 @@ const WORKER = [process.env.MESA2_WORKER, path.join(RAIZ, '..', 'wt-w018'), path
     R.almacen.mz_plan_usuario = filaPlan({ plataforma: 'schwab', plataforma_cuenta: null });
     const ops = R.ev('brokersOperables()');
     igual(ops, ['etrade'], '(v83) con tokens viejos de Schwab en el equipo, solo E*TRADE se puede operar');
-    igual(R.ev('plataformaDiaActual().plataforma'), 'moomoo', '(v83) la del día guardada «schwab» se lee como moomoo');
+    igual(R.ev('plataformaDiaActual().plataforma'), null, '(v83) la del día guardada «schwab» se lee «sin elegir» (la orden lista usa moomoo por defecto)');
+    igual(R.ev('(() => { _motor.ticket = null; const t = motorTicketActual(); _motor.ticket = null; return [t.broker, t.delDia]; })()'), ['moomoo', false], '(v83) el ticket del motor con «schwab» guardado: moomoo, sin «la del día» (como en v82)');
     const s = senHoy();
     const cop = R.ev(`tarjetaSenal(${JSON.stringify(s)}, [], { elegida: 'etrade', ops: ${JSON.stringify(ops)} })`);
     assert(/Operar en E\*TRADE<\/button><\/div>/.test(cop) && !/Schwab/.test(cop), '(v83) la fila de siempre («Operar en E*TRADE»), sin rastro de Schwab', cop.slice(0, 300));

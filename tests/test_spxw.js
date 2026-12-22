@@ -703,7 +703,7 @@ const RANGOS = RC.rangosContextoOrden(EST);   // _ord.ctx.rangos tal como lo arm
     // ---- 12d. v83: bidDeContrato de una posición vieja de Schwab: null, sin leer nada ----
     {
       const reg = { lecturas: 0 };
-      const B = construir(['bidDeContrato', 'bidDeCadena', 'parsearCadena', 'etError'].concat(BASE, V79_F), {
+      const B = construir(['bidDeContrato', 'parsearCadena', 'etError'].concat(BASE, V79_F), {
         conTope: (pr) => pr, etCreds: () => ({ token: 't', token_secret: 's' }), etRead: () => { reg.lecturas++; return Promise.reject(new Error('no')); },
       }, { consts: ['num2'].concat(V79_C) });
       igual([await B.bidDeContrato({ broker: 'schwab', symbol: 'SPXW', direccion: 'CALL', strike: 6060, expiracion: '2026-12-18' }), reg.lecturas], [null, 0], '(v83) el bid del corte de una posición de Schwab: null y ninguna lectura (Schwab ya no se opera desde la Mesa)');
