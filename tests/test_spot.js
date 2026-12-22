@@ -149,9 +149,9 @@ const HOY = '2026-10-03';
   }
   // ════════════════ 4. EN VIVO: la acción detrás de cada contrato ════════════════
   const PUROS = ['claveContrato', 'claveCartera', 'itemsCartera', 'simboloOpcionEtrade', 'contratosVivo', 'markDeCotizacion',
-    'parsearCotizacionesEtrade', 'parsearCotizacionesSchwab', 'desOsi', 'osiDe', 'aplicarCotizacion', 'claveSlug', 'celdaMarkHtml',
+    'parsearCotizacionesEtrade', 'desOsi', 'osiDe', 'aplicarCotizacion', 'claveSlug', 'celdaMarkHtml',
     'celdaPnlHtml', 'lineaValorBroker', 'cifrasFila', 'markGestor', 'brokerCuadraConFicha', 'fmtPrima', 'totalesGestor', 'carteraToca',
-    'etError', 'swMensajeError', 'haceCuantoSeg', 'esVivo', 'itemSinVivo', 'fotoFilaDe', 'casarCarteraLibro', ...V80J, 'brokersLeidos',
+    'etError', 'haceCuantoSeg', 'esVivo', 'itemSinVivo', 'fotoFilaDe', 'casarCarteraLibro', ...V80J, 'brokersLeidos',
     'carteraLeidaAt', 'gananciaTotalesHtml', 'comisionesTotalesHtml', 'sublineaTotalesHtml',
     'distanciaStrike', 'pctEsp', 'usdSigno', 'spotDe', 'normSimboloSenal', 'lineaDistanciaHtml', 'celdaDistHtml', 'edadSpotWorker', 'horaNY'];
   const VIVOS = ['aplicarVivoLista', 'aplicarVivo', 'vivoToca', 'vivoFuente', 'cotizarVivo', 'tickVivo', 'fotoBrokerCambio', 'pintarVivoEnSitio',
@@ -164,7 +164,7 @@ const HOY = '2026-10-03';
     const reg = { lecturas: [], swLecturas: [], vistas: 0, carteras: 0, saltas: [], timers: [], limpiados: 0, nodos: {} };
     const $ = (s) => reg.nodos[s] || null;
     const _gestor = { filas: [], pend: {}, sinColumnas: false };
-    const _cart = { etrade: null, schwab: null, tasty: null, moomoo: null, enVuelo: {}, firma: '', releer: {} };
+    const _cart = { etrade: null, tasty: null, moomoo: null, enVuelo: {}, firma: '', releer: {} };
     const M = construir(PUROS.concat(VIVOS, V78_F), {
       $, esc, usd, colUtil, BROKER_NOMBRE, haceCuanto, _gestor, _cart, hoyNY: () => HOY,
       location: { hash: E.hash }, document: { get visibilityState() { return E.visible; }, querySelector: () => (E.modal ? {} : null) },
@@ -230,18 +230,8 @@ const HOY = '2026-10-03';
     const r6 = M.parsearCotizacionesEtrade(RT({ QuoteResponse: { QuoteData: [{ quoteStatus: 'REALTIME', Intraday: { bid: 1, ask: 1.2 } }, qEq('NVDA', 233.1, 233.3, 233.2)] } }), dos);
     igual([r6.n, Object.keys(r6.por_accion)], [0, ['NVDA']], 'un contrato sin Product para DOS pedidos: no se adivina (como siempre), la acción sí se guarda');
   }
-  // ---- 4c. parsearCotizacionesSchwab con una acción ----
-  {
-    const { M } = armar();
-    const r = M.parsearCotizacionesSchwab(RT({ 'NVDA  260928C00235000': { realtime: true, quote: { bidPrice: 5.9, askPrice: 6.1, lastPrice: 6 } },
-      'NVDA': { assetMainType: 'EQUITY', realtime: true, quote: { bidPrice: 233.1, askPrice: 233.3, lastPrice: 233.2 } }, 'errors': { invalids: ['X'] } }));
-    igual([r.n, r.estado, r.por[K_NV].mark, r.por_accion], [1, 'REALTIME', 6, { NVDA: { last: 233.2, bid: 233.1, ask: 233.3, estado: 'REALTIME' } }], 'Schwab: la clave que no es OSI («NVDA») es la acción; el contrato por su OSI; errors se ignora');
-    igual(M.parsearCotizacionesSchwab(RT({ 'NVDA': { realtime: false, quote: { lastPrice: 233.2 } } })).por_accion.NVDA.estado, 'DELAYED', 'realtime=false → la acción con retraso (no se usará)');
-    igual(M.parsearCotizacionesSchwab(RT({ 'NVDA': { quote: { lastPrice: 233.2 } } })).por_accion.NVDA.estado, 'DELAYED', 'sin el campo realtime no se presume en vivo');
-    // rev60: la raíz con barra (clases de acción en Schwab) también es una acción
-    igual(M.parsearCotizacionesSchwab(RT({ 'BRK/B': { realtime: true, quote: { lastPrice: 480.5, bidPrice: 480.4, askPrice: 480.6 } } })).por_accion, { 'BRK/B': { last: 480.5, bid: 480.4, ask: 480.6, estado: 'REALTIME' } }, '«BRK/B» (la barra de las clases de acción) entra en por_accion por su clave');
-    igual(M.parsearCotizacionesSchwab(RT({ 'ABCDEFGH': { realtime: true, quote: { lastPrice: 1 } }, 'muylargo1': { realtime: true, quote: { lastPrice: 1 } } })).por_accion, {}, 'una clave que no es ni OSI ni raíz (más de 7 letras, dígitos) no se guarda como acción');
-  }
+  // ---- 4c. v83: sin el lector de cotizaciones de Schwab ----
+  assert(!/\nfunction parsearCotizacionesSchwab\(/.test(FUENTE), '(v83) parsearCotizacionesSchwab ya no existe');
   // ---- 4d. _vivo.spot: fresco sí, viejo no ----
   {
     const { M } = armar();
@@ -314,11 +304,11 @@ const HOY = '2026-10-03';
     B._cart.etrade = { estado: 'ok', ts: Date.now(), items: [brB] };
     await B.M.cotizarVivo();
     igual([brB.mark, B.M._vivo.estado, B.M._vivo.spot('NVDA'), B.M._vivo.por_accion.NVDA], [6, 'REALTIME', null, undefined], 'acción DELAYED con el contrato REALTIME: el contrato se aplica, la acción no se guarda (ni se presenta como de ahora)');
-    // Schwab de respaldo: el OSI y, detrás, la acción
+    // v83: sin E*TRADE (y con un login viejo de Schwab) no hay spot en vivo: nada se pide a Schwab
     const S = armar({ creds: null, sw: { token: 'x' }, schwab: RT({ 'NVDA  260928C00235000': { realtime: true, quote: { bidPrice: 5.9, askPrice: 6.1, lastPrice: 6 } }, 'NVDA': { realtime: true, quote: { lastPrice: 233.2 } } }) });
     S._cart.moomoo = { estado: 'ok', ts: Date.now(), items: [itemBroker({ ...NV, broker: 'moomoo', contratos: 1, prima_fill: 3, mark: 3.1 })] };
     await S.M.cotizarVivo();
-    igual([S.reg.swLecturas[0].query.symbols, S.M._vivo.spot('NVDA')], ['NVDA  260928C00235000,NVDA', 233.2], 'por Schwab: el OSI y la acción en la misma petición; el spot queda fresco');
+    igual([S.reg.swLecturas.length, S.M._vivo.spot('NVDA')], [0, null], '(v83) sin E*TRADE: ni una lectura a Schwab y sin spot en vivo (la distancia cae al spot del worker)');
     // la barra dice las acciones que no cupieron
     const T = armar(); T.reg.nodos['#g_vivo_estado'] = nodo();
     T.M._vivo.ts = Date.now(); T.M._vivo.fuente = 'etrade'; T.M._vivo.estado = 'REALTIME'; T.M._vivo.n = 25; T.M._vivo.accionesFuera = 2;
@@ -340,14 +330,12 @@ const HOY = '2026-10-03';
       const r = M.contratosVivo([{ id: 1, ...SPXW, estado: 'abierta' }, { id: 2, ...SPXW, symbol: 'SPX', strike: 6000, estado: 'abierta' }, { id: 3, ...NV, estado: 'abierta' }], {});
       igual([r.lista.map(x => x.clave), r.acciones], [[K_SPXW, 'SPX|CALL|6000|2026-12-14', K_NV], ['SPX', 'NVDA']],
         'contratosVivo: los CONTRATOS con su símbolo (SPXW sigue SPXW); la ACCIÓN del subyacente: «SPX» una sola vez para SPXW y SPX');
-      if (tieneSAB) igual([M.simboloAccionBroker('SPX', 'etrade'), M.simboloAccionBroker('SPX', 'schwab'), M.simboloAccionBroker(' spx ', 'schwab'), M.simboloAccionBroker('NVDA', 'schwab'), M.simboloAccionBroker('NVDA', 'etrade'), M.simboloAccionBroker('', 'schwab')],
-        ['SPX', '$SPX', '$SPX', 'NVDA', 'NVDA', ''], 'simboloAccionBroker: E*TRADE «SPX»; Schwab «$SPX» (índice); las acciones, tal cual');
+      if (tieneSAB) igual([M.simboloAccionBroker('SPX', 'etrade'), M.simboloAccionBroker(' spx ', 'etrade'), M.simboloAccionBroker('NVDA', 'etrade'), M.simboloAccionBroker('', 'etrade'), M.simboloAccionBroker('SPX', 'schwab')],
+        ['SPX', 'SPX', 'NVDA', '', 'SPX'], 'simboloAccionBroker: E*TRADE «SPX»; las acciones, tal cual (v83: sin el «$SPX» de Schwab)');
       // el lector de E*TRADE con la forma REAL de la respuesta (13-dic): INDX con el bloque Option → por_accion.SPX
       const pe = M.parsearCotizacionesEtrade(RT({ QuoteResponse: { QuoteData: [qOpt('SPXW', 4.3, 4.5, 4.4), qIdx('SPX', 6052.3)] } }), [{ clave: K_SPXW }]);
       igual([pe.n, pe.por[K_SPXW] && pe.por[K_SPXW].mark, pe.por_accion.SPX && pe.por_accion.SPX.last, pe.por_accion.SPX && pe.por_accion.SPX.estado], [1, 4.4, 6052.3, 'REALTIME'],
         'E*TRADE: el contrato SPXW por su OSI y el índice SPX (INDX) a por_accion.SPX');
-      const pS = M.parsearCotizacionesSchwab(RT({ 'SPXW  261214C06060000': { assetMainType: 'OPTION', realtime: true, quote: { bidPrice: 4.3, askPrice: 4.5, lastPrice: 4.4 } }, '$SPX': { assetMainType: 'INDEX', realtime: true, quote: { lastPrice: 6052.3 } } }));
-      igual([pS.n, Object.keys(pS.por_accion), pS.por_accion.SPX && pS.por_accion.SPX.last], [1, ['SPX'], 6052.3], 'Schwab: «$SPX» se guarda como «SPX» (el símbolo que busca spotDe)');
       // rev v78 (jueces): solo «SPXW» se traduce (un ticker que termina en W sigue igual); SPX y SPXW del MISMO strike y
       // vencimiento (AM y PM del tercer viernes) son DOS contratos que se cotizan por separado, con una sola acción «SPX»
       igual(M.contratosVivo([{ id: 5, symbol: 'NOW', direccion: 'CALL', strike: 900, expiracion: '2026-12-18', estado: 'abierta' }, { id: 6, symbol: 'SNOW', direccion: 'PUT', strike: 150, expiracion: '2026-12-18', estado: 'abierta' }], {}).acciones,
@@ -379,13 +367,6 @@ const HOY = '2026-10-03';
       igual([Cl.M._vivo.n, Cl.M._vivo.spot('SPX'), Cl.M.spotDe('SPXW').fuente], [1, null, null], 'el índice en CLOSING (el cierre) tampoco se guarda como «en vivo»; el contrato sí se aplica');
     }
     {
-      // Schwab de respaldo: pide «$SPX» y guarda «SPX»
-      const S = armar({ creds: null, sw: { token: 'x' }, schwab: RT({ 'SPXW  261214C06060000': { realtime: true, quote: { bidPrice: 4.3, askPrice: 4.5, lastPrice: 4.4 } }, '$SPX': { assetMainType: 'INDEX', realtime: true, quote: { lastPrice: 6052.3 } } }) });
-      S._cart.schwab = { estado: 'ok', ts: Date.now(), items: [itemBroker({ ...SPXW, broker: 'schwab', contratos: 1, prima_fill: 4, mark: 4.2 })] };
-      await S.M.cotizarVivo();
-      igual([S.reg.swLecturas[0].query.symbols, S.M._vivo.spot('SPX'), S.M.spotDe('SPXW').fuente], ['SPXW  261214C06060000,$SPX', 6052.3, 'vivo'], 'por Schwab: el OSI de la SPXW y el índice «$SPX»; queda fresco como «SPX» y la SPXW lo usa en vivo');
-    }
-    {
       // control: NVDA (y cualquier acción) se pide y se guarda igual que antes en las dos rutas
       const A = armar({ etrade: RT({ QuoteResponse: { QuoteData: [q('NVDA', 'CALL', 2026, 9, 28, 235, 5.9, 6.1, 6), qEq('NVDA', 233.1, 233.3, 233.2, 'REALTIME', 1790000000)] } }) });
       A._gestor.filas = [{ id: 7, ...NV, broker: 'etrade', estado: 'abierta', contratos: 2, prima_fill: 4.5, mark: 5 }];
@@ -402,12 +383,12 @@ const HOY = '2026-10-03';
     assert(/const ed = \$\('#g_dist_' \+ id\); if \(ed\) \{ ed\.innerHTML = celdaDistHtml\(p\); pintados\+\+; \}/.test(extraer('pintarVivoEnSitio')), 'pintarVivoEnSitio la repinta en sitio cada tic (sin innerHTML de #vista)');
     assert(/id="g_vivo_\$\{Number\(p\.id\)\}"/.test(tp) && /id="g_bl_\$\{Number\(p\.id\)\}"/.test(tp), 'las líneas g_vivo_ y g_bl_ de siempre siguen en la tarjeta');
     assert(/\$\{filaAccionDiario\(c\)\}\s*\$\{tramos\(c\)\}\$\{ejercida\(c\)\}/.test(extraer('seccionOperacionesDiario')), 'la tarjeta del Diario pinta la fila de la acción antes de los tramos');
-    assert(/\.concat\(\(acciones \|\| \[\]\)\.map\(a => simboloAccionBroker\(a, 'etrade'\)\)\)/.test(extraer('cotizarVivo')) && /\.concat\(\(acciones \|\| \[\]\)\.map\(a => simboloAccionBroker\(a, 'schwab'\)\)\)/.test(extraer('cotizarVivo')), 'las dos rutas (E*TRADE y Schwab) añaden las acciones DETRÁS de los contratos (v78: con el símbolo de cada bróker, simboloAccionBroker)');
+    assert(/\.concat\(\(acciones \|\| \[\]\)\.map\(a => simboloAccionBroker\(a, 'etrade'\)\)\)/.test(extraer('cotizarVivo')) && !/simboloAccionBroker\(a, 'schwab'\)/.test(extraer('cotizarVivo')), 'E*TRADE añade las acciones DETRÁS de los contratos (v78: simboloAccionBroker); v83: ya no hay ruta de Schwab');
     assert(!/por_accion\[[^\]]*\]\s*=.*(user_id|posicion_id)/.test(FUENTE), 'muralla: nada personal viaja con la cotización de una acción');
     const raiz = path.join(path.dirname(process.argv[2]), '..');
     const html = fs.readFileSync(path.join(raiz, 'index.html'), 'utf8'), sw = fs.readFileSync(path.join(raiz, 'sw.js'), 'utf8');
-    assert(/config\.js\?v=82/.test(html) && /app\/main\.js\?v=82/.test(html), 'index.html carga config.js?v=82 y app/main.js?v=82');
-    assert(/const VER = 'mesa2-v71';/.test(sw), 'sw.js VER mesa2-v71');
+    assert(/config\.js\?v=83/.test(html) && /app\/main\.js\?v=83/.test(html), 'index.html carga config.js?v=83 y app/main.js?v=83');
+    assert(/const VER = 'mesa2-v72';/.test(sw), 'sw.js VER mesa2-v72');
     const mod = C.cargarModuloEntero({ src: './app/main.js?v=65' });
     assert(mod.cargo, 'main.js entero carga en el DOM de juguete', mod.error);
     if (mod.cargo) igual(mod.ev('typeof distanciaStrike + typeof filaAccionDiario + typeof celdaDistHtml + typeof _vivo.spot + typeof edadSpotWorker'), 'functionfunctionfunctionfunctionfunction', 'dentro del módulo REAL están las funciones nuevas, _vivo.spot y edadSpotWorker');

@@ -91,7 +91,7 @@ const desOsi = construir(['desOsi']).desOsi;
 // v80 (spec82 O3): normalizarPosEtrade toma el símbolo de simboloPosEtrade (la raíz del índice): cableado, no cambia ninguna aserción
 const V80_POS = ['simboloPosEtrade', 'normSimboloSenal'].filter(n => new RegExp('^function ' + n + '\\s*\\(', 'm').test(FUENTE));
 const INDICES_VIVO = JSON.parse(((/\nconst INDICES_VIVO = (\[[^\]]*\]);/.exec(FUENTE) || [])[1] || '[]').replace(/'/g, '"'));
-const N = construir(['normalizarPosEtrade', 'normalizarPosSchwab', 'claveCartera', 'claveContrato'].concat(V80_POS), { desOsi, INDICES_VIVO });
+const N = construir(['normalizarPosEtrade', 'claveCartera', 'claveContrato'].concat(V80_POS), { desOsi, INDICES_VIVO });   // v83: sin normalizarPosSchwab
 
 const RESP_ET = { PortfolioResponse: { AccountPortfolio: [{ accountId: '1234', totalPages: 1, Position: [
   { positionId: 1, quantity: 2, pricePaid: 3.30, marketValue: 840, totalGain: 180, totalGainPct: 27.27,
@@ -117,26 +117,13 @@ igual([e0.origen_valor, e0.origen_pnl, e0.origen_invertido], ['broker', 'broker'
 cerca(e0.mark, 4.20, 'E*TRADE: mark = lastTrade del bróker');
 assert(e0.abierta_at === '2026-09-22T13:35:00.000Z' && e0.abierta_estimada === false, 'E*TRADE: dateAcquired da la fecha de apertura real', e0.abierta_at);
 
-const RESP_SW = { securitiesAccount: { accountNumber: '9***999', positions: [
-  { instrument: { assetType: 'OPTION', symbol: 'NVDA  261003C00180000', putCall: 'CALL', strikePrice: 180, underlyingSymbol: 'NVDA' },
-    longQuantity: 3, shortQuantity: 0, averagePrice: 2.10, marketValue: 750, currentDayProfitLoss: 45, longOpenProfitLoss: 120 },
-  { instrument: { assetType: 'EQUITY', symbol: 'SPY' }, longQuantity: 10, marketValue: 6900 },
-  { instrument: { assetType: 'CASH_EQUIVALENT', symbol: 'MMDA1' }, longQuantity: 5000, marketValue: 5000 },
-  { instrument: { assetType: 'OPTION', symbol: 'TSLA  261003P00400000' }, longQuantity: 0, shortQuantity: 1, averagePrice: 1.1, marketValue: -90 },
-] } };
-const sw = N.normalizarPosSchwab(RESP_SW);
-igual(sw.items.length, 1, 'Schwab: de 4 posiciones solo la OPCIÓN comprada entra a la lista');
-igual([sw.otros.acciones, sw.otros.efectivo, sw.otros.vendidas], [1, 1, 1], 'Schwab: acciones, efectivo y la vendida se cuentan aparte');
-const s0 = sw.items[0];
-igual([s0.symbol, s0.direccion, s0.strike, s0.expiracion, s0.contratos], ['NVDA', 'CALL', 180, '2026-10-03', 3], 'Schwab: el OSI se desarma al MISMO shape que E*TRADE');
-cerca(s0.prima_fill, 2.10, 'Schwab: prima_fill = averagePrice del bróker');
-cerca(s0.valor_actual, 750, 'Schwab: valor ahora = marketValue del bróker');
-cerca(s0.pnl_usd, 120, 'Schwab: P&L = longOpenProfitLoss (desde la apertura, no el del día)');
-cerca(s0.pnl_dia_usd, 45, 'Schwab: el P&L del día se guarda aparte, sin confundirlo con el de la operación');
-cerca(s0.invertido, 630, 'Schwab: invertido = valor − P&L');
-assert(s0.comisiones === null, 'Schwab: sin comisiones en la respuesta → null, no un 0 inventado');
-assert(s0.abierta_at === null && s0.abierta_estimada === true, 'Schwab: no da fecha de apertura y queda marcado');
-igual(Object.keys(e0).filter(k => !(k in s0)).filter(k => k !== 'osi'), [], 'los dos brókeres devuelven el MISMO shape (E*TRADE ⊆ Schwab)');
+// v83: Schwab salió de la app: ya no se lee su cartera (normalizarPosSchwab, leerCarteraSchwab). Para las pruebas
+// genéricas de casar/adoptar/totales se usa una posición de OTRO bróker con el mismo shape (una ficha histórica de Schwab).
+assert(!/\nfunction (normalizarPosSchwab|leerCarteraSchwab)\(/.test(FUENTE), '(v83) sin normalizarPosSchwab ni leerCarteraSchwab');
+const s0 = { broker: 'schwab', symbol: 'NVDA', direccion: 'CALL', strike: 180, expiracion: '2026-10-03', contratos: 3, prima_fill: 2.10, mark: 2.5, valor_actual: 750, invertido: 630,
+  pnl_usd: 120, pnl_pct: 19, pnl_dia_usd: 45, comisiones: null, abierta_at: null, abierta_estimada: true, origen_valor: 'broker', origen_pnl: 'broker', origen_invertido: 'broker',
+  origen_mark: 'calculado', osi: 'NVDA  261003C00180000' };
+s0.clave = N.claveCartera(s0);
 assert(N.claveCartera(e0) === 'etrade|SPY|CALL|769|2026-09-26', 'la clave lleva bróker + contrato', N.claveCartera(e0));
 assert(N.claveContrato({ symbol: 'SPY', direccion: 'CALL', strike: '769.0', expiracion: '2026-09-26T00:00:00' }) === 'SPY|CALL|769|2026-09-26', 'la clave normaliza strike y expiración (769.0 y un ISO largo casan igual)');
 assert(N.claveContrato({ symbol: 'SPY', direccion: 'CALL', strike: null, expiracion: '2026-09-26' }) === '', 'sin strike no hay clave: no se casa a ciegas (Number(null) es 0, no NaN)');
@@ -267,10 +254,10 @@ igual(L.lecturaBroker(null).estado, 'sin_red', 'sin respuesta → sin_red (no se
 igual(L.lecturaBroker({ _excepcion: 'Load failed' }).estado, 'sin_red', 'fetch cortado por iOS → sin_red');
 const txtSes = L.textoLecturaBroker('etrade', { estado: 'sesion' });
 assert(/sesión expiró/i.test(txtSes) && /Reconecta/.test(txtSes), 'sesión caducada de E*TRADE: dice reconectar', txtSes);
-assert(/login semanal/i.test(L.textoLecturaBroker('schwab', { estado: 'sesion' })), 'sesión caducada de Schwab: habla del login SEMANAL');
+assert(!/login semanal/i.test(L.textoLecturaBroker('etrade', { estado: 'sesion' })), '(v83) ya no hay texto del login semanal de Schwab');
 const txtNP = L.textoLecturaBroker('etrade', { estado: 'no_permitido', detalle: 'ruta no permitida' });
 assert(/todav[íi]a no permite/i.test(txtNP) && /Claude/.test(txtNP), 'ruta rechazada por el proxy: mensaje claro y dice avisarle a Claude', txtNP);
-const txtSR = L.textoLecturaBroker('schwab', { estado: 'sin_red' });
+const txtSR = L.textoLecturaBroker('etrade', { estado: 'sin_red' });
 assert(/NO quiere decir que no tengas nada/i.test(txtSR), 'bróker caído: se niega explícitamente el «no tienes nada»', txtSR);
 assert(L.textoLecturaBroker('etrade', { estado: 'ok' }) === '', 'con lectura buena no hay aviso');
 
@@ -316,25 +303,6 @@ const LE = construir(['leerCarteraEtrade', 'lecturaBroker', 'normalizarPosEtrade
   const r2 = await LE2.leerCarteraEtrade();
   assert(r2.estado === 'sesion' && tocado === 0, 'token de E*TRADE muerto: se dice y NO se llama al proxy', 'tocado=' + tocado);
 
-  // Schwab: el path del saldo + fields=positions (la lista blanca ya lo cubre)
-  let qSw = null, pathSw = '';
-  const LS = construir(['leerCarteraSchwab', 'lecturaBroker', 'normalizarPosSchwab', 'claveCartera', 'claveContrato'], {
-    swCreds: () => ({ token: 't' }), swVencido: () => false, swCuenta: async () => 'HASH1', desOsi,
-    swRead: async (path, query) => { pathSw = path; qSw = query; return { status: 200, data: RESP_SW }; },
-  });
-  const r3 = await LS.leerCarteraSchwab();
-  igual([pathSw, qSw], ['/trader/v1/accounts/HASH1', { fields: 'positions' }], 'Schwab: mismo path del saldo con fields=positions');
-  igual(r3.items.length, 1, 'Schwab: la lectura devuelve la opción comprada');
-  const LS2 = construir(['leerCarteraSchwab', 'lecturaBroker', 'normalizarPosSchwab', 'claveCartera', 'claveContrato'], {
-    swCreds: () => ({ token: 't' }), swVencido: () => false, swCuenta: async () => { throw new Error('La sesión de Schwab caducó. Reconecta en Cuentas → Schwab.'); },
-    swRead: async () => { throw new Error('no debería'); }, desOsi,
-  });
-  igual((await LS2.leerCarteraSchwab()).estado, 'sesion', 'Schwab con login semanal caducado: estado sesión, sin reventar la vista');
-  const LS3 = construir(['leerCarteraSchwab', 'lecturaBroker', 'normalizarPosSchwab', 'claveCartera', 'claveContrato'], {
-    swCreds: () => null, swVencido: () => false, swCuenta: async () => 'H', swRead: async () => ({ status: 200, data: {} }), desOsi,
-  });
-  igual((await LS3.leerCarteraSchwab()).estado, 'sin', 'Schwab sin sesión en este equipo: estado «sin» (no es un error)');
-
   // ════════════════ 9. LA LISTA nunca dice «no hay nada» cuando no se pudo preguntar ════════════════
   // v55: seccionPosiciones lleva la alarma, la barra del gestor (totalesGestor) y el formato tabla/tarjetas
   const S = construir(['seccionPosiciones', 'barraTotales', 'totalesGestor', 'brokerCuadraConFicha', 'gestorVigilado', 'alarmaSinVigilancia', 'anchoVista', 'gestorFormato', 'notaGestorHtml', 'itemsCartera', 'brokersLeidos',
@@ -342,61 +310,61 @@ const LE = construir(['leerCarteraEtrade', 'lecturaBroker', 'normalizarPosEtrade
     'tarjetaSinRegistrar', 'tarjetaSoloLibro', 'diasAlVencimiento', 'textoVencimiento', 'durTxt',
     'carteraLeidaAt', 'haceCuanto', 'claveSlug', 'lineaValorBroker', 'armarFilasGestor', 'gananciaTotalesHtml', 'comisionesTotalesHtml', 'sublineaTotalesHtml', 'esVivo'], { aplicarVivoLista: () => 0, VIVO_FRESCA_MS: 15000,  textoVivoEstado: () => '', 
     esc, usd, colUtil, BROKER_NOMBRE, hoyNY, CART_FRESCO_MS: 30 * 60000,
-    CART_BROKERS: ['etrade', 'schwab', 'tasty', 'moomoo'], BROKERS_WORKER: ['tasty', 'moomoo'], GESTOR_ANCHO_TABLA: 900, _gestor: { filas: [], pend: {} },
+    CART_BROKERS: ['etrade', 'tasty', 'moomoo'], BROKERS_WORKER: ['tasty', 'moomoo'], GESTOR_ANCHO_TABLA: 900, _gestor: { filas: [], pend: {} },
     dineroD: (n) => (n == null || !Number.isFinite(Number(n))) ? '—' : (Number(n) < 0 ? '-' : '') + '$' + Math.abs(Number(n)).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
     markGestor: (p, br) => (br && Number(br.mark) > 0) ? Number(br.mark) : (p && Number(p.mark) > 0 ? Number(p.mark) : null),
     tarjetaPosicion: (p) => `<div class="card">POS ${p.symbol} ${p.strike}</div>`,
-    brokersOperables: () => ['etrade', 'schwab'],
+    brokersOperables: () => ['etrade'],
   });
-  const cartOk = { etrade: { estado: 'ok', items: [e0], otros: {}, ts: Date.now() }, schwab: { estado: 'ok', items: [s0], otros: {}, ts: Date.now() } };
+  const cartOk = { etrade: { estado: 'ok', items: [e0, { ...s0, broker: 'etrade', clave: 'etrade|NVDA|CALL|180|2026-10-03' }], otros: {}, ts: Date.now() } };
   const h1 = S.seccionPosiciones([], cartOk, PLANES.PLAN_10, HOY);
   assert(!/Sin posiciones abiertas/.test(h1), 'con posiciones en el bróker NO se dice «sin posiciones abiertas»');
   assert(/SIN REGISTRAR/.test(h1) && /MZ\.adoptar\(/.test(h1), 'las del bróker sin ficha salen con su botón Adoptar');
-  const cartVacia = { etrade: { estado: 'ok', items: [], otros: {}, ts: Date.now() }, schwab: { estado: 'ok', items: [], otros: {}, ts: Date.now() } };
+  const cartVacia = { etrade: { estado: 'ok', items: [], otros: {}, ts: Date.now() } };
   const h2 = S.seccionPosiciones([], cartVacia, PLANES.PLAN_10, HOY);
-  assert(/Sin posiciones abiertas/.test(h2) && /confirman que no hay ninguna/.test(h2), 'vacío DE VERDAD: se dice que los brókeres lo confirman', h2.slice(0, 220));
+  assert(/Sin posiciones abiertas/.test(h2) && /confirman? que no hay ninguna/.test(h2), 'vacío DE VERDAD: se dice que los brókeres lo confirman', h2.slice(0, 220));
   // sin ningún bróker conectado en este equipo: se invita a conectar, no se miente
   const S0 = construir(['seccionPosiciones', 'barraTotales', 'totalesGestor', 'brokerCuadraConFicha', 'gestorVigilado', 'alarmaSinVigilancia', 'anchoVista', 'gestorFormato', 'notaGestorHtml', 'itemsCartera', 'brokersLeidos',
     'casarCarteraLibro', ...V80J, 'claveCartera', 'claveContrato', 'textoLecturaBroker', 'lineaDifContratos',
     'tarjetaSinRegistrar', 'tarjetaSoloLibro', 'diasAlVencimiento', 'textoVencimiento', 'durTxt',
     'carteraLeidaAt', 'haceCuanto', 'claveSlug', 'lineaValorBroker', 'armarFilasGestor', 'gananciaTotalesHtml', 'comisionesTotalesHtml', 'sublineaTotalesHtml', 'esVivo'], { aplicarVivoLista: () => 0, VIVO_FRESCA_MS: 15000,  textoVivoEstado: () => '', 
     esc, usd, colUtil, BROKER_NOMBRE, hoyNY, CART_FRESCO_MS: 30 * 60000,
-    CART_BROKERS: ['etrade', 'schwab', 'tasty', 'moomoo'], BROKERS_WORKER: ['tasty', 'moomoo'], GESTOR_ANCHO_TABLA: 900, _gestor: { filas: [], pend: {} },
+    CART_BROKERS: ['etrade', 'tasty', 'moomoo'], BROKERS_WORKER: ['tasty', 'moomoo'], GESTOR_ANCHO_TABLA: 900, _gestor: { filas: [], pend: {} },
     dineroD: (n) => (n == null || !Number.isFinite(Number(n))) ? '—' : (Number(n) < 0 ? '-' : '') + '$' + Math.abs(Number(n)).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
     markGestor: (p, br) => (br && Number(br.mark) > 0) ? Number(br.mark) : (p && Number(p.mark) > 0 ? Number(p.mark) : null),
     tarjetaPosicion: (p) => '', brokersOperables: () => [],
   });
-  const h2b = S0.seccionPosiciones([], { etrade: { estado: 'sin', items: [] }, schwab: { estado: 'sin', items: [] } }, PLANES.PLAN_10, HOY);
-  assert(/Conecta E\*TRADE o Schwab/.test(h2b), 'sin ningún bróker conectado: se invita a conectar en vez de afirmar que no hay nada', h2b.slice(0, 200));
-  const cartCaida = { etrade: { estado: 'sin_red', detalle: 'proxy', items: [], ts: Date.now() }, schwab: { estado: 'sin', items: [] } };
+  const h2b = S0.seccionPosiciones([], { etrade: { estado: 'sin', items: [] } }, PLANES.PLAN_10, HOY);
+  assert(/Conecta E\*TRADE en Cuentas/.test(h2b) && !/Schwab/.test(h2b), 'sin E*TRADE conectado: se invita a conectar en vez de afirmar que no hay nada (v83: sin Schwab)', h2b.slice(0, 200));
+  const cartCaida = { etrade: { estado: 'sin_red', detalle: 'proxy', items: [], ts: Date.now() } };
   const h3 = S.seccionPosiciones([], cartCaida, PLANES.PLAN_10, HOY);
   assert(!/^(?![\s\S]*no pude preguntarle)[\s\S]*Sin posiciones abiertas/.test(h3), 'bróker caído: jamás un «sin posiciones» a secas');
   assert(/no pude preguntarle a E\*TRADE/i.test(h3), 'bróker caído: la LISTA dice a quién no se pudo preguntar', h3.slice(0, 300));
-  const cartSes = { etrade: { estado: 'sesion', items: [], ts: Date.now() }, schwab: { estado: 'sin', items: [] } };
+  const cartSes = { etrade: { estado: 'sesion', items: [], ts: Date.now() } };
   const h4 = S.seccionPosiciones([], cartSes, PLANES.PLAN_10, HOY);
   assert(/sesión expiró/i.test(h4) && /Reconecta/.test(h4), 'sesión caducada: aviso en la lista de posiciones, no solo en Cuentas');
-  const h5 = S.seccionPosiciones(LIBRO.filter(p => p.estado === 'abierta'), { etrade: { estado: 'ok', items: [{ ...e0, contratos: 3 }], otros: {}, ts: Date.now() }, schwab: { estado: 'sin', items: [] } }, PLANES.PLAN_10, HOY);
+  const h5 = S.seccionPosiciones(LIBRO.filter(p => p.estado === 'abierta'), { etrade: { estado: 'ok', items: [{ ...e0, contratos: 3 }], otros: {}, ts: Date.now() } }, PLANES.PLAN_10, HOY);
   assert(/El bróker dice ×3 y tu libro ×2/.test(h5), 'la diferencia de cantidad se muestra tal cual');
   assert(/MZ\.ajustarContratos\(1, 3, null, 3\.3\)/.test(h5), 'y ofrece ajustar el libro al bróker de un toque (misma prima: el costo medio viaja como null y no se toca)');
   // el ajuste lleva también el costo medio del bróker cuando difiere: de prima_fill cuelgan el GTC, el corte y el invertido
-  const h5p = S.seccionPosiciones(LIBRO.filter(p => p.estado === 'abierta'), { etrade: { estado: 'ok', items: [{ ...e0, contratos: 3, prima_fill: 3.5 }], otros: {}, ts: Date.now() }, schwab: { estado: 'sin', items: [] } }, PLANES.PLAN_10, HOY);
+  const h5p = S.seccionPosiciones(LIBRO.filter(p => p.estado === 'abierta'), { etrade: { estado: 'ok', items: [{ ...e0, contratos: 3, prima_fill: 3.5 }], otros: {}, ts: Date.now() } }, PLANES.PLAN_10, HOY);
   assert(/El costo medio también cambió: tu libro \$3\.30 y el bróker \$3\.50/.test(h5p) && /MZ\.ajustarContratos\(1, 3, 3\.5, 3\.3\)/.test(h5p), 'si el costo medio del bróker difiere, el ajuste lo dice y lo lleva (3.50) junto al del libro (3.30)');
   const dosFichas = LIBRO.filter(p => p.estado === 'abierta').concat([{ ...LIBRO[0], id: 7, contratos: 1 }]);
-  const h5m = S.seccionPosiciones(dosFichas, { etrade: { estado: 'ok', items: [{ ...e0, contratos: 4 }], otros: {}, ts: Date.now() }, schwab: { estado: 'sin', items: [] } }, PLANES.PLAN_10, HOY);
+  const h5m = S.seccionPosiciones(dosFichas, { etrade: { estado: 'ok', items: [{ ...e0, contratos: 4 }], otros: {}, ts: Date.now() } }, PLANES.PLAN_10, HOY);
   assert(/El bróker dice ×4 y tu libro ×3 \(×2 \+ ×1\)/.test(h5m) && /Tienes 2 fichas de este contrato en la Mesa/.test(h5m) && !/MZ\.ajustarContratos\(/.test(h5m), 'con DOS fichas del mismo contrato (×2 + ×1) y el bróker en ×4 se avisa la suma pero NO hay botón de ajuste: igualar una sola al total duplicaría el libro');
-  const h5s = S.seccionPosiciones(dosFichas, { etrade: { estado: 'ok', items: [{ ...e0, contratos: 3 }], otros: {}, ts: Date.now() }, schwab: { estado: 'sin', items: [] } }, PLANES.PLAN_10, HOY);
+  const h5s = S.seccionPosiciones(dosFichas, { etrade: { estado: 'ok', items: [{ ...e0, contratos: 3 }], otros: {}, ts: Date.now() } }, PLANES.PLAN_10, HOY);
   assert(!/El bróker dice/.test(h5s) && (h5s.match(/POS SPY 769/g) || []).length === 2, 'dos fichas que SUMAN lo del bróker (2 + 1 = 3) no producen ningún aviso: cada una se pinta como posición normal');
   assert(/YA NO ESTÁ EN EL BRÓKER/.test(h5) && /MZ\.cerrar\(2,/.test(h5), 'la del libro que el bróker no tiene ofrece registrar la salida');
-  assert(!/YA NO ESTÁ EN EL BRÓKER[\s\S]*NVDA/.test(h5), 'la de Schwab (bróker sin leer) NO se acusa de haber desaparecido');
+  assert(!/YA NO ESTÁ EN EL BRÓKER[\s\S]*NVDA/.test(h5), 'la ficha histórica de Schwab (bróker que ya no se lee) NO se acusa de haber desaparecido');
   assert(/CARTERA ABIERTA/.test(h1) && /INVERTIDO/.test(h1) && /VALOR AHORA/.test(h1) && /GANANCIA \/ PÉRDIDA/.test(h1) && /2 posición\(es\) abierta\(s\) · 2 sin registrar/.test(h1), 'la barra de totales sale encima de la lista (v55: INVERTIDO · VALOR AHORA · GANANCIA / PÉRDIDA · N posición(es) abierta(s))', h1.slice(h1.indexOf('CARTERA ABIERTA'), h1.indexOf('CARTERA ABIERTA') + 200));
   assert(/leído hace segundos/.test(h1), 'la barra dice CUÁNDO se leyó (un dato viejo jamás se presenta como fresco)', h1.slice(h1.indexOf('cifras del bróker'), h1.indexOf('cifras del bróker') + 160));
   // caché de ayer: se pinta para no salir en blanco, pero NO sirve para acusar a nadie
-  const cartVieja = { etrade: { estado: 'ok', items: [e0], otros: {}, ts: Date.now() - 20 * 3600000 }, schwab: { estado: 'sin', items: [] } };
+  const cartVieja = { etrade: { estado: 'ok', items: [e0], otros: {}, ts: Date.now() - 20 * 3600000 } };
   const h7 = S.seccionPosiciones(LIBRO.filter(p => p.estado === 'abierta' && p.broker === 'etrade'), cartVieja, PLANES.PLAN_10, HOY);
   assert(!/YA NO ESTÁ EN EL BRÓKER/.test(h7), 'con una lectura VIEJA no se acusa a ninguna posición de haber desaparecido');
   assert(/lectura vieja/.test(h7) && /leído hace \d+ h/.test(h7), 'con una lectura vieja se dice su antigüedad y que se está preguntando de nuevo');
   assert(/sin comprobar contra el bróker todavía/.test(h7), 'y las del libro quedan explícitamente SIN COMPROBAR');
-  const h6 = S.seccionPosiciones([], { etrade: { estado: 'ok', items: [e0], otros: { acciones: 1, efectivo: 2, vendidas: 1 }, ts: Date.now() }, schwab: null }, PLANES.PLAN_10, HOY);
+  const h6 = S.seccionPosiciones([], { etrade: { estado: 'ok', items: [e0], otros: { acciones: 1, efectivo: 2, vendidas: 1 }, ts: Date.now() }}, PLANES.PLAN_10, HOY);
   assert(/1 en acciones/.test(h6) && /2 de efectivo/.test(h6) && /VENDIDA/.test(h6), 'acciones, efectivo y vendidas se dicen en pantalla aunque no entren a la lista');
 
   // ════════════════ 10. NINGUNA ORDEN sale de este camino ════════════════
@@ -404,7 +372,7 @@ const LE = construir(['leerCarteraEtrade', 'lecturaBroker', 'normalizarPosEtrade
   const finB = FUENTE.indexOf('function resumenPeriodo');
   assert(ini > 0 && finB > ini, 'el bloque de la cartera está donde se espera');
   const BLOQUE = FUENTE.slice(ini, finB);
-  const prohibido = ['ordenPlace', 'ordenPreview', 'etPost(', 'swPost(', '/etrade/place', '/etrade/preview', '/schwab/ordenes', 'construirOrden', 'abrirOrden', 'preSalida('];
+  const prohibido = ['ordenPlace', 'ordenPreview', 'etPost(', 'swPost(', 'swRead(', '/etrade/place', '/etrade/preview', '/schwab/', 'construirOrden', 'abrirOrden', 'preSalida('];
   prohibido.forEach(t => assert(!BLOQUE.includes(t), 'el camino de la cartera no toca «' + t + '»: solo LEE'));
   assert(!/sb\.from\('ordenes'\)/.test(BLOQUE), 'el camino de la cartera no escribe en la bitácora de órdenes');
   const escrituras = (BLOQUE.match(/\.(insert|update|upsert|delete)\(/g) || []);
@@ -456,54 +424,11 @@ const LE = construir(['leerCarteraEtrade', 'lecturaBroker', 'normalizarPosEtrade
   igual(q4.n, 0, 'A1: el corte del período va por fecha de NUEVA YORK (00:30Z del 19 es el 18 en NY)');
   igual(U.resumenPeriodo([], '2026-09-01').mejor, null, 'A1: sin operaciones, mejor/peor son null (no un −1e9 disfrazado)');
 
-  // ════════════════ 12. A2 · lo que vence en Schwab sin venderse es PÉRDIDA ════════════════
-  const E2 = construir(['emparejarFillsSchwab', 'fillsDeOrdenesSchwab', 'instanteVencimiento'], { desOsi, hoyNY });
-  const OSI_VIEJO = 'SPY   260919C00650000';     // venció el 2026-09-19
-  const OSI_VIVO = 'SPY   261003C00700000';      // vence el 2026-10-03
-  const fills = [
-    { osi: OSI_VIEJO, symbol: 'SPY', expiracion: '2026-09-19', direccion: 'CALL', strike: 650, side: 'BUY', qty: 2, price: 1.50, ts: '2026-09-17T14:00:00Z', fee: 0, id: 'b1' },
-    { osi: OSI_VIVO, symbol: 'SPY', expiracion: '2026-10-03', direccion: 'CALL', strike: 700, side: 'BUY', qty: 1, price: 2.00, ts: '2026-09-23T14:00:00Z', fee: 0, id: 'b2' },
-  ];
-  const rts = E2.emparejarFillsSchwab(fills, HOY);
-  igual(rts.length, 1, 'A2: el lote vencido sin venta produce UN round-trip; el que sigue vivo no');
-  const venc = rts[0];
-  igual([venc.broker, venc.symbol, venc.contratos, venc.prima_salida], ['schwab', 'SPY', 2, 0], 'A2: se cierra a 0 (pérdida total)');
-  cerca(venc.resultado_usd, -300, 'A2: 2 contratos a $1.50 perdidos completos = -$300');
-  assert(ymdNY(venc.cerrada_at) === '2026-09-19', 'A2: la pérdida cuenta el DÍA DE SU VENCIMIENTO en NY', venc.cerrada_at);
-  igual(venc.cerrada_at, '2026-09-19T20:30:00.000Z', 'v65 rev6: el vencimiento deducido de Schwab va a las 16:30 ET de su día (20:30Z en verano), no a las 20:00Z');
-  // v65 rev6 · en INVIERNO (vie 6-nov, EST) a las 21:30Z (16:30 ET), después de una venta de la última hora; la clave no lleva la hora
-  const OSI_INV = 'SPY   261106C00680000';
-  const inv = E2.emparejarFillsSchwab([
-    { osi: OSI_INV, symbol: 'SPY', expiracion: '2026-11-06', direccion: 'CALL', strike: 680, side: 'BUY', qty: 3, price: 1.00, ts: '2026-11-06T19:00:00.000Z', fee: 0, id: 'w1' },
-    { osi: OSI_INV, symbol: 'SPY', expiracion: '2026-11-06', direccion: 'CALL', strike: 680, side: 'SELL', qty: 1, price: 1.20, ts: '2026-11-06T20:30:00.000Z', fee: 0, id: 'w2' }], '2026-11-09');
-  igual(inv.map(r => [r.cerrada_at, r.contratos, r.resultado_usd, r.clave_ext]), [['2026-11-06T20:30:00.000Z', 1, 20, OSI_INV + '#w1>w2#1'], ['2026-11-06T21:30:00.000Z', 2, -200, OSI_INV + '#w1>venc2026-11-06']],
-    'v65 rev6: Schwab en invierno: la venta de las 15:30 ET y el resto deducido vencido a las 16:30 ET (21:30Z), el mismo día; la clave_ext «>venc» + fecha, sin hora (no cambia)');
-  igual(E2.emparejarFillsSchwab([{ osi: 'SPY   260230C00680000', symbol: 'SPY', expiracion: '2026-02-30', direccion: 'CALL', strike: 680, side: 'BUY', qty: 1, price: 1, ts: '2026-02-27T15:00:00.000Z', fee: 0, id: 'z1' }], '2026-03-05').length, 0,
-    'v65 rev6: con una expiración que no es fecha no se deduce ningún vencimiento (no se inventa un instante)');
-  assert(/venc2026-09-19/.test(venc.clave_ext), 'A2: clave_ext propia del vencimiento (no choca con ninguna venta)', venc.clave_ext);
-  igual(rts.expiradas.length, 1, 'A2: las vencidas quedan contadas aparte para decirlo en Cuentas');
-  const rts2 = E2.emparejarFillsSchwab(fills, HOY);
-  igual(rts2[0].clave_ext, venc.clave_ext, 'A2: la clave es estable → el upsert no duplica la pérdida en cada sincronización');
-  // vence HOY: sigue viva hasta las 16:00 ET, no se da por perdida
-  const hoyFills = [{ osi: 'SPY   260924C00660000', symbol: 'SPY', expiracion: HOY, direccion: 'CALL', strike: 660, side: 'BUY', qty: 1, price: 1.00, ts: '2026-09-24T14:00:00Z', fee: 0, id: 'b3' }];
-  igual(E2.emparejarFillsSchwab(hoyFills, HOY).length, 0, 'A2: un contrato que vence HOY sigue vivo: no se declara perdido');
-  // con venta normal, nada cambia respecto a la v49
-  const conVenta = fills.slice(0, 1).concat([{ osi: OSI_VIEJO, symbol: 'SPY', expiracion: '2026-09-19', direccion: 'CALL', strike: 650, side: 'SELL', qty: 2, price: 2.10, ts: '2026-09-18T15:00:00Z', fee: 0, id: 's1' }]);
-  const rts3 = E2.emparejarFillsSchwab(conVenta, HOY);
-  igual(rts3.length, 1, 'A2: un lote vendido normal sigue dando UN round-trip, no dos');
-  cerca(rts3[0].resultado_usd, 120, 'A2: el round-trip normal no se toca (2 × (2.10−1.50) × 100 = $120)');
-  igual(rts3.expiradas.length, 0, 'A2: nada que vender = nada que expirar');
-  // un cierre PARCIAL antes del vencimiento: se vende 1 y vence 1
-  const parcial = [
-    { osi: OSI_VIEJO, symbol: 'SPY', expiracion: '2026-09-19', direccion: 'CALL', strike: 650, side: 'BUY', qty: 2, price: 1.50, ts: '2026-09-17T14:00:00Z', fee: 0, id: 'b1' },
-    { osi: OSI_VIEJO, symbol: 'SPY', expiracion: '2026-09-19', direccion: 'CALL', strike: 650, side: 'SELL', qty: 1, price: 2.00, ts: '2026-09-18T15:00:00Z', fee: 0, id: 's1' },
-  ];
-  const rts4 = E2.emparejarFillsSchwab(parcial, HOY);
-  igual(rts4.length, 2, 'A2: vendido uno y vencido el otro = dos tramos');
-  cerca(rts4.reduce((s, r) => s + r.resultado_usd, 0), -100, 'A2: +$50 del vendido y −$150 del vencido = −$100');
-  // Schwab solo entrega órdenes FILLED: de ahí venía el agujero
-  igual(E2.fillsDeOrdenesSchwab([{ status: 'CANCELED', orderLegCollection: [{ instrument: { assetType: 'OPTION', symbol: OSI_VIEJO }, instruction: 'BUY_TO_OPEN' }] }]).length, 0, 'A2: una orden cancelada no es un fill (eso no cambia)');
-  igual(E2.fillsDeOrdenesSchwab([{ orderId: 7, status: 'FILLED', filledQuantity: 1, price: 1.5, closeTime: '2026-09-17T14:00:00Z', orderLegCollection: [{ instrument: { assetType: 'OPTION', symbol: OSI_VIEJO }, instruction: 'BUY_TO_OPEN' }] }]).length, 1, 'A2: la compra llena sigue leyéndose igual');
+  // ════════════════ 12. A2 · lo que vence en Schwab sin venderse (v83: Schwab salió, ya no se sincroniza) ════════════════
+  // Las pérdidas por vencimiento que ya están guardadas en broker_trades se siguen leyendo (filasSchwabVencimiento, sección 11);
+  // lo que se quitó es el emparejado de fills nuevos de Schwab.
+  assert(!/\nfunction (emparejarFillsSchwab|fillsDeOrdenesSchwab)\(/.test(FUENTE), '(v83) sin emparejarFillsSchwab ni fillsDeOrdenesSchwab: no entran fills nuevos de Schwab');
+  assert(/\nfunction filasSchwabVencimiento\(/.test(FUENTE), '(v83) el histórico de Schwab (vencimientos guardados) se sigue leyendo');
 
   // ════════════════ 13. A3 · la venta sin compra deja constancia ════════════════
   const E3 = construir(['emparejarEtrade', 'instanteVencimiento'], {});
@@ -572,16 +497,17 @@ const LE = construir(['leerCarteraEtrade', 'lecturaBroker', 'normalizarPosEtrade
     const ev = (t) => vm.runInContext(t, win);
     const v49 = ['abrirFill', 'guardarFill', 'cerrar', 'copiar', 'quitarSenal', 'restaurarSenal', 'abrirCuenta', 'salir',
       'chartAbrir', 'chartGuardarTarget', 'abrirOrden', 'ordenPreview', 'ordenPlace', 'cancelarOrden', 'cortarPosicion',
-      'elegirPlataforma', 'conectar', 'etSync', 'swSync', 'periodo', 'pinOrdenes', 'armar', 'elegirFoco'];
+      'elegirPlataforma', 'conectar', 'etSync', 'periodo', 'pinOrdenes', 'armar', 'elegirFoco'];
     const rotos = v49.filter(k => typeof win.MZ[k] !== 'function');
     igual(rotos, [], 'la v50 NO pisa window.MZ: Plan 10/35, órdenes, corte, GTC, señales, charts y Disciplina siguen enganchados');
+    igual(['swSync', 'swEnviar', 'swCancelar', 'swCambiarCuenta'].filter(k => typeof win.MZ[k] !== 'undefined'), [], '(v83) Schwab salió: window.MZ ya no cuelga sus puertas');
     const nuevas = ['adoptar', 'adoptarConfirmar', 'cerrarAdoptar', 'ajustarContratos', 'carteraRefrescar'];
     igual(nuevas.filter(k => typeof win.MZ[k] !== 'function'), [], 'las 5 puertas nuevas de la v50 quedan colgadas de window.MZ');
     assert(ev('typeof _cart') === 'object' && ev('typeof cargarCartera') === 'function', 'el estado de la cartera y su cargador viven en el módulo');
-    const htmlReal = ev('seccionPosiciones([], { etrade:{estado:"sin_red",items:[],ts:Date.now()}, schwab:{estado:"sin",items:[]} }, PLANES.PLAN_10, "2026-09-24")');
+    const htmlReal = ev('seccionPosiciones([], { etrade:{estado:"sin_red",items:[],ts:Date.now()} }, PLANES.PLAN_10, "2026-09-24")');
     assert(/no pude preguntarle a E\*TRADE/i.test(htmlReal), 'dentro del módulo REAL, un bróker caído nunca se presenta como «no tienes nada»');
-    const vacioReal = ev('seccionPosiciones([], { etrade:{estado:"sin",items:[]}, schwab:{estado:"sin",items:[]} }, PLANES.PLAN_35, "2026-09-24")');
-    assert(/Conecta E\*TRADE o Schwab/.test(vacioReal), 'sin brókeres conectados se invita a conectar (no se afirma que no haya nada)');
+    const vacioReal = ev('seccionPosiciones([], { etrade:{estado:"sin",items:[]} }, PLANES.PLAN_35, "2026-09-24")');
+    assert(/Conecta E\*TRADE en Cuentas/.test(vacioReal) && !/Schwab/.test(vacioReal), 'sin E*TRADE conectado se invita a conectar (no se afirma que no haya nada; v83: sin Schwab)');
   }
 
   // ---------- resumen ----------

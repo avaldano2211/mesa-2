@@ -138,7 +138,7 @@ const rutas = (px) => px.llamadas.map(l => l.path);
   function armarPost(colas, almacen) {
     const px = proxyFalso(colas);
     const ls = localStorageFalso(Object.assign({ mz_et_tok: 'tok1', mz_et_sec: 'sec1', mz_et_dia: HOY }, almacen || {}));
-    const M = construir(['etPost', 'etCuentaKey', 'texto401Ordenes', 'errorCadena401', 'brokersOperables', 'swCreds', 'swVencido'].concat(NOMBRES_SESION), { etProxy: px.etProxy, localStorage: ls, hoyNY }, { consts: ['ET_K', 'ET_TOPE_MS', 'SW_K', 'SW_REFRESH_DIAS'], prefijo: 'let _etRenovando = null;' });
+    const M = construir(['etPost', 'etCuentaKey', 'texto401Ordenes', 'errorCadena401', 'brokersOperables'].concat(NOMBRES_SESION), { etProxy: px.etProxy, localStorage: ls, hoyNY }, { consts: ['ET_K', 'ET_TOPE_MS'], prefijo: 'let _etRenovando = null;' });
     return { M, px, ls };
   }
   {
@@ -169,8 +169,9 @@ const rutas = (px) => px.llamadas.map(l => l.path);
     igual(vivo.errorCadena401('restricted'), 'E*TRADE rechazó la lectura de mercado (401): restricted', 'la cadena igual');
     igual(vivo.brokersOperables(), ['etrade'], 'brokersOperables: E*TRADE con token vivo');
     igual(M.brokersOperables(), [], 'con el token muerto E*TRADE deja de ser operable');
-    igual(armarPost({}, { mz_sw_tok: 'a', mz_sw_ref: 'b', mz_sw_ref_ts: String(Date.now()) }).M.brokersOperables(), ['etrade', 'schwab'], 'y Schwab entra con su refresh vivo');
-    igual(armarPost({}, { mz_sw_tok: 'a', mz_sw_ref: 'b', mz_sw_ref_ts: String(Date.now() - 8 * 86400000) }).M.brokersOperables(), ['etrade'], 'un refresh de Schwab de más de 7 días no cuenta');
+    // v83: Schwab salió de la app: un token vivo suyo guardado en el equipo (mz_sw_*) ya no lo hace operable
+    igual(armarPost({}, { mz_sw_tok: 'a', mz_sw_ref: 'b', mz_sw_ref_ts: String(Date.now()) }).M.brokersOperables(), ['etrade'], '(v83) con el refresh de Schwab aún vivo en el equipo, Schwab NO entra');
+    igual(armarPost({}, { mz_sw_tok: 'a', mz_sw_ref: 'b', mz_sw_ref_ts: String(Date.now() - 8 * 86400000) }).M.brokersOperables(), ['etrade'], '…ni con el viejo');
   }
 
   // ════════════════ 5. etProxy: solo firma, con tope en lecturas ════════════════

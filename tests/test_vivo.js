@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /* Pruebas de la v56 · EN VIVO (Andrés, 2026-09-28: «los valores no se están actualizando en
-   tiempo real»): cotización cada 5 s por E*TRADE (o Schwab) SOLO en la sesión regular, solo
+   tiempo real»): cotización cada 5 s por E*TRADE (v83: sin respaldo de Schwab) SOLO en la sesión regular, solo
    REALTIME se aplica (DELAYED y CLOSING/EH_* no), la cotización fresca (por contrato) manda sobre
    el lastTrade de la cartera, el P&L vivo solo cuando el bróker dio su neto, repintado EN SITIO de
    Mark / P&L / Salta en / barra sin tocar #vista, cartera cada 20 s (60 s en pre/post), foto del
@@ -19,9 +19,9 @@ const V78_F = /\nfunction simboloAccionBroker\(/.test(C.FUENTE) ? ['simboloAccio
 const V78_C = /\nconst INDICES_VIVO = /.test(C.FUENTE) ? ['INDICES_VIVO'] : [];
 
 const PUROS = ['claveContrato', 'claveCartera', 'itemsCartera', 'simboloOpcionEtrade', 'contratosVivo', 'markDeCotizacion',
-  'parsearCotizacionesEtrade', 'parsearCotizacionesSchwab', 'desOsi', 'osiDe', 'aplicarCotizacion', 'claveSlug', 'celdaMarkHtml',
+  'parsearCotizacionesEtrade', 'desOsi', 'osiDe', 'aplicarCotizacion', 'claveSlug', 'celdaMarkHtml',
   'celdaPnlHtml', 'lineaValorBroker', 'cifrasFila', 'markGestor', 'brokerCuadraConFicha', 'fmtPrima', 'totalesGestor', 'carteraToca',
-  'etError', 'swMensajeError', 'haceCuantoSeg', 'esVivo', 'itemSinVivo', 'fotoFilaDe', 'casarCarteraLibro', ...V80J, 'brokersLeidos',
+  'etError', 'haceCuantoSeg', 'esVivo', 'itemSinVivo', 'fotoFilaDe', 'casarCarteraLibro', ...V80J, 'brokersLeidos',
   'carteraLeidaAt', 'gananciaTotalesHtml', 'comisionesTotalesHtml', 'sublineaTotalesHtml',
   'distanciaStrike', 'pctEsp', 'usdSigno', 'spotDe', 'normSimboloSenal', 'lineaDistanciaHtml', 'celdaDistHtml'];   // v60: la acción detrás del contrato (se prueba en test_spot.js)
 const VIVOS = ['aplicarVivoLista', 'aplicarVivo', 'vivoToca', 'vivoFuente', 'cotizarVivo', 'tickVivo', 'fotoBrokerCambio', 'pintarVivoEnSitio',
@@ -36,7 +36,7 @@ function armar(E) {
   const reg = { lecturas: [], swLecturas: [], vistas: 0, carteras: 0, saltas: [], timers: [], limpiados: 0, nodos: {} };
   const $ = (s) => reg.nodos[s] || null;
   const _gestor = { filas: [], pend: {}, sinColumnas: false };
-  const _cart = { etrade: null, schwab: null, tasty: null, moomoo: null, enVuelo: {}, firma: '', releer: {} };
+  const _cart = { etrade: null, tasty: null, moomoo: null, enVuelo: {}, firma: '', releer: {} };
   const M = construir(PUROS.concat(VIVOS, V78_F), {
     $, esc, usd, colUtil, BROKER_NOMBRE, haceCuanto, _gestor, _cart, hoyNY: () => '2026-09-28',
     location: { hash: E.hash }, document: { get visibilityState() { return E.visible; }, querySelector: () => (E.modal ? {} : null) },
@@ -68,7 +68,7 @@ const itemBroker = (base, extra) => Object.assign({ ...base, clave: base.broker 
     igual(M.simboloOpcionEtrade(NV), 'NVDA:2026:9:28:CALL:235', 'símbolo E*TRADE: mes y día sin cero, strike sin ceros de más');
     igual(M.simboloOpcionEtrade(SP), 'SPY:2026:10:2:PUT:662.5', 'símbolo E*TRADE con strike de medio dólar');
     igual(M.simboloOpcionEtrade({ symbol: 'META', direccion: 'CALL', expiracion: '2026-10-02' }), null, 'sin strike no hay símbolo (ni petición)');
-    igual(M.osiDe('SPY', '2026-10-02', 662.5, 'PUT'), 'SPY   261002P00662500', 'símbolo Schwab = OSI con raíz a 6');
+    igual(M.osiDe('SPY', '2026-10-02', 662.5, 'PUT'), 'SPY   261002P00662500', 'símbolo OSI con raíz a 6');
     const abiertas = [{ id: 1, ...NV, broker: 'etrade' }, { id: 2, symbol: 'META', direccion: 'CALL', expiracion: '2026-10-02' }];
     const cart = { etrade: { estado: 'ok', items: [{ ...NV, broker: 'etrade', clave: 'etrade|' + K_NV }] },
       moomoo: { estado: 'ok', items: [{ ...NV, broker: 'moomoo', clave: 'moomoo|' + K_NV }, { ...SP, broker: 'moomoo', clave: 'moomoo|' + K_SP }] },
@@ -120,14 +120,10 @@ const itemBroker = (base, extra) => Object.assign({ ...base, clave: base.broker 
     igual(M.parsearCotizacionesEtrade(RT({ QuoteResponse: { Messages: { Message: [{ description: 'x' }] } } }), pedidos), { por: {}, estado: 'VACIA', n: 0, por_accion: {} }, 'solo Messages: vacía (v60: también sin acciones)');
     igual(M.parsearCotizacionesEtrade({ status: 200, data: null }, pedidos).n, 0, 'sin data: no revienta');
   }
-  // ════════════════ 4. respuesta de Schwab ════════════════
+  // ════════════════ 4. v83 · Schwab ya no cotiza ════════════════
   {
-    const { M } = armar();
-    const r = M.parsearCotizacionesSchwab(RT({ 'NVDA  260928C00235000': { assetMainType: 'OPTION', realtime: true, quote: { bidPrice: 0.3, askPrice: 0.36, lastPrice: 0.34, mark: 0.33 } },
-      'SPY   261002P00662500': { realtime: true, quote: { bidPrice: 0, askPrice: 0, lastPrice: 0, mark: 3.2 } }, 'errors': { invalids: ['X'] } }));
-    igual([r.n, r.estado, r.por[K_NV].mark, r.por[K_SP].mark], [2, 'REALTIME', 0.33, 3.2], 'Schwab: por OSI; sin puntas ni cruce vale su «mark»; la clave errors se ignora');
-    igual(M.parsearCotizacionesSchwab(RT({ 'NVDA  260928C00235000': { realtime: false, quote: { bidPrice: 0.3, askPrice: 0.36 } } })).estado, 'DELAYED', 'realtime=false → con retraso');
-    igual(M.parsearCotizacionesSchwab(RT({ 'NVDA  260928C00235000': { quote: { bidPrice: 0.3, askPrice: 0.36 } } })).estado, 'DELAYED', 'sin el campo realtime no se presume en vivo (un festivo sin latido daría el cierre como precio de ahora)');
+    igual(['parsearCotizacionesSchwab', 'swRead', 'swCreds', 'swVencido'].filter(n => new RegExp('\\n(async )?function ' + n + '\\(').test(C.FUENTE)), [], '(v83) sin parser ni lectura de cotizaciones de Schwab');
+    assert(!/marketdata/.test(C.extraer('cotizarVivo')), '(v83) cotizarVivo no pide nada a /marketdata (Schwab)');
   }
   // ════════════════ 5. aplicar una cotización ════════════════
   {
@@ -160,12 +156,12 @@ const itemBroker = (base, extra) => Object.assign({ ...base, clave: base.broker 
     const { M, _gestor, _cart } = armar();
     _cart.etrade = { estado: 'ok', ts: Date.now(), items: [itemBroker({ ...NV, broker: 'etrade', contratos: 2, prima_fill: 4.5, mark: 5, valor_actual: 1000, invertido: 905, pnl_usd: 95 })] };
     _cart.moomoo = { estado: 'ok', ts: Date.now(), items: [itemBroker({ ...SP, broker: 'moomoo', contratos: 1, prima_fill: 3, mark: 3.1, valor_actual: 310, invertido: 300, pnl_usd: 10 })] };
-    _cart.schwab = { estado: 'sesion', ts: Date.now(), items: [itemBroker({ ...NV, broker: 'schwab', contratos: 1, mark: 1 })] };
+    _cart.tasty = { estado: 'sesion', ts: Date.now(), items: [itemBroker({ ...NV, broker: 'tasty', contratos: 1, mark: 1 })] };
     _gestor.filas = [{ id: 7, ...NV, broker: 'etrade', contratos: 2, prima_fill: 4.5, mark: 5 }];
     const ahora = Date.now();
     M._vivo.por = { [K_NV]: { mark: 6, ts: ahora - 3000 }, [K_SP]: { mark: 3.4, ts: ahora - 20000 } };
     igual(M.aplicarVivo(), 2, 'aplica NVDA (de hace 3 s) a la cartera de E*TRADE y a la ficha; SPY (de hace 20 s) ya no manda; el bróker sin sesión no');
-    igual([_cart.etrade.items[0].mark, _cart.etrade.items[0].pnl_usd, _cart.moomoo.items[0].mark, _gestor.filas[0].mark, _cart.schwab.items[0].mark], [6, 295, 3.1, 6, 1], 'marks y P&L nuevos solo donde la cotización es fresca');
+    igual([_cart.etrade.items[0].mark, _cart.etrade.items[0].pnl_usd, _cart.moomoo.items[0].mark, _gestor.filas[0].mark, _cart.tasty.items[0].mark], [6, 295, 3.1, 6, 1], 'marks y P&L nuevos solo donde la cotización es fresca');
     M._vivo.por[K_SP].ts = ahora;
     igual(M.aplicarVivo(), 3, 'con SPY fresco: los tres');
     igual(_cart.moomoo.items[0].pnl_usd, 40, 'moomoo: 340 − 300');
@@ -182,12 +178,13 @@ const itemBroker = (base, extra) => Object.assign({ ...base, clave: base.broker 
     igual(armar({ abierto: 'extendido' }).M.vivoToca(), false, 'en pre/post tampoco: el bróker devuelve el cierre (CLOSING/EH_*), no un precio de ahora');
     igual(armar({ sesion: null }).M.vivoToca(), false, 'sin sesión no');
     igual(armar().M.vivoFuente().fuente, 'etrade', 'con E*TRADE en este equipo: E*TRADE');
-    igual(armar({ creds: null, sw: { token: 'x' } }).M.vivoFuente().fuente, 'schwab', 'sin E*TRADE pero con Schwab: Schwab');
-    igual(armar({ etVencido: true, sw: { token: 'x' } }).M.vivoFuente().fuente, 'schwab', 'E*TRADE vencido de día: Schwab');
+    // v83: sin respaldo de Schwab: un refresh viejo de Schwab en el equipo no cambia nada
+    igual(armar({ creds: null, sw: { token: 'x' } }).M.vivoFuente().fuente, null, '(v83) sin E*TRADE (aunque quede un login viejo de Schwab): nadie');
+    igual(armar({ etVencido: true, sw: { token: 'x' } }).M.vivoFuente().fuente, null, '(v83) E*TRADE vencido de día: nadie');
     const a = armar({ sw: { token: 'x' } }); a._cart.etrade = { estado: 'sesion' };
-    igual(a.M.vivoFuente().fuente, 'schwab', 'E*TRADE con la sesión caída en la cartera: Schwab');
+    igual(a.M.vivoFuente().fuente, null, '(v83) E*TRADE con la sesión caída en la cartera: nadie');
     const v = armar({ sw: { token: 'x' } }); v.M._vivo.vetoEtrade = true;
-    igual(v.M.vivoFuente().fuente, 'schwab', 'E*TRADE vetado (el proxy no permite la ruta): Schwab');
+    igual(v.M.vivoFuente().fuente, null, '(v83) E*TRADE vetado (el proxy no permite la ruta): nadie');
     igual(armar({ creds: null }).M.vivoFuente().fuente, null, 'sin ninguno: nadie');
   }
   // ════════════════ 8. cotizarVivo por E*TRADE: la petición, el resultado y el repintado ════════════════
@@ -265,33 +262,32 @@ const itemBroker = (base, extra) => Object.assign({ ...base, clave: base.broker 
     await B.M.cotizarVivo();
     igual([B.M._vivo.fallos, B.M._vivo.pausaHasta > Date.now()], [3, true], 'al tercero: pausa de 5 min (no se martilla el proxy)');
     assert(/oops/.test(B.reg.nodos['#g_vivo_estado'].textContent) && /pausa/.test(B.reg.nodos['#g_vivo_estado'].textContent), 'la barra dice el error y la pausa');
-    // el PROXY no permite la ruta (403 sin Error del bróker): veto y Schwab al siguiente tic
+    // el PROXY no permite la ruta (403 sin Error del bróker): veto; v83: ya no hay Schwab de respaldo (aunque quede un login viejo)
     const P = armar({ sw: { token: 'x' }, etrade: { status: 403, data: { error: 'ruta no permitida (solo lectura de cuentas)' } },
       schwab: RT({ 'NVDA  260928C00235000': { realtime: true, quote: { bidPrice: 5.9, askPrice: 6.1, lastPrice: 6 } } }) });
     const brP = itemBroker({ ...NV, broker: 'etrade', contratos: 1, prima_fill: 4.5, mark: 5, valor_actual: 500, invertido: 455, pnl_usd: 45 });
     P._cart.etrade = { estado: 'ok', ts: Date.now(), items: [brP] };
     await P.M.cotizarVivo();
     igual([P.M._vivo.vetoEtrade, P.M._vivo.fallos, P.M._vivo.pausaHasta], [true, 0, 0], '403 del proxy: E*TRADE vetado para la sesión, sin contar como fallo ni dormir');
-    assert(/se usa Schwab/.test(P.M._vivo.error), 'y se dice que se pasa a Schwab');
+    assert(!/Schwab/.test(P.M._vivo.error || ''), '(v83) el error ya no dice que se pasa a Schwab', P.M._vivo.error);
     const rP = await P.M.cotizarVivo();
-    igual([rP.n, P.M._vivo.fuente, brP.mark, P.reg.swLecturas.length, P.reg.lecturas.length], [1, 'schwab', 6, 1, 1], 'el siguiente tic cotiza por Schwab (sin volver a pegar a E*TRADE)');
-    // veto SIN Schwab: la barra dice lo que pasa (no «conecta E*TRADE» con E*TRADE conectado)
+    igual([rP, P.M._vivo.estado, brP.mark, P.reg.swLecturas.length, P.reg.lecturas.length], [null, 'sin_fuente', 5, 0, 1], '(v83) el siguiente tic: «sin fuente», sin pedir nada a Schwab ni volver a pegar a E*TRADE');
+    // veto: la barra dice lo que pasa (no «conecta E*TRADE» con E*TRADE conectado)
     const P2 = armar({ etrade: { status: 404, data: {} } }); P2.reg.nodos['#g_vivo_estado'] = nodo();
     P2._cart.etrade = { estado: 'ok', ts: Date.now(), items: [itemBroker({ ...NV, broker: 'etrade', contratos: 1 })] };
     await P2.M.cotizarVivo(); await P2.M.cotizarVivo();
-    igual([P2.M._vivo.vetoEtrade, P2.M._vivo.estado, P2.reg.lecturas.length], [true, 'sin_fuente', 1], '404 del proxy sin Schwab: veto y «sin fuente» al siguiente tic (sin volver a pegar)');
+    igual([P2.M._vivo.vetoEtrade, P2.M._vivo.estado, P2.reg.lecturas.length], [true, 'sin_fuente', 1], '404 del proxy: veto y «sin fuente» al siguiente tic (sin volver a pegar)');
     assert(/el proxy no permite la ruta de cotizaciones de E\*TRADE/.test(P2.reg.nodos['#g_vivo_estado'].textContent), 'y la barra lo dice: ' + P2.reg.nodos['#g_vivo_estado'].textContent);
-    // Schwab de respaldo sin E*TRADE
+    // v83: sin E*TRADE y con un login viejo de Schwab: no se cotiza por Schwab
     const S = armar({ creds: null, sw: { token: 'x' }, schwab: RT({ 'NVDA  260928C00235000': { realtime: true, quote: { bidPrice: 5.9, askPrice: 6.1, lastPrice: 6 } } }) });
     const brS = itemBroker({ ...NV, broker: 'moomoo', contratos: 30, prima_fill: 0.3, mark: 0.2, valor_actual: 600, invertido: 900, pnl_usd: -300 });
     S._cart.moomoo = { estado: 'ok', ts: Date.now(), items: [brS] };
     const rs = await S.M.cotizarVivo();
-    igual([S.reg.swLecturas[0].path, S.reg.swLecturas[0].query], ['/marketdata/v1/quotes', { symbols: 'NVDA  260928C00235000,NVDA' }], 'sin E*TRADE: Schwab con el OSI y, detrás, la acción (v60)');
-    igual([rs.n, S.M._vivo.fuente, brS.mark], [1, 'schwab', 6], 'y la foto de moomoo lleva el mark de Schwab');
+    igual([rs, S.reg.swLecturas.length, S.M._vivo.estado, brS.mark], [null, 0, 'sin_fuente', 0.2], '(v83) sin E*TRADE: ni una lectura a Schwab; la foto de moomoo se queda con su mark');
     const N = armar({ creds: null }); N.reg.nodos['#g_vivo_estado'] = nodo();
     N._cart.moomoo = { estado: 'ok', ts: Date.now(), items: [itemBroker({ ...NV, broker: 'moomoo', contratos: 1 })] };
-    igual(await N.M.cotizarVivo(), null, 'sin E*TRADE ni Schwab aquí: no se cotiza');
-    assert(/sin cotización en vivo: conecta E\*TRADE o Schwab/.test(N.reg.nodos['#g_vivo_estado'].textContent), 'y se dice qué hacer');
+    igual(await N.M.cotizarVivo(), null, 'sin E*TRADE aquí: no se cotiza');
+    assert(/sin cotización en vivo: conecta E\*TRADE en este equipo/.test(N.reg.nodos['#g_vivo_estado'].textContent), 'y se dice qué hacer');
     const V = armar(); igual(await V.M.cotizarVivo(), null, 'sin contratos en pantalla: nada que preguntar'); igual(V.reg.lecturas.length, 0, '(ninguna petición)');
   }
   // ════════════════ 10. tickVivo: cotiza cada tic, relee la cartera cada 20 s (o ya, si Realtime lo pidió) ════════════════

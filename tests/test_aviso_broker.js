@@ -15,6 +15,8 @@
      5. el módulo ENTERO: carga, MZ.avisoOcultar y MZ.conectar conviven, la franja sale sin red; ruta() la pinta antes de
         esperar a nada; las vistas que ya leen broker_trades la alimentan; la última sincronización buena se guarda
      6. index.html: la franja no desborda a 375 px (texto que se parte, botones que bajan) y sigue al ancho grande
+   v83: Schwab salió de la app («saca a thinkorswim porque no lo uso para nada»): la franja es SOLO de E*TRADE; ni datos
+   viejos de Schwab ni un login viejo suyo vuelven a pintar una línea de Schwab.
    Funciones REALES del fuente con dependencias falsas (casa_pruebas.js). Contra la v67 (main 9728186) FALLA: no existe.
    Uso: node test_aviso_broker.js wt-v68/app/main.js */
 'use strict';
@@ -49,9 +51,9 @@ const P = construir(['diasHabilesDesde', 'fechaCortaAviso', 'ultimaEjecucionBrok
     { broker: 'moomoo', user_id: 'u1', ejecutado_at: '2026-11-02T14:00:00Z' }, { broker: 'tasty', ejecutado_at: '2026-11-02T14:00:00Z' }, null,
     { broker: 'etrade', user_id: 'u1', ejecutado_at: '2026-10-24T03:30:00Z' },   // 23:30 NY del 23-oct: su día NY es el 23
   ];
-  igual(P.ultimaEjecucionBrokers(filas, 'u1', MS('2026-11-02T15:30:00Z')), { etrade: '2026-10-23', schwab: '2026-10-28' },
-    'última ejecución por bróker: solo E*TRADE/Schwab, solo del usuario, sin «vencimiento», sin futuros, en día NY');
-  igual(P.ultimaEjecucionBrokers(null, 'u1', 0), { etrade: null, schwab: null }, 'sin filas: nada');
+  igual(P.ultimaEjecucionBrokers(filas, 'u1', MS('2026-11-02T15:30:00Z')), { etrade: '2026-10-23' },
+    'última ejecución: solo E*TRADE (v83: las de Schwab son historia y no alimentan la franja), solo del usuario, sin «vencimiento», sin futuros, en día NY');
+  igual(P.ultimaEjecucionBrokers(null, 'u1', 0), { etrade: null }, 'sin filas: nada');
 }
 
 // ════════════════ 2. avisoBrokersEstado: cada estado ════════════════
@@ -81,22 +83,17 @@ const corto = (ls) => ls.map(l => [l.broker, l.estado, l.nivel, l.desde, l.fuent
   igual(est({ et: { creds: true, dia: HOY } }), [], 'E*TRADE conectado hoy: nada');
   igual(est({ et: { creds: true, dia: null } }), [], 'token sin día guardado (anterior a v21): se da por vivo, como etDiaVencido');
   igual(est({ et: { creds: true, dia: HOY }, datos: { etrade: '2026-10-23' } }), [], 'conectado hoy aunque lo último sea viejo: nada (la sincronización ya corre)');
-  // Schwab
-  igual(corto(est({ sw: { creds: true, vencido: true, okSync: '2026-10-28', login: '2026-10-21' } })), [['schwab', 'caducado', 'rojo', '2026-10-28', 'sync', 3]],
-    'Schwab con el login semanal CADUCADO: rojo desde la última sincronización buena (28-oct), 3 días hábiles');
-  igual(corto(est({ sw: { creds: true, vencido: true, caduco: '2026-10-28' } })), [['schwab', 'caducado', 'rojo', '2026-10-28', 'caduco', 3]], 'rev70: sin sincronización ni datos: desde el día en que CADUCÓ el login semanal');
-  igual(corto(est({ sw: { creds: true, vencido: true, login: '2026-10-21' } })), [['schwab', 'caducado', 'rojo', null, null, null]],
-    'rev70 (revisor UX): el día del LOGIN semanal (cuando la sesión empezó, 21-oct) jamás es el «desde» (decía «desde el mié 21-oct (8 días)», falso)');
-  igual(corto(est({ sw: { creds: true, vencido: true, okSync: '2026-10-30' } })), [['schwab', 'caducado', 'ambar', '2026-10-30', 'sync', 1]], 'caducado hoy con todo al día hasta el viernes: ámbar');
-  igual(corto(est({ datos: { schwab: '2026-10-28' } })), [['schwab', 'sin_equipo', 'ambar', '2026-10-28', 'datos', 3]], 'Schwab sin sesión en este equipo pero con datos');
-  igual(est({ sw: { creds: true, vencido: false }, datos: { schwab: '2026-10-28' } }), [], 'Schwab con sesión viva: nada');
-  igual(corto(est({ sw: { okSync: '2026-10-28' } })), [['schwab', 'sin_equipo', 'rojo', '2026-10-28', 'sync', 3]], 'sin sesión pero con una sincronización buena anterior aquí (se olvidó/caducó la sesión): también');
-  // los dos, el día de hoy
+  // v83: Schwab salió de la app: ni caducado, ni sin equipo, ni con datos viejos sale una línea suya
+  const swCasos = [{ sw: { creds: true, vencido: true, okSync: '2026-10-28', login: '2026-10-21' } }, { sw: { creds: true, vencido: true, caduco: '2026-10-28' } },
+    { sw: { creds: true, vencido: true, login: '2026-10-21' } }, { sw: { creds: true, vencido: true, okSync: '2026-10-30' } }, { datos: { schwab: '2026-10-28' } },
+    { sw: { creds: true, vencido: false }, datos: { schwab: '2026-10-28' } }, { sw: { okSync: '2026-10-28' } }, { hoy: '2026-11-01', sw: { creds: true, vencido: true, okSync: '2026-10-29' } }];
+  igual(swCasos.map(c => est(c).length), swCasos.map(() => 0), '(v83) Schwab caducado, sin equipo, con datos o sincronización vieja: ninguna línea (era el «Schwab desconectado…» que Andrés seguía viendo)');
+  // los dos, el día de hoy: solo E*TRADE
   const hoyAndres = est({ et: { creds: true, dia: 'muerto' }, sw: { creds: true, vencido: true, okSync: '2026-10-28', login: '2026-10-21' }, datos: { etrade: '2026-10-23', schwab: '2026-10-27' } });
-  igual(corto(hoyAndres), [['etrade', 'muerto', 'rojo', '2026-10-23', 'datos', 6], ['schwab', 'caducado', 'rojo', '2026-10-28', 'sync', 3]], 'los dos a la vez: una línea por bróker, E*TRADE primero');
+  igual(corto(hoyAndres), [['etrade', 'muerto', 'rojo', '2026-10-23', 'datos', 6]], '(v83) E*TRADE muerto con Schwab caducado: solo la línea de E*TRADE');
   // ocultar hasta mañana
-  igual(corto(est({ et: { creds: true, dia: 'muerto' }, datos: { etrade: '2026-10-23', schwab: '2026-10-28' }, ocultos: { etrade: HOY } })), [['schwab', 'sin_equipo', 'ambar', '2026-10-28', 'datos', 3]],
-    '«Ocultar hasta mañana» de E*TRADE hoy: solo esa línea se va (Schwab sigue)');
+  igual(corto(est({ et: { creds: true, dia: 'muerto' }, datos: { etrade: '2026-10-23', schwab: '2026-10-28' }, ocultos: { etrade: HOY } })), [],
+    '«Ocultar hasta mañana» de E*TRADE hoy: su línea se va (v83: y no aparece ninguna de Schwab en su lugar)');
   igual(corto(est({ et: { creds: true, dia: 'muerto' }, datos: { etrade: '2026-10-23' }, ocultos: { etrade: '2026-11-01' } })), [['etrade', 'muerto', 'rojo', '2026-10-23', 'datos', 6]],
     'ocultado AYER: hoy vuelve');
   // fin de semana: nada pendiente, nada que avisar; con días pendientes, sí
@@ -116,7 +113,6 @@ const corto = (ls) => ls.map(l => [l.broker, l.estado, l.nivel, l.desde, l.fuent
   // rev70 (lente 2): fin de semana con una sesión ya perdida → rojo, no «falta el login de hoy»
   igual(corto(est({ hoy: '2026-10-31', et: { creds: true, dia: '2026-10-29', okSync: '2026-10-29' } })), [['etrade', 'otro_dia', 'rojo', '2026-10-29', 'sync', 1]],
     'rev70: sábado con la última buena el jueves (el viernes ya se perdió): ROJO (antes ámbar «falta el login de hoy», un día sin mercado)');
-  igual(corto(est({ hoy: '2026-11-01', sw: { creds: true, vencido: true, okSync: '2026-10-29' } })), [['schwab', 'caducado', 'rojo', '2026-10-29', 'sync', 1]], 'rev70: … y Schwab el domingo, igual');
   igual(corto(est({ hoy: '2026-11-03', et: { creds: true, dia: '2026-11-02', okSync: '2026-11-02' } })), [['etrade', 'otro_dia', 'ambar', '2026-11-02', 'sync', 1]], 'en día hábil, el primer día sigue en ámbar');
 }
 
@@ -124,14 +120,13 @@ const corto = (ls) => ls.map(l => [l.broker, l.estado, l.nivel, l.desde, l.fuent
 {
   const h = P.avisoBrokersHtml(est({ et: { creds: true, dia: 'muerto' }, sw: { creds: true, vencido: true, okSync: '2026-10-28' }, datos: { etrade: '2026-10-23' } }));
   const lin = h.split('<div class="avl ').slice(1);
-  igual(lin.length, 2, 'una línea por bróker');
+  igual(lin.length, 1, '(v83) una sola línea: la de E*TRADE (Schwab caducado no pinta nada)');
+  assert(!/Schwab|schwab/.test(h), '(v83) ni rastro de Schwab en la franja', h);
   assert(/^rojo" data-brk="etrade" data-estado="muerto">/.test(lin[0]) && /<b class="avtit">E\*TRADE desconectado<\/b> — tus operaciones de E\*TRADE no entran a la Mesa desde el <b>vie 23-oct<\/b> \(6 días hábiles\)\. E\*TRADE rechazó la sesión: vuelve a entrar\./.test(lin[0]),
     'E*TRADE muerto: «E*TRADE desconectado — tus operaciones de E*TRADE no entran a la Mesa desde el vie 23-oct (6 días hábiles). E*TRADE rechazó la sesión…»', lin[0]);
   assert(/Fecha: la de tu última operación de E\*TRADE guardada en la Mesa\./.test(lin[0]), 'dice de dónde sale la fecha (los datos)');
   assert(/<button type="button" class="avc" onclick="MZ\.conectar\('etrade'\)">Conectar E\*TRADE<\/button>/.test(lin[0]) && /onclick="MZ\.avisoOcultar\('etrade'\)" aria-label="Ocultar el aviso de E\*TRADE hasta mañana">Ocultar hasta mañana<\/button>/.test(lin[0]),
     'botones: «Conectar E*TRADE» abre el flujo de siempre (MZ.conectar) y «Ocultar hasta mañana»');
-  assert(/^rojo" data-brk="schwab" data-estado="caducado">/.test(lin[1]) && /Schwab desconectado<\/b> — tus operaciones de Schwab no entran a la Mesa desde el <b>mié 28-oct<\/b> \(3 días hábiles\)\. El login semanal de Schwab caducó/.test(lin[1])
-    && /Fecha: la de la última sincronización buena en este equipo\./.test(lin[1]) && /MZ\.conectar\('schwab'\)">Conectar Schwab</.test(lin[1]), 'Schwab caducado: su línea, su fecha y su botón', lin[1]);
   const a = P.avisoBrokersHtml(est({ et: { creds: true, dia: '2026-10-30', okSync: '2026-10-30' } }));
   assert(/^<div class="avl ambar"/.test(a) && /E\*TRADE: falta el login de hoy<\/b> — lo que operes en E\*TRADE no entra a la Mesa hasta que conectes \(al día hasta el <b>vie 30-oct<\/b>\)\. E\*TRADE cierra la sesión cada medianoche\./.test(a)
     && (a.match(/login de hoy/g) || []).length === 1, 'el primer día: ámbar, «E*TRADE: falta el login de hoy — lo que operes … no entra a la Mesa hasta que conectes (al día hasta el vie 30-oct)», sin repetirse', a);
@@ -139,8 +134,7 @@ const corto = (ls) => ls.map(l => [l.broker, l.estado, l.nivel, l.desde, l.fuent
   assert(/E\*TRADE desconectado<\/b> — tus operaciones de E\*TRADE no entran a la Mesa desde el <b>vie 23-oct<\/b> \(6 días hábiles\)\. E\*TRADE cierra la sesión cada medianoche: vuelve a entrar\./.test(r6), 'login de hace días: rojo con su motivo', r6);
   const am = P.avisoBrokersHtml(est({ et: { creds: true, dia: 'muerto', okSync: HOY } }));
   assert(/E\*TRADE se desconectó<\/b> — lo que operes en E\*TRADE no entra a la Mesa hasta que conectes \(al día hasta el <b>lun 2-nov<\/b>\)\. E\*TRADE rechazó la sesión\./.test(am), 'muerto hoy tras sincronizar hoy: ámbar «E*TRADE se desconectó»', am);
-  const sa = P.avisoBrokersHtml(est({ sw: { creds: true, vencido: true, okSync: '2026-10-30' } }));
-  assert(/Schwab: falta el login semanal<\/b> — lo que operes en Schwab no entra a la Mesa hasta que conectes \(al día hasta el <b>vie 30-oct<\/b>\)\. El login semanal de Schwab caducó\./.test(sa), 'Schwab caducado con todo al día: ámbar', sa);
+  igual(P.avisoBrokersHtml(est({ sw: { creds: true, vencido: true, okSync: '2026-10-30' } })), '', '(v83) Schwab caducado con todo al día: nada');
   const s = P.avisoBrokersHtml(est({ datos: { etrade: '2026-10-23' } }));
   assert(/E\*TRADE no está conectado en este equipo<\/b> — lo último de E\*TRADE guardado en la Mesa es del <b>vie 23-oct<\/b> \(6 días hábiles\)/.test(s) && /MZ\.conectar\('etrade'\)/.test(s), 'nunca conectado aquí: «E*TRADE no está conectado en este equipo — lo último … es del vie 23-oct»', s);
   const m0 = P.avisoBrokersHtml(est({ et: { creds: true, dia: 'muerto' } }));
@@ -151,12 +145,11 @@ const corto = (ls) => ls.map(l => [l.broker, l.estado, l.nivel, l.desde, l.fuent
     && !/no entran a la Mesa desde|Fecha:/.test(ot), 'rev70: otro equipo: dice lo que se sabe (lo último y que lo trajo otro equipo), sin «no entran desde»', ot);
   const fs1 = P.avisoBrokersHtml(est({ hoy: '2026-10-31', et: { creds: true, dia: '2026-10-29', okSync: '2026-10-29' } }));
   assert(/^<div class="avl rojo"/.test(fs1) && /no entran a la Mesa desde el <b>jue 29-oct<\/b> \(1 día hábil\)/.test(fs1) && !/login de hoy/.test(fs1), 'rev70: sábado: rojo, «desde el jue 29-oct (1 día hábil)», sin «el login de hoy»', fs1);
-  const cad = P.avisoBrokersHtml(est({ sw: { creds: true, vencido: true, caduco: '2026-10-28' } }));
-  assert(/desde el <b>mié 28-oct<\/b> \(3 días hábiles\)/.test(cad) && /Fecha: la del día en que caducó el login semanal en este equipo\./.test(cad), 'rev70: Schwab: la fecha de la caducidad, y lo dice', cad);
+  igual(P.avisoBrokersHtml(est({ sw: { creds: true, vencido: true, caduco: '2026-10-28' } })), '', '(v83) Schwab caducado (con la fecha de la caducidad): nada');
   const raro = P.avisoBrokersHtml([{ broker: 'etrade', estado: '"><img src=x onerror=alert(1)>', nivel: 'rojo', desde: '<b>', fuente: 'sync', dias: '<i>' }]);
   assert(!/<img|<i>|"><img/.test(raro) && /&lt;img/.test(raro), 'todo lo dinámico pasa por esc()', raro);
   const malo = P.avisoBrokersHtml([{ broker: "etrade');alert(1);//", estado: 'muerto', nivel: 'rojo', desde: null, dias: null }]);
-  assert(/MZ\.conectar\('etrade'\)/.test(malo) && !/alert/.test(malo), 'los botones llevan claves FIJAS (nunca el dato)');
+  assert(!/alert/.test(malo) && /MZ\.conectar\('etrade'\)/.test(P.avisoBrokersHtml([{ broker: 'etrade', estado: 'muerto', nivel: 'rojo', desde: null, dias: null }])), 'los botones llevan claves FIJAS (nunca el dato; v83: un bróker que no es E*TRADE no pinta nada)');
 }
 
 // ════════════════ 4. pintarAvisoBrokers con las funciones reales, un DOM de juguete y SIN red ════════════════
@@ -172,13 +165,13 @@ function armar(inicial, op) {
   const doc = { createElement: (t) => { const n = nodo({ tagName: String(t).toUpperCase(), attrs: {} }); n.setAttribute = (k, v) => { n.attrs[k] = v; }; creados.push(n); return n; } };
   const libro = { filas: op.libro || null };
   const ses = { user: { id: op.uid || 'u1' } };
-  const M = construir(NOMBRES.concat(['etCreds', 'swCreds', 'swVencido']), {
+  const M = construir(NOMBRES.concat(['etCreds']), {
     esc, ymdNY, hoyNY: () => E.hoy, localStorage: ls, document: doc, $: (q) => (q === '#vista' ? vista : nodos[q] || null),
     sesionActiva: ses, _libro: libro,
     fetch: () => { RED.fetch++; return Promise.reject(new Error('sin red')); },
     etProxy: () => { RED.proxy++; return Promise.reject(new Error('sin red')); },
     sb: { from: () => { RED.sb++; throw new Error('sin red'); } },
-  }, { consts: ['AVISO_BRK_K', 'AVISO_BRK', 'AVISO_BRK_DATOS_K', '_avisoBrk', 'ET_K', 'SW_K', 'SW_K_SYNC', 'SW_K_SYNC_LIG', 'SW_REFRESH_DIAS'] });
+  }, { consts: ['AVISO_BRK_K', 'AVISO_BRK', 'AVISO_BRK_DATOS_K', '_avisoBrk', 'ET_K'] });
   return { M, ls, E, nodos, creados, libro, ses, franja: () => nodos['#avisoBrk'] };
 }
 const fillET = (d) => ({ id: 1, broker: 'etrade', user_id: 'u1', lado: 'venta', ejecutado_at: d + 'T17:00:00Z', fecha_ny: d });
@@ -233,29 +226,25 @@ const fillET = (d) => ({ id: 1, broker: 'etrade', user_id: 'u1', lado: 'venta', 
     'rev70 (lente 2): una COMPLETA guardada «ok» que no pudo escribir el libro (fills_err) tampoco cuenta (antes: ámbar «al día hasta el vie 30-oct»)', h4);
 }
 {
-  // e. Schwab: login semanal caducado (refresh de hace 12 días) con datos; y nunca conectado aquí pero con datos
+  // e. v83: Schwab salió de la app. Las claves viejas de Schwab que quedan en el equipo (login caducado, refresh rechazado,
+  // sincronizaciones guardadas) y sus ejecuciones viejas en los datos NO pintan ninguna línea (era el «Schwab desconectado…»)
   const S = armar({ mz_sw_tok: 'A', mz_sw_ref: 'R', mz_sw_ref_ts: String(Date.now() - 12 * 86400000), mz_sw_sync: JSON.stringify({ ts: MS('2026-10-28T22:02:00Z'), resumen: { estado: 'ok' } }) });
-  const h = S.M.pintarAvisoBrokers();
-  assert(/data-brk="schwab" data-estado="caducado"/.test(h) && /mié 28-oct/.test(h) && /Conectar Schwab/.test(h) && !/data-brk="etrade"/.test(h), 'Schwab caducado: su línea (desde el mié 28-oct), sin E*TRADE', h);
-  // rev70 (revisor UX): el estado real de Andrés en Schwab — login del 21-oct, la completa y la ligera pisadas con «expirado», sin
-  // mz_sw_ultok (es de la v68), sin datos cargados (el Informe del teléfono): la fecha es la de la CADUCIDAD (28-oct), no la del login
+  igual(S.M.pintarAvisoBrokers(), '', '(v83) login semanal de Schwab caducado guardado en el equipo: ninguna franja');
   const SA = armar({ mz_sw_tok: 'A', mz_sw_ref: 'R', mz_sw_ref_ts: String(MS('2026-10-21T13:00:00Z')),
     mz_sw_sync: JSON.stringify({ ts: MS('2026-10-28T22:02:00Z'), resumen: { estado: 'expirado' } }), mz_sw_sync_lig: JSON.stringify({ ts: MS('2026-10-28T22:02:00Z'), estado: 'expirado' }) });
-  const hA = SA.M.pintarAvisoBrokers();
-  assert(/data-estado="caducado"/.test(hA) && /desde el <b>mié 28-oct<\/b> \(3 días hábiles\)/.test(hA) && !/21-oct/.test(hA) && /caducó el login semanal/.test(hA),
-    'rev70: Schwab caducado sin sincronización buena ni datos: «desde el mié 28-oct (3 días hábiles)» (antes «mié 21-oct (8 días)»)', hA);
+  igual(SA.M.pintarAvisoBrokers(), '', '(v83) el estado real de Andrés en Schwab (login del 21-oct, pasadas «expirado»): ninguna franja');
   const S2 = armar({ mz_sw_tok: 'A', mz_sw_ref: 'R', mz_sw_muerto: '1' });
-  assert(/data-brk="schwab" data-estado="caducado"/.test(S2.M.pintarAvisoBrokers()), 'Schwab con el refresh RECHAZADO (mz_sw_muerto): también');
-  const S3 = armar({ mz_sw_tok: 'A', mz_sw_ref: 'R', mz_sw_ref_ts: String(Date.now() - 2 * 86400000) }, { libro: [{ broker: 'schwab', user_id: 'u1', ejecutado_at: '2026-10-01T15:00:00Z' }] });
-  igual(S3.M.pintarAvisoBrokers(), '', 'Schwab con sesión viva: nada, aunque lo último sea viejo');
+  igual(S2.M.pintarAvisoBrokers(), '', '(v83) refresh de Schwab rechazado (mz_sw_muerto): ninguna franja');
   const S4 = armar({}, { libro: [{ broker: 'schwab', user_id: 'u1', ejecutado_at: '2026-10-28T15:00:00Z' }, fillET('2026-10-23')] });
   const h4 = S4.M.pintarAvisoBrokers();
-  assert(/data-brk="etrade" data-estado="sin_equipo"/.test(h4) && /data-brk="schwab" data-estado="sin_equipo"/.test(h4), 'nunca conectado en este equipo pero con datos de los dos: las dos líneas «no está conectado en este equipo»');
+  assert(/data-brk="etrade" data-estado="sin_equipo"/.test(h4) && !/schwab|Schwab/.test(h4), '(v83) con datos de los dos y ninguno conectado aquí: solo la línea de E*TRADE', h4);
+  const S5 = armar({ mz_aviso_brk_oculto: JSON.stringify({ schwab: HOY }) }, { libro: [{ broker: 'schwab', user_id: 'u1', ejecutado_at: '2026-10-28T15:00:00Z' }] });
+  igual(S5.M.pintarAvisoBrokers(), '', '(v83) solo datos viejos de Schwab (y una clave «ocultar» suya vieja): ninguna franja');
 }
 {
   // f. el amigo sin brókeres: libro con moomoo/tasty, ninguna clave → NADA (ni se crea la franja)
   const G = armar({}, { libro: [{ broker: 'moomoo', user_id: 'u1', ejecutado_at: '2026-10-30T15:00:00Z' }, { broker: 'tasty', user_id: 'u1', ejecutado_at: '2026-10-30T15:00:00Z' }] });
-  igual([G.M.pintarAvisoBrokers(), G.creados.length, G.franja() || null], ['', 0, null], 'amigo sin E*TRADE ni Schwab: ninguna franja (ni el elemento)');
+  igual([G.M.pintarAvisoBrokers(), G.creados.length, G.franja() || null], ['', 0, null], 'amigo sin E*TRADE: ninguna franja (ni el elemento)');
   // filas de E*TRADE de OTRO usuario (no debería pasar con RLS): no cuentan
   const G2 = armar({}, { libro: [{ ...fillET('2026-10-23'), user_id: 'OTRO' }] });
   igual(G2.M.pintarAvisoBrokers(), '', 'filas de otro usuario no cuentan (muralla user_id)');
@@ -274,7 +263,7 @@ const fillET = (d) => ({ id: 1, broker: 'etrade', user_id: 'u1', lado: 'venta', 
   // (solo días, por usuario) y la franja lo usa al arrancar: con fecha en el muerto, y la línea del equipo sin sesión
   const R = armar({ mz_et_tok: 'T', mz_et_sec: 'S', mz_et_dia: 'muerto' }, { libro: [fillET('2026-10-23'), { broker: 'schwab', user_id: 'u1', ejecutado_at: '2026-10-28T15:00:00Z' }] });
   R.M.pintarAvisoBrokers();
-  igual(JSON.parse(R.ls.almacen.mz_aviso_brk_datos), { uid: 'u1', etrade: '2026-10-23', schwab: '2026-10-28' }, 'rev70: se guarda lo último de cada bróker (solo el día y el usuario)');
+  igual(JSON.parse(R.ls.almacen.mz_aviso_brk_datos), { uid: 'u1', etrade: '2026-10-23' }, 'rev70: se guarda lo último de E*TRADE (solo el día y el usuario; v83: Schwab ya no)');
   const guardado = R.ls.almacen.mz_aviso_brk_datos;
   const R2 = armar({ mz_et_tok: 'T', mz_et_sec: 'S', mz_et_dia: 'muerto', mz_aviso_brk_datos: guardado });   // recarga: Informe del teléfono, nada cargado
   const h2 = R2.M.pintarAvisoBrokers();
@@ -323,20 +312,17 @@ igual(RED, { fetch: 0, proxy: 0, sb: 0 }, 'en TODO el recorrido (crear, repintar
   });
   assert(!/sb\.from|fetch\(|etProxy\(/.test(['pintarAvisoBrokers', 'avisoBrokersLeer', 'avisoBrokersEstado', 'avisoBrokersHtml', 'avisoDatosBrokers', 'avisoAnotarTrades', 'avisoOcultar', 'ultimaEjecucionBrokers'].map(extraer).join('\n')),
     'el código del aviso no tiene ni una llamada de red (ni sb.from, ni fetch, ni etProxy)');
-  // la última sincronización BUENA se guarda en las cuatro pasadas (completa y ligera de E*TRADE y de Schwab), sin tokens
+  // la última sincronización BUENA se guarda en las dos pasadas (completa y ligera de E*TRADE), sin tokens
   assert(/if \(resumen\.estado === 'ok' && !resumen\.fills_err && ET_K\.ok\) \{ try \{ localStorage\.setItem\(ET_K\.ok, String\(resumen\.ts\)\)/.test(extraer('etradeSincronizarImpl'))
-    && /if \(reg\.estado === 'ok' && !reg\.fills_err && ET_K\.ok\) \{ try \{ localStorage\.setItem\(ET_K\.ok, String\(reg\.ts\)\)/.test(extraer('etradeSincronizarLigera'))
-    && /if \(resumen\.estado === 'ok' && !resumen\.fills_err && SW_K\.ok\) \{ try \{ localStorage\.setItem\(SW_K\.ok, String\(resumen\.ts\)\)/.test(extraer('schwabSincronizarImpl'))
-    && /if \(reg\.estado === 'ok' && !reg\.fills_err && SW_K\.ok\) \{ try \{ localStorage\.setItem\(SW_K\.ok, String\(reg\.ts\)\)/.test(extraer('schwabSincronizarLigera')),
-    'las cuatro pasadas guardan la hora de la última sincronización BUENA (solo un número; un «expirado» no la pisa; rev70: tampoco una que no escribió el libro)');
+    && /if \(reg\.estado === 'ok' && !reg\.fills_err && ET_K\.ok\) \{ try \{ localStorage\.setItem\(ET_K\.ok, String\(reg\.ts\)\)/.test(extraer('etradeSincronizarLigera')),
+    'las dos pasadas de E*TRADE guardan la hora de la última sincronización BUENA (solo un número; un «expirado» no la pisa; rev70: tampoco una que no escribió el libro)');
   // rev70 (revisor UX): reconectar con el formulario de orden abierto (las tres salidas que no llaman a ruta()) y cerrarlo repintan
   // la franja: ya no pide «Conectar» tras un login correcto
   const ramaOrden = (src) => /if \(_ord && \$\('#modalOrden'\)\) \{ if \(typeof pintarAvisoBrokers === 'function'\) pintarAvisoBrokers\(\); cargarCadena\(true\);/.test(src);
-  assert(ramaOrden(extraer('etradePinEnviar')) && ramaOrden(extraer('swCodigoEnviar')) && ramaOrden(extraer('modalCodigoSchwab')),
-    'rev70: etradePinEnviar, swCodigoEnviar y la espera del cuadro de Schwab repintan la franja en la rama del formulario de orden');
+  assert(ramaOrden(extraer('etradePinEnviar')), 'rev70: etradePinEnviar repinta la franja en la rama del formulario de orden (v83: las de Schwab salieron)');
   assert(/_ord = null;[\s\S]*pintarAvisoBrokers\(\)/.test(extraer('cerrarOrden')), 'rev70: y cerrarOrden() también');
-  const K = construir([], {}, { consts: ['ET_K', 'SW_K'] });
-  igual([K.ET_K.ok, K.SW_K.ok], ['mz_et_ultok', 'mz_sw_ultok'], 'en ET_K / SW_K: «olvidar en este equipo» (etOlvidar / swOlvidar) también la borra');
+  const K = construir([], {}, { consts: ['ET_K'] });
+  igual(K.ET_K.ok, 'mz_et_ultok', 'en ET_K: «olvidar en este equipo» (etOlvidar) también la borra');
 }
 
 // ════════════════ 6. index.html: sin desborde a 375 px, legible en los dos temas, ancho grande ════════════════

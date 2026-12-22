@@ -705,7 +705,8 @@ async function tramo3() {
   const ol = (B) => construir(['ordenListaHtml'], deps(B, { claveSenal: () => null, contratoOrdenTxt: () => '' })).ordenListaHtml(sen, 'informe');
   igual([/sin «Orden lista»/.test(ol(ON)), ol(OFF)], [true, ''], 'ordenListaHtml: nota del motor en vez de la Orden lista (apagado: la v80)');
   let pd = 0;
-  const olc = (B) => { pd = 0; const r = construir(['olCortaDeSenal'], deps(B, { claveSenal: () => 'k', contratoOrdenTxt: () => 'x', plataformaDiaActual: () => { pd++; return { plataforma: null }; } })).olCortaDeSenal(sen); return [r, pd]; };
+  const olc = (B) => { pd = 0; const r = construir(['olCortaDeSenal'], deps(B, { claveSenal: () => 'k', contratoOrdenTxt: () => 'x', plataformaDiaActual: () => { pd++; return { plataforma: null }; },
+    plataformaDiaOPorDefecto: () => { pd++; return { plataforma: null }; } })).olCortaDeSenal(sen); return [r, pd]; };   // v83: la de respaldo moomoo
   igual([olc(ON), olc(OFF)], [['', 0], ['', 1]], 'olCortaDeSenal: nada para el contrato del motor, sin armar la orden (apagado: la v80)');
   const br = { symbol: 'TSLA', direccion: 'CALL', strike: 500, expiracion: '2026-12-21', broker: 'moomoo', contratos: 2, clave: 'k1', prima_fill: 1.42 };
   const tsr = (B) => construir(['tarjetaSinRegistrar'], deps(B, { esc, BROKER_NOMBRE: C.BROKER_NOMBRE, claveSlug: (k) => k, lineaValorBroker: () => '', textoVencimiento: () => '', durTxt: () => '', haceCuanto: () => ({ txt: '' }), insigniaGfvDe: undefined })).tarjetaSinRegistrar(br, null, '2026-12-21', null);
@@ -743,7 +744,9 @@ async function tramo3() {
     // byte a byte la de la v80. Así el interruptor apagado no cambia nada más.
     const GANCHOS = ['arrancar', 'ruta', 'etRead', 'etradeSincronizar', 'abrirGtcAutomatico', 'ordenListaHtml', 'olCortaDeSenal', 'tarjetaSinRegistrar', 'adoptar', 'adoptarConfirmar'];
     const sinGancho = (t) => t.split('\n').filter(l => !/^\s*if \((tab === 'motor' && )?typeof motor\w+ === 'function'/.test(l) && !/^\s*\/\/ (v81|\d+\.\d+.*Apagado el motor)|^\s*\/\/ .*Apagado el motor: nada cambia\.$/.test(l)).join('\n');
-    igual(GANCHOS.filter(n => sinGancho(extraer(n)) !== casa.extraer(n)), [], 'sin las líneas del gancho, byte a byte como en la v80: ' + GANCHOS.join(', '));
+    // v83 (Schwab fuera): olCortaDeSenal toma la plataforma del día con moomoo de respaldo (plataformaDiaOPorDefecto); el resto, igual
+    const v83 = (n, t) => n === 'olCortaDeSenal' ? t.replace("const dia = plataformaDiaOPorDefecto(); if (!dia.plataforma) return '';   // v83: sin elegir, moomoo", "const dia = plataformaDiaActual(); if (!dia.plataforma) return '';") : t;
+    igual(GANCHOS.filter(n => v83(n, sinGancho(extraer(n))) !== casa.extraer(n)), [], 'sin las líneas del gancho, byte a byte como en la v80: ' + GANCHOS.join(', '));
     igual(extraer('dibujarNav').replace("(typeof tabsNav === 'function' ? tabsNav() : TABS).map(t =>   // v81: «Motor» solo con MOTOR_ACTIVO (apagado: las de la v80)", 'TABS.map(t =>'), casa.extraer('dibujarNav'), 'dibujarNav: la v80 salvo tabsNav()');
     const sinRen = (t) => t.replace("if (d.ok) { if (typeof motorActivo === 'function' && motorActivo()) motorEnviarSesionEtrade('renovar').catch(() => {}); return true; }   // v81: renovada → al motor", 'if (d.ok) return true;');
     igual(sinRen(extraer('etRenovar')), casa.extraer('etRenovar'), 'etRenovar: la v80 salvo mandar la sesión al motor');
@@ -762,7 +765,7 @@ async function tramo3() {
     igual([sinExp(P80), P80.PLAN_10.avisoExpHoy, 'avisoExpHoy' in P81.PLAN_10, P80.PLAN_35.ventana, P81.PLAN_35.ventana], [P81, true, false, 'no_antes_1030', null], 'PLANES = los de la v80 sin avisoExpHoy (P33) y (v82) sin la ventana de las 10:30 del Plan 35');
   }
   // el módulo entero carga; apagado no hay pestaña ni barra ni reloj del motor
-  const M = C.cargarModuloEntero({ src: './app/main.js?v=82' });
+  const M = C.cargarModuloEntero({ src: './app/main.js?v=83' });
   assert(M.cargo, 'el módulo entero carga', M.error);
   if (M.cargo) {
     igual(['motorComprar', 'motorSalirYa', 'motorAplicar', 'motorRetoma', 'motorYaVendi', 'motorRegistrar', 'motorDesbloqueo', 'motorSesionEtrade', 'motorBorrarSesionEtrade', 'motorTicket'].map(k => typeof M.win.MZ[k]), Array(10).fill('function'), 'window.MZ: las acciones del motor');

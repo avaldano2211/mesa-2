@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-/* Pruebas de las órdenes (E*TRADE y Schwab): construirOrden/construirOrdenSchwab,
-   validarOrden, normalizarRemota (FILLED / CANCELED parcial), etiquetaOrden,
-   textoBotonPreview, la bifurcación preview/place por bróker, filaOrdenDe,
-   propositoDe, semaforoRango y la revisión/envío de Schwab con la identidad o0.
+/* Pruebas de las órdenes (E*TRADE): construirOrden, validarOrden, normalizarRemota
+   (FILLED / CANCELED parcial), etiquetaOrden, textoBotonPreview, filaOrdenDe,
+   propositoDe, semaforoRango y, desde la v83 (Schwab fuera de la app: «saca a
+   thinkorswim porque no lo uso para nada»), que una orden de Schwab ya no se revisa,
+   ni se envía, ni se cancela desde la Mesa.
    Funciones REALES del fuente con dependencias falsas (casa_pruebas.js).
    Uso: node test_ordenes.js mesa-2-app/app/main.js */
 'use strict';
@@ -42,32 +43,11 @@ const f = (x) => Object.assign({ symbol: 'spy ', tipo: 'CALL', accion: 'compra',
   igual(O.clientOrderIdNuevo(0).slice(0, 3), 'mz0', 'lleva el tiempo en base 36');
 }
 
-// ════════════════ 2. construirOrdenSchwab: el Trader API de Schwab (una pierna) ════════════════
+// ════════════════ 2. v83 · Schwab salió de la app: sin constructor ni fila de órdenes de Schwab ════════════════
 {
-  const S = construir(['construirOrdenSchwab', 'osiDe', 'desOsi', 'filaOrdenSchwab', 'clientOrderIdNuevo'], {});
-  const o = S.construirOrdenSchwab(f());
-  igual([o.orderType, o.session, o.duration, o.orderStrategyType, o.complexOrderStrategyType, o.price], ['LIMIT', 'NORMAL', 'GOOD_TILL_CANCEL', 'SINGLE', 'NONE', '3.30'], 'LIMIT GTC: precio como TEXTO con 2 decimales, duración GOOD_TILL_CANCEL');
-  const leg = o.orderLegCollection[0];
-  igual([leg.instruction, leg.quantity, leg.instrument], ['BUY_TO_OPEN', 2, { symbol: 'SPY   260926C00769000', assetType: 'OPTION' }], 'la pierna: BUY_TO_OPEN del OSI del contrato');
-  igual(S.osiDe('spy', '2026-09-26', 769, 'CALL'), 'SPY   260926C00769000', 'OSI: símbolo a 6, yymmdd, C/P y strike × 1000 a 8 dígitos');
-  igual(S.osiDe('NVDA', '2026-10-03', 180.5, 'PUT'), 'NVDA  261003P00180500', 'un strike con medio dólar');
-  igual(S.desOsi('NVDA  261003P00180500'), { symbol: 'NVDA', expiracion: '2026-10-03', strike: 180.5, direccion: 'PUT' }, 'desOsi deshace osiDe');
-  igual(S.desOsi(S.osiDe('SPY', '2026-09-26', 769, 'CALL')).strike, 769, 'ida y vuelta');
-  igual(S.desOsi('rarísimo'), null, 'un OSI mal formado → null');
-  igual(S.construirOrdenSchwab(f({ accion: 'venta' })).orderLegCollection[0].instruction, 'SELL_TO_CLOSE', 'venta = SELL_TO_CLOSE');
-  igual(S.construirOrdenSchwab(f({ orderTerm: 'DAY' })).duration, 'DAY', 'DAY = DAY');
-  const eq = S.construirOrdenSchwab(f({ tipo: 'EQ' }));
-  igual([eq.orderLegCollection[0].instruction, eq.orderLegCollection[0].instrument, 'complexOrderStrategyType' in eq], ['BUY', { symbol: 'SPY', assetType: 'EQUITY' }, false], 'una acción: BUY/SELL, EQUITY y sin complexOrderStrategyType');
-  const tr = S.construirOrdenSchwab(f({ priceType: 'TRAILING_STOP_PRCT', offsetValue: '15', limitPrice: '' }));
-  igual([tr.orderType, tr.stopPriceLinkBasis, tr.stopPriceLinkType, tr.stopPriceOffset, 'price' in tr], ['TRAILING_STOP', 'MARK', 'PERCENT', 15, false], 'trailing stop: TRAILING_STOP en % sobre el MARK');
-  igual(S.construirOrdenSchwab(f({ priceType: 'STOP', stopPrice: '2.5', limitPrice: '' })).stopPrice, '2.50', 'STOP: stopPrice como texto');
-  const fila = S.filaOrdenSchwab(f(), o, { proposito: 'entrada' });
-  igual([fila.broker, fila.client_order_id, fila.symbol, fila.security_type, fila.direccion, fila.strike, fila.expiracion, fila.accion, fila.cantidad, fila.price_type, fila.limit_price, fila.order_term, fila.proposito],
-    ['schwab', 'mzprueba1', 'SPY', 'OPTN', 'CALL', 769, '2026-09-26', 'BUY_OPEN', 2, 'LIMIT', 3.3, 'GOOD_UNTIL_CANCEL', 'entrada'], 'la fila de Schwab usa el MISMO vocabulario que E*TRADE (BUY_OPEN, GOOD_UNTIL_CANCEL) para que el resto de la app no distinga brókeres');
-  igual(S.filaOrdenSchwab(f({ accion: 'venta' }), S.construirOrdenSchwab(f({ accion: 'venta' })), {}).accion, 'SELL_CLOSE', 'venta → SELL_CLOSE');
-  const filaEq = S.filaOrdenSchwab(f({ tipo: 'EQ' }), eq, {});
-  igual([filaEq.security_type, filaEq.direccion, filaEq.strike, filaEq.expiracion, filaEq.accion], ['EQ', null, null, null, 'BUY'], 'acción: EQ sin dirección, strike ni expiración');
-  igual(S.filaOrdenSchwab(f({ priceType: 'TRAILING_STOP_PRCT', offsetValue: '15', limitPrice: '' }), tr, {}).offset_value, 15, 'el trailing viaja en offset_value');
+  igual(['construirOrdenSchwab', 'filaOrdenSchwab', 'ordenPreviewSchwab', 'ordenPlaceSchwab', 'cancelarOrdenSchwab', 'resumenPreviewSchwab', 'swMensajeError', 'swPost', 'swRead', 'swCreds']
+    .filter(n => new RegExp('\\nfunction ' + n + '\\(|\\nasync function ' + n + '\\(').test(FUENTE)), [], '(v83) ninguna función de órdenes ni de sesión de Schwab');
+  assert(!/\/schwab\//.test(FUENTE), '(v83) ninguna ruta /schwab/… del proxy');
 }
 
 // ════════════════ 3. validarOrden ════════════════
@@ -111,22 +91,8 @@ const f = (x) => Object.assign({ symbol: 'spy ', tipo: 'CALL', accion: 'compra',
   igual(N.normalizarRemota('etrade', { OrderDetail: { status: 'OPEN', Instrument: { filledQuantity: 0 } } }).st, 'OPEN', 'OrderDetail e Instrument como objeto suelto también se leen');
   assert(/^\d{4}-\d{2}-\d{2}T/.test(N.normalizarRemota('etrade', et('EXECUTED', [{ filledQuantity: 1, averageExecutionPrice: 1 }])).ejecutadaAt), 'sin executedTime se usa AHORA como hora de ejecución');
   igual([N.estadoLocalDe('executed'), N.estadoLocalDe('CANCELLED'), N.estadoLocalDe('OPEN'), N.estadoLocalDe(null)], ['ejecutada', 'cancelada', null, null], 'estadoLocalDe: mapa E*TRADE → local, null = sigue activa');
-  // Schwab
-  const sw = (status, legs, extra) => Object.assign({ status, orderActivityCollection: legs ? [{ executionLegs: legs }] : [] }, extra || {});
-  const s1 = N.normalizarRemota('schwab', sw('FILLED', [{ quantity: 1, price: 2.0 }, { quantity: 1, price: 2.2 }], { closeTime: '2026-09-24T14:05:00.000+0000' }));
-  igual([s1.nuevo, s1.qty, s1.fill, s1.ejecutadaAt], ['ejecutada', 2, 2.1, '2026-09-24T14:05:00.000Z'], 'Schwab FILLED: ejecutada, cantidad sumada, precio ponderado, closeTime');
-  const s2 = N.normalizarRemota('schwab', sw('WORKING', [{ quantity: 1, price: 2.0 }], { quantity: 3 }));
-  igual([s2.nuevo, s2.vivo, s2.qty], [null, 'PARTIAL', 1], 'Schwab no tiene PARTIAL: WORKING con fills se presenta como PARCIAL');
-  igual(N.normalizarRemota('schwab', sw('WORKING', [])).vivo, 'WORKING', 'WORKING sin fills = WORKING');
-  const s3 = N.normalizarRemota('schwab', sw('CANCELED', [{ quantity: 2, price: 2.0 }], { quantity: 5 }));
-  igual([s3.nuevo, s3.parcial], ['ejecutada', { llenados: 2, pedidos: 5, final: 'CANCELED' }], 'Schwab CANCELED con fills = ejecución parcial');
-  igual(N.normalizarRemota('schwab', sw('CANCELED', [])).nuevo, 'cancelada', 'CANCELED sin fills = cancelada');
-  igual(N.normalizarRemota('schwab', sw('REPLACED', [])).nuevo, 'cancelada', 'REPLACED (reemplazada desde Schwab) = cancelada para la Mesa');
-  igual(N.normalizarRemota('schwab', sw('EXPIRED', [])).nuevo, 'expirada', 'EXPIRED = expirada');
-  igual(N.normalizarRemota('schwab', sw('REJECTED', [])).nuevo, 'rechazada', 'REJECTED = rechazada');
-  igual(N.normalizarRemota('schwab', sw('PENDING_CANCEL', [])).vivo, 'CANCEL_REQUESTED', 'PENDING_CANCEL se normaliza a CANCEL_REQUESTED (la etiqueta CANCELANDO es la misma)');
-  igual(N.normalizarRemota('schwab', sw('FILLED', null, { filledQuantity: 2, price: 1.9 })).fill, 1.9, 'sin executionLegs: filledQuantity y price de la orden');
-  assert(/^\d{4}-\d{2}-\d{2}T/.test(N.normalizarRemota('schwab', sw('FILLED', [{ quantity: 1, price: 1 }], { closeTime: 'no es fecha' })).ejecutadaAt), 'una fecha ilegible de Schwab no revienta: ahora');
+  // v83: la rama de Schwab salió (sus órdenes ya no se vigilan); normalizarRemota es solo de E*TRADE
+  assert(!/schwab/i.test(C.extraer('normalizarRemota').split('\n').slice(1).join('\n')), '(v83) normalizarRemota sin rama de Schwab');
 }
 
 // ════════════════ 5. etiquetaOrden y textoBotonPreview ════════════════
@@ -134,13 +100,13 @@ const f = (x) => Object.assign({ symbol: 'spy ', tipo: 'CALL', accion: 'compra',
   const E = construir(['etiquetaOrden', 'textoBotonPreview'], {});
   igual(E.etiquetaOrden({ estado: 'enviada' }), 'ACTIVA', 'enviada sin detalle = ACTIVA');
   igual(E.etiquetaOrden({ estado: 'enviada', respuesta: { _vivo: { status: 'CANCEL_REQUESTED' } } }), 'CANCELANDO', 'con cancelación pedida = CANCELANDO');
-  igual(E.etiquetaOrden({ estado: 'enviada', respuesta: { _vivo: { status: 'PENDING_CANCEL' } } }), 'CANCELANDO', 'PENDING_CANCEL (Schwab) también CANCELANDO');
+  igual(E.etiquetaOrden({ estado: 'enviada', respuesta: { _vivo: { status: 'PENDING_CANCEL' } } }), 'CANCELANDO', 'PENDING_CANCEL (de una fila vieja de Schwab) también CANCELANDO');
   igual(E.etiquetaOrden({ estado: 'enviada', respuesta: { _vivo: { status: 'PARTIAL' } } }), 'PARCIAL', 'llenada en parte = PARCIAL');
   igual(E.etiquetaOrden({ estado: 'enviada', respuesta: { _etrade: { OrderDetail: [{ status: 'CANCEL_REQUESTED' }] } } }), 'CANCELANDO', 'el detalle sincronizado de E*TRADE también vale');
   igual(E.etiquetaOrden({ estado: 'enviada', respuesta: { _vivo: { status: 'OPEN' }, _etrade: { OrderDetail: [{ status: 'CANCEL_REQUESTED' }] } } }), 'ACTIVA', 'y el estado vivo más reciente manda sobre el detalle viejo');
   igual(E.etiquetaOrden({ estado: 'error' }), 'VERIFICA', 'sin respuesta clara = VERIFICA (jamás inventar éxito)');
   igual([E.etiquetaOrden({ estado: 'ejecutada' }), E.etiquetaOrden({ estado: 'preview' }), E.etiquetaOrden({})], ['EJECUTADA', 'PREVIEW', ''], 'los demás estados en mayúsculas');
-  igual([E.textoBotonPreview('schwab'), E.textoBotonPreview('etrade'), E.textoBotonPreview(undefined)], ['Revisar orden', 'Vista previa en E*TRADE', 'Vista previa en E*TRADE'], 'el botón dice «Revisar orden» en Schwab (no hay vista previa del bróker) y «Vista previa en E*TRADE» si no');
+  igual([E.textoBotonPreview('schwab'), E.textoBotonPreview('etrade'), E.textoBotonPreview(undefined)], ['Vista previa en E*TRADE', 'Vista previa en E*TRADE', 'Vista previa en E*TRADE'], '(v83) el botón siempre es el de E*TRADE (sin «Revisar orden» de Schwab)');
 }
 
 // ════════════════ 6. filaOrdenDe, propositoDe, semaforoRango, totales y presupuesto ════════════════
@@ -168,31 +134,21 @@ const f = (x) => Object.assign({ symbol: 'spy ', tipo: 'CALL', accion: 'compra',
   igual([F.mensajeError({ status: 400, data: { Error: { message: 'Insufficient funds' } } }), F.mensajeError({ status: 403, data: { error: 'no permitido' } })], ['Insufficient funds', 'no permitido'], 'y el texto literal de E*TRADE o del proxy cuando lo hay');
 }
 
-// ════════════════ 7. resumenPreviewSchwab y swMensajeError ════════════════
-{
-  const R = construir(['resumenPreviewSchwab', 'swMensajeError'], {}, { consts: ['num2'] });
-  igual(R.resumenPreviewSchwab(null), { valor: null, comision: null, rechazos: [], avisos: [] }, 'sin respuesta: todo vacío');
-  const P = { orderStrategy: { orderBalance: { orderValue: 660, projectedCommission: 1.3 }, orderValidationResult: { rejects: [{ message: 'Insufficient buying power' }], warns: [{ activityMessage: 'Mercado cerrado' }], alerts: ['texto suelto'] } } };
-  igual(R.resumenPreviewSchwab(P), { valor: 660, comision: 1.3, rechazos: ['Insufficient buying power'], avisos: ['Mercado cerrado', 'texto suelto'] }, 'lee valor, comisión, rechazos y avisos (forma tolerante)');
-  igual(R.resumenPreviewSchwab({ orderBalance: { orderValue: 10 }, commissionAndFee: { commission: { commissionLegs: [{ commissionValues: [{ value: 0.65 }, { value: 0.65 }] }] } } }).comision, 1.3, 'sin projectedCommission se suman las patas de commissionAndFee');
-  igual([R.swMensajeError({ data: { error: 'proxy' } }), R.swMensajeError({ data: { message: 'schwab dice' } }), R.swMensajeError({ data: { errors: [{ title: 'A' }, { detail: 'B' }] } }), R.swMensajeError({ data: {} }), R.swMensajeError(null), R.swMensajeError({ data: 'texto' })],
-    ['proxy', 'schwab dice', 'A · B', null, null, null], 'swMensajeError: {error} del proxy, {message} o {errors[]} de Schwab; si no, null');
-}
-
-// ════════════════ 8. la bifurcación por bróker en el fuente y la tarjeta ════════════════
+// ════════════════ 8. v83 · una orden de Schwab no va a ningún lado; la tarjeta ════════════════
 {
   const prev = C.extraer('ordenPreview'), place = C.extraer('ordenPlace');
-  assert(/if \(\(_ord\.broker \|\| 'etrade'\) === 'schwab'\) return ordenPreviewSchwab\(f, av, err, btn\);/.test(prev), 'ordenPreview bifurca a ordenPreviewSchwab(f, av, err, btn) DESPUÉS de validar y de los avisos');
-  assert(prev.indexOf('validarOrden(f)') < prev.indexOf('ordenPreviewSchwab(') && prev.indexOf('requiereOverride(av)') < prev.indexOf('ordenPreviewSchwab('), 'la validación y el override van antes de la bifurcación (valen para los dos brókeres)');
-  assert(/if \(\(_ord\.broker \|\| 'etrade'\) === 'schwab'\) return ordenPlaceSchwab\(err, b, o0\);/.test(place), 'ordenPlace bifurca a ordenPlaceSchwab(err, b, o0) con el MISMO formulario o0');
-  assert(place.indexOf('pedirPin()') < place.indexOf('ordenPlaceSchwab('), 'el PIN se pide ANTES de la bifurcación: Schwab también pasa por el PIN');
-  assert(place.indexOf('if (_ord !== o0) return;') > place.indexOf('pedirPin()') && place.indexOf('if (_ord !== o0) return;') < place.indexOf('ordenPlaceSchwab('), 'y tras el PIN se comprueba la identidad del formulario antes de enviar por cualquier bróker');
+  assert(/if \(\(_ord\.broker \|\| 'etrade'\) === 'schwab'\) \{ err\.textContent = 'Schwab ya no se opera desde la Mesa: esta orden no se envía a ningún bróker\.'; return; \}/.test(prev), '(v83) ordenPreview: una orden con bróker Schwab corta con su aviso');
+  assert(prev.indexOf('validarOrden(f)') < prev.indexOf("=== 'schwab'") && prev.indexOf("=== 'schwab'") < prev.indexOf('etCreds()'), '(v83) …tras validar y antes de tocar E*TRADE');
+  assert(/if \(\(_ord\.broker \|\| 'etrade'\) === 'schwab'\) \{ err\.textContent = 'Schwab ya no se opera desde la Mesa: no se envió nada\.'; return; \}/.test(place) && place.indexOf("=== 'schwab'") < place.indexOf("etPost("), '(v83) ordenPlace: una orden de Schwab no se envía (antes de cualquier POST)');
+  assert(place.indexOf('pedirPin()') < place.indexOf('etPost(') && place.indexOf('if (_ord !== o0) return;') > place.indexOf('pedirPin()') && place.indexOf('if (_ord !== o0) return;') < place.indexOf('etPost('), 'el PIN y la identidad del formulario van ANTES del envío');
+  assert(/if \(broker === 'schwab'\) \{ toast\('Schwab ya no se opera desde la Mesa: cancélala en Schwab\.'\); return false; \}/.test(C.extraer('cancelarOrden')), '(v83) cancelarOrden: una de Schwab no se cancela desde la Mesa');
   const T = construir(['tarjetaOrden', 'etiquetaOrden', 'planCongelado', 'gtcLimite', 'fmtFechaNY'], { esc, BROKER_NOMBRE });
   const o = { id: 3, estado: 'enviada', broker: 'schwab', symbol: 'NVDA', direccion: 'CALL', strike: 180, expiracion: '2026-10-03', accion: 'BUY_OPEN', cantidad: 2, price_type: 'LIMIT', limit_price: 2.1, order_term: 'GOOD_UNTIL_CANCEL', proposito: 'entrada', orden_id_ext: '999', creado_at: '2026-09-24T14:00:00Z', preview: { _mz: { plan_pct: 10, stop_pct: 20, gtc_auto: true } }, overrides: ['Antes de las 10:30 ET'] };
   const h = T.tarjetaOrden(o);
-  assert(/chip c-vig">ACTIVA/.test(h) && /chip c-esp">Charles Schwab/.test(h), 'la tarjeta dice ACTIVA y el bróker cuando no es E*TRADE', h.slice(0, 200));
+  assert(/chip c-vig">ACTIVA/.test(h) && /chip c-esp">Charles Schwab/.test(h), 'la tarjeta (historia) dice ACTIVA y el bróker cuando no es E*TRADE', h.slice(0, 200));
   assert(/NVDA CALL 180 · 03 oct/.test(h) && /BUY_OPEN ×2/.test(h) && /entrada · límite \$2\.10 · GTC · #999/.test(h), 'contrato, acción, propósito, precio, término y número del bróker');
-  assert(/MZ\.cancelarOrden\(3, '999', 'schwab'\)/.test(h), 'el botón Cancelar lleva el bróker');
+  assert(!/MZ\.cancelarOrden\(/.test(h), '(v83) una orden vieja de Schwab ya no ofrece Cancelar (se cancela en Schwab)');
+  assert(/MZ\.cancelarOrden\(3, '999', 'etrade'\)/.test(T.tarjetaOrden({ ...o, broker: 'etrade' })), 'el botón Cancelar de E*TRADE lleva el bróker');
   assert(/ENVÍA sola la venta GTC \+10% \(≈ \$2\.33\)/.test(h), 'una compra activa anuncia la GTC automática con el plan CONGELADO en la orden (10%)');
   assert(/override: Antes de las 10:30 ET/.test(h), 'y los overrides quedan a la vista');
   assert(/te abre la venta GTC \+35%/.test(T.tarjetaOrden({ ...o, broker: 'etrade', preview: { _mz: { gtc_auto: false } } })), 'con la casilla apagada: «te abre» (no envía), y sin anotación de plan = 35%');
@@ -201,95 +157,25 @@ const f = (x) => Object.assign({ symbol: 'spy ', tipo: 'CALL', accion: 'compra',
   assert(!/Cancelar</.test(T.tarjetaOrden({ ...o, orden_id_ext: null })), 'sin número del bróker no hay botón Cancelar');
 }
 
-// ════════════════ 9. ordenPreviewSchwab y ordenPlaceSchwab con la identidad o0 ════════════════
-function armarSchwab(E) {
-  E = Object.assign({ creds: { token: 't' }, vencido: false, uid: 'u1', num: '12345678', preview: { status: 200, data: { orderStrategy: { orderBalance: { orderValue: 660, projectedCommission: 1.3 }, orderValidationResult: {} } } },
-    place: { status: 200, data: { orderId: 4242 } }, armado: true }, E || {});
-  const reg = { err: nodo(), btn: nodo({ tagName: 'BUTTON' }), posts: [], inserts: [], updates: [], pintadas: [], bloqueos: [], toasts: [], cerrados: 0, rutas: 0, alerts: [] };
-  const nodos = { '#oErr': reg.err, '#oBtnPrev': reg.btn, '#oBtnPlace': reg.btn, '#oGtcAuto': { checked: false } };
-  const sb = sbFalso((tabla, cadena) => {
-    if (cadena[0][0] === 'insert') { reg.inserts.push(cadena[0][1][0]); return { data: { id: 300 + reg.inserts.length }, error: null }; }
-    if (cadena[0][0] === 'update') { reg.updates.push([cadena[0][1][0].estado, cadena[1][1][1], cadena[0][1][0]]); return { error: null }; }
-    return { data: [], error: null };
-  });
-  const deps = { $: (s) => nodos[s] || null, swCreds: () => E.creds, swVencido: () => E.vencido, sesionActiva: E.uid ? { user: { id: E.uid } } : null,
-    pintarArmadoOrden: () => {}, planActivo: () => ({ id: 'PLAN_10', gtcPct: 10, stopPct: 20 }), swCuenta: async () => 'HASH1', localStorage: localStorageFalso({ mz_sw_num: E.num }),
-    swPost: async (p, body) => { reg.posts.push([p, body]); if (E.durante) E.durante(p); if (E.excepcion) throw new Error(E.excepcion); return p.endsWith('preview') ? E.preview : E.place; },
-    sb, pintarPreviewOrden: (P) => reg.pintadas.push(P), bloquearFormOrden: (v) => reg.bloqueos.push(v), toast: (t) => reg.toasts.push(t), cerrarOrden: () => reg.cerrados++, ruta: () => reg.rutas++, alert: (t) => reg.alerts.push(t),
-    armadoHasta: () => (E.armado ? Date.now() + 60000 : 0), pedirPin: async () => true, etCreds: () => null, etPost: async () => { throw new Error('no debería ir por E*TRADE'); }, mensajeError: () => null, etError: () => null };
-  const M = construir(['ordenPreviewSchwab', 'ordenPlaceSchwab', 'ordenPlace', 'propositoDe', 'construirOrdenSchwab', 'osiDe', 'semaforoRango', 'rangoValido', 'rangoDeCtx', 'normSimboloSenal', 'filaOrdenSchwab', 'clientOrderIdNuevo',
-    'swMensajeError', 'resumenPreviewSchwab', 'totalOrden', 'recortarJson', 'textoBotonPreview'], deps,
-    { consts: ['PREVIEW_SEG', 'SW_K', 'mascaraCuenta', 'num2'], prefijo: 'let _ord = null; let _escriturasBroker = 0; function __setOrd(v) { _ord = v; }', extras: ['__setOrd'] });
-  const formulario = (x) => Object.assign({ pre: { proposito: 'entrada' }, broker: 'schwab', ctx: { rangos: { SPY: { lo: 200, hi: 400 } }, plan: null }, avisos: [], orden: null, previewIds: null, filaId: null, caduca: 0 }, x || {});
-  return { M, reg, E, formulario };
+// ════════════════ 9. v83 · ordenPlace con un formulario de Schwab: nada sale hacia ningún bróker ════════════════
+function armar(E) {
+  E = Object.assign({ armado: true }, E || {});
+  const reg = { err: nodo(), btn: nodo({ tagName: 'BUTTON' }), posts: [], updates: [] };
+  const nodos = { '#oErr': reg.err, '#oBtnPlace': reg.btn };
+  const sb = sbFalso((tabla, cadena) => { if (cadena[0][0] === 'update') reg.updates.push(cadena[0][1][0]); return { data: [], error: null }; });
+  const deps = { $: (s) => nodos[s] || null, sesionActiva: { user: { id: 'u1' } }, sb, armadoHasta: () => (E.armado ? Date.now() + 60000 : 0), pedirPin: async () => true,
+    etCreds: () => ({ token: 't' }), etPost: async (cr, p, body) => { reg.posts.push([p, body]); return { status: 200, data: {} }; }, swPost: async (p, body) => { reg.posts.push([p, body]); return { status: 200, data: {} }; },
+    mensajeError: () => null, etError: () => null, toast: () => {}, cerrarOrden: () => {}, ruta: () => {}, alert: () => {}, bloquearFormOrden: () => {} };
+  const M = construir(['ordenPlace'], deps, { prefijo: 'let _ord = null; let _escriturasBroker = 0; function __setOrd(v) { _ord = v; }', extras: ['__setOrd'] });
+  return { M, reg };
 }
 (async () => {
   {
-    const { M, reg, formulario } = armarSchwab();
-    const A = formulario(); M.__setOrd(A);
-    await M.ordenPreviewSchwab(f(), [], reg.err, reg.btn);
-    igual([reg.posts.length, reg.posts[0][0], reg.posts[0][1].hash, reg.posts[0][1].orden.orderLegCollection[0].instruction], [1, '/schwab/orden/preview', 'HASH1', 'BUY_TO_OPEN'], 'la revisión pide la vista previa REAL de Schwab (previewOrder) con el hash de la cuenta');
-    igual([reg.inserts[0].estado, reg.inserts[0].broker, reg.inserts[0].accion, reg.inserts[0].user_id, reg.inserts[0].preview._mz.local, reg.inserts[0].preview._mz.plan_pct, reg.inserts[0].preview._mz.stop_pct], ['preview', 'schwab', 'BUY_OPEN', 'u1', false, 10, 20], 'la fila preview lleva el vocabulario de la Mesa, local:false (hubo vista previa de Schwab) y el plan CONGELADO (10/20)');
-    igual([A.filaId, A.previewIds, A.accountIdKey, A.estadoFila], [301, [{ local: false, schwab: true }], 'HASH1', 'preview'], 'el formulario queda listo para enviar, con el mismo reloj de 3 min');
-    assert(A.caduca > Date.now() + 170000 && A.caduca <= Date.now() + 180000, 'la revisión caduca a los 3 min (PREVIEW_SEG)');
-    const P = reg.pintadas[0];
-    igual([P._local, P.estimatedTotalAmount, P.estimatedCommission], [false, 660, 1.3], 'se pinta el costo y la comisión que dio Schwab');
-    assert(/entra directo a tu cuenta de Schwab 12\*\*\*678 \(SPY   260926C00769000\)/.test(P.Order[0].messages.Message[0].description), 'el mensaje dice que al tocar Enviar entra DIRECTO a la cuenta (enmascarada) y el contrato', P.Order[0].messages.Message[0].description);
-    igual([reg.bloqueos, reg.btn.textContent], [[true], 'Revisar orden'], 'formulario bloqueado y botón de Schwab');
-  }
-  {
-    const { M, reg, formulario, E } = armarSchwab();
-    const A = formulario(), B = formulario({ pre: { proposito: 'salida_corte' } }); M.__setOrd(A);
-    E.durante = () => M.__setOrd(B);
-    await M.ordenPreviewSchwab(f(), [], reg.err, reg.btn);
-    igual([A.previewIds, B.previewIds, reg.updates], [null, null, [['expirada', 301, { estado: 'expirada' }]]], 'la revisión que volvió tarde no se guarda en ningún formulario y su fila queda expirada');
-    igual([reg.pintadas.length, reg.bloqueos.length], [0, 0], 'ni se pinta ni se bloquea el ajeno');
-  }
-  { const { M, reg, formulario } = armarSchwab({ preview: { status: 400, data: { message: 'Invalid strike' } } }); M.__setOrd(formulario()); await M.ordenPreviewSchwab(f(), [], reg.err, reg.btn);
-    igual([reg.inserts[0].estado, reg.err.textContent], ['rechazada', 'Schwab rechazó la orden en la revisión: Invalid strike'], 'Schwab rechaza en la revisión (400 con message): rechazada, con su motivo'); }
-  { const { M, reg, formulario } = armarSchwab({ preview: { status: 200, data: { orderStrategy: { orderValidationResult: { rejects: [{ message: 'Insufficient buying power' }] } } } } }); M.__setOrd(formulario()); await M.ordenPreviewSchwab(f(), [], reg.err, reg.btn);
-    igual([reg.inserts[0].estado, reg.err.textContent], ['rechazada', 'Schwab rechazó la orden en la revisión: Insufficient buying power'], 'un 200 con rejects también es un rechazo'); }
-  {
-    const { M, reg, formulario } = armarSchwab({ preview: { status: 502, data: {} } }); const A = formulario(); M.__setOrd(A);
-    await M.ordenPreviewSchwab(f(), [], reg.err, reg.btn);
-    igual([reg.inserts[0].estado, reg.inserts[0].preview._mz.local, A.previewIds], ['preview', true, [{ local: true, schwab: false }]], 'si Schwab no da vista previa (5xx) la revisión es LOCAL y queda dicho');
-    assert(reg.pintadas[0]._local === true && reg.pintadas[0].estimatedTotalAmount === 660 && reg.pintadas[0].Order[0].messages.Message.some(m => /revisión local/.test(m.description)), 'se pinta el total calculado aquí (2 × 3.30 × 100) y se avisa de que es revisión local');
-  }
-  { const { M, reg, formulario } = armarSchwab({ preview: { status: 401, data: { error: 'login semanal de Schwab caducado' } } }); M.__setOrd(formulario()); await M.ordenPreviewSchwab(f(), [], reg.err, reg.btn);
-    assert(/La sesión de Schwab caducó/.test(reg.err.textContent) && reg.inserts.length === 0, 'un 401 es problema de login: no se anota nada'); }
-  { const { M, reg, formulario } = armarSchwab({ creds: null }); M.__setOrd(formulario()); await M.ordenPreviewSchwab(f(), [], reg.err, reg.btn); assert(/Conecta Schwab primero/.test(reg.err.textContent) && reg.posts.length === 0, 'sin credenciales de Schwab: conectar'); }
-  { const { M, reg, formulario } = armarSchwab({ vencido: true }); M.__setOrd(formulario()); await M.ordenPreviewSchwab(f(), [], reg.err, reg.btn); assert(/login semanal de Schwab caducó/.test(reg.err.textContent), 'login semanal caducado: reconectar'); }
-  { const { M, reg, formulario } = armarSchwab({ uid: null }); M.__setOrd(formulario()); await M.ordenPreviewSchwab(f(), [], reg.err, reg.btn); assert(/Sin sesión/.test(reg.err.textContent), 'sin sesión de la Mesa no se revisa'); }
-  { const { M, reg, formulario } = armarSchwab({ excepcion: 'No pude contactar el proxy (¿Funnel activo?).' }); M.__setOrd(formulario()); await M.ordenPreviewSchwab(f(), [], reg.err, reg.btn);
-    assert(/No pude contactar el proxy/.test(reg.err.textContent) && reg.inserts.length === 0, 'proxy caído en la revisión: se dice y no se anota nada'); }
-  // envío
-  const listo = (x) => Object.assign({ pre: { proposito: 'entrada' }, broker: 'schwab', orden: { orderType: 'LIMIT' }, previewIds: [{ schwab: true }], filaId: 301, accountIdKey: 'HASH1', caduca: Date.now() + 120000, estadoFila: 'preview', timer: null }, x || {});
-  {
-    const { M, reg } = armarSchwab(); const A = listo(); M.__setOrd(A);
+    const { M, reg } = armar();
+    const A = { pre: { proposito: 'entrada' }, broker: 'schwab', orden: { orderType: 'LIMIT' }, previewIds: [{ schwab: true }], filaId: 301, accountIdKey: 'HASH1', caduca: Date.now() + 60000 };
+    M.__setOrd(A);
     await M.ordenPlace();
-    igual([reg.posts.length, reg.posts[0][0], reg.posts[0][1].hash], [1, '/schwab/orden/place', 'HASH1'], 'ordenPlace con Schwab envía por /schwab/orden/place (vía ordenPlaceSchwab)');
-    igual([reg.updates[0][0], reg.updates[0][1], reg.updates[0][2].orden_id_ext, A.estadoFila, reg.cerrados, reg.rutas, A.enviando], ['enviada', 301, '4242', 'enviada', 1, 1, false], 'enviada con el orderId de Schwab, se cierra el formulario y se redibuja');
-    assert(/Orden enviada a Schwab/.test(reg.toasts[0]), 'y se confirma');
+    igual([reg.posts.length, reg.updates.length, reg.err.textContent], [0, 0, 'Schwab ya no se opera desde la Mesa: no se envió nada.'], '(v83) un formulario de Schwab (p. ej. abierto antes de actualizar): ni un POST, nada anotado, y se dice');
   }
-  {
-    const { M, reg, E } = armarSchwab(); const A = listo(), B = listo({ filaId: 302 }); M.__setOrd(A);
-    E.durante = (p) => { if (p.endsWith('place')) M.__setOrd(B); };
-    await M.ordenPlace();
-    igual([reg.updates[0][1], reg.cerrados, B.estadoFila], [301, 0, 'preview'], 'si el formulario cambió mientras Schwab contestaba, se anota en la fila de o0 y no se cierra el ajeno');
-  }
-  { const { M, reg } = armarSchwab({ place: { status: 400, data: { message: 'Order rejected by Schwab' } } }); const A = listo(); M.__setOrd(A); await M.ordenPlace();
-    igual([reg.updates[0][0], reg.err.textContent, A.indeterminado], ['rechazada', 'Order rejected by Schwab', undefined], 'habló Schwab (400 con message): rechazada'); }
-  { const { M, reg } = armarSchwab({ place: { status: 403, data: { error: 'ordenes desactivadas' } } }); M.__setOrd(listo()); await M.ordenPlace();
-    igual(reg.updates[0][0], 'rechazada', 'el proxy la paró ANTES (403 con {error}): rechazada'); }
-  { const { M, reg } = armarSchwab({ place: { status: 500, data: {} } }); const A = listo(); M.__setOrd(A); await M.ordenPlace();
-    igual([reg.updates[0][0], A.indeterminado, reg.btn.textContent], ['error', true, 'Verifica en Schwab'], 'un 5xx en el envío: indeterminado, jamás «rechazada»');
-    assert(/Verifica en Schwab si la orden entró ANTES de reintentar/.test(reg.err.textContent), 'y se exige verificar en Schwab'); }
-  { const { M, reg } = armarSchwab({ place: { status: 200, data: {} } }); const A = listo(); M.__setOrd(A); await M.ordenPlace();
-    igual([reg.updates[0][0], A.indeterminado], ['error', true], 'un 200 sin orderId no es un éxito: indeterminado'); }
-  { const { M, reg } = armarSchwab({ place: { status: 401, data: { error: 'login semanal de Schwab caducado' } } }); const A = listo(); M.__setOrd(A); await M.ordenPlace();
-    assert(/La sesión de Schwab caducó/.test(reg.err.textContent) && reg.updates.length === 0 && !A.indeterminado, 'un 401 al enviar: se dice, sin anotar ni marcar indeterminado (Schwab no la recibió)'); }
-  { const { M, reg } = armarSchwab({ excepcion: 'No pude contactar el proxy (¿Funnel activo?).' }); const A = listo(); M.__setOrd(A); await M.ordenPlace();
-    igual([reg.updates[0][0], A.indeterminado], ['error', true], 'sin respuesta del proxy al enviar: indeterminado'); }
-
   C.resumen();
 })().catch(e => { console.log('FALLA: excepción inesperada → ' + (e && e.stack || e)); process.exit(1); });

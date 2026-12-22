@@ -127,6 +127,16 @@ if (typeof K.emparejarFillsSchwab === 'function') {
       igual(leer([vieja])[0].cerrada_at, fila.cerrada_at, exp + ': la fila vieja (20:00Z) se relee en el MISMO instante que escribe hoy la app (' + fila.cerrada_at + ')');
     }
   }
+} else {
+  // v83: Schwab salió de la app: ya no se escriben «>venc» nuevas (emparejarFillsSchwab se quitó). Lo guardado se sigue
+  // releyendo en el instante que escribía la v65 rev6: las 16:30 ET del día de la expiración.
+  assert(!/\nfunction emparejarFillsSchwab\(/.test(FUENTE), '(v83) emparejarFillsSchwab ya no existe: no entran vencimientos nuevos de Schwab');
+  for (const [exp, inst] of [['2026-09-18', '2026-09-18T20:30:00.000Z'], ['2026-12-18', '2026-12-18T21:30:00.000Z']]) {
+    const osi = 'SPY   ' + exp.slice(2).replace(/-/g, '') + 'P00600000';
+    const vieja = { broker: 'schwab', symbol: 'SPY', direccion: 'PUT', strike: 600, expiracion: exp, contratos: 2, prima_fill: 1.5, prima_salida: 0, resultado_usd: -300,
+      estado: 'cerrada', abierta_at: exp + 'T17:00:00+00:00', cerrada_at: exp + 'T20:00:00+00:00', clave_ext: osi + '#c1>venc' + exp };
+    igual(leer([vieja])[0].cerrada_at, inst, exp + ': (v83) la fila vieja (20:00Z) se sigue releyendo a las 16:30 ET (' + inst + ')');
+  }
 }
 
 C.resumen();

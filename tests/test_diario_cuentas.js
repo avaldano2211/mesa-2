@@ -351,7 +351,9 @@ if (D71) {
     const fsSin = quitarCuentas(fsP);
     const A0 = D.emparejarFillsFIFO(fsSin, HOY).abiertos;
     igual(D.seccionAbiertosDiario(A0, [], [], false), D71.seccionAbiertosDiario(R71.abiertos, [], []), 'abiertos sin cuentas = v71 byte a byte (enlace incluido)');
-    igual(ej1, D71.seccionEjecucionesDiario(fsP, 'todos', true, Date.parse('2026-11-09T21:00:00Z')), 'ejecuciones con una sola cuenta = v71 byte a byte');
+    // v83: la única frase que cambia es la nota de Schwab (salió de la app; sus ejecuciones son historia)
+    igual(ej1, D71.seccionEjecucionesDiario(fsP, 'todos', true, Date.parse('2026-11-09T21:00:00Z')).replace('Schwab no manda comisiones en sus órdenes', 'las de Schwab (histórico) llegaron sin comisiones'),
+      'ejecuciones con una sola cuenta = v71 byte a byte (salvo la nota de Schwab, v83)');
   }
   // vistaDiario lo cablea con las cuentas del LIBRO entero
   const vd = extraer('vistaDiario');
@@ -371,19 +373,19 @@ if (D71) {
     FL('schwab', 'compra', 1, 1, '2026-10-27T14:00:00Z', { clave: 's1', creado: '2026-10-27T18:32:48.665399+00:00' }),
     FL('tasty', 'compra', 1, 1, '2026-09-25T14:00:00Z', { clave: 't1', creado: '2026-09-26T11:33:24Z' }),
     FL('moomoo', 'compra', 1, 1, '2026-11-06T14:00:00Z', { clave: 'm1', creado: '2026-11-07T05:44:25Z' })];
-  const cob = D.coberturaFills(fsH, { etrade: 'caducada', schwab: 'sin', tasty: 'worker', moomoo: 'worker' });
+  const cob = D.coberturaFills(fsH, { etrade: 'caducada', tasty: 'worker', moomoo: 'worker' });   // v83: Schwab no tiene sesión que mirar
   igual(cob.map(c => [c.broker, c.ultima, c.ultima_ejec, c.leida_at]), [['etrade', '2026-10-31', '2026-10-30', '2026-11-02T18:50:03.997857+00:00'], ['schwab', '2026-10-27', '2026-10-27', '2026-10-27T18:32:48.665399+00:00'],
     ['tasty', '2026-09-25', '2026-09-25', '2026-09-26T11:33:24Z'], ['moomoo', '2026-11-06', '2026-11-06', '2026-11-07T05:44:25Z']],
     'coberturaFills: ultima_ejec = la última fecha de una EJECUCIÓN (el «Option Expired» del sábado no lo es) y leida_at = el mayor creado_at');
   const h = D.seccionCoberturaDiario(cob, null);
   assert(h.includes('<b>E*TRADE</b> desde <b>2026-10-28</b> · <span style="color:var(--oro)">sin conexión ahora (se muestra lo guardado)</span> · <span class="fresco">última ejecución el 30-oct · leída por última vez el 2-nov 13:50</span>'),
     'E*TRADE caducada: «última ejecución el 30-oct · leída por última vez el 2-nov 13:50» (hora NY, ya en horario de invierno)');
-  assert(h.includes('<b>Charles Schwab (thinkorswim)</b> desde <b>2026-10-27</b> · <span style="color:var(--oro)">sin conexión ahora (se muestra lo guardado)</span> · <span class="fresco">última ejecución el 27-oct · leída por última vez el 27-oct 14:32</span>'),
-    'Schwab sin sesión: «última ejecución el 27-oct · leída por última vez el 27-oct 14:32» (horario de verano)');
+  assert(h.includes('<b>Charles Schwab (histórico)</b> desde <b>2026-10-27</b> <span class="fresco">(ya no se opera desde la Mesa; se muestra lo guardado)</span></span>') && !/thinkorswim/.test(h),
+    '(v83) Schwab: «Charles Schwab (histórico)», lo guardado, sin «sin conexión ahora» ni pedir reconectar', h);
   assert(/<b>tastytrade<\/b> desde <b>2026-09-25<\/b> <span class="fresco">\(la escribe el worker\)<\/span><\/span>/.test(h) && /<b>moomoo<\/b> desde <b>2026-11-06<\/b> <span class="fresco">\(la escribe el worker\)<\/span><\/span>/.test(h),
     'las del worker, como siempre (sin «hasta»)');
   const hOk = D.seccionCoberturaDiario(D.coberturaFills(fsH, { etrade: 'ok', schwab: 'ok', tasty: 'worker', moomoo: 'worker' }), null);
-  assert(!/última ejecución|leída por última vez/.test(hOk), 'con conexión, como siempre: sin «hasta»');
+  assert(!/última ejecución|leída por última vez|Sin sesión aquí/.test(hOk), 'con conexión, como siempre: sin «hasta» (v83: y Schwab, aunque llegue «ok», no pide reconectar)');
   const sinCreado = D.coberturaFills(fsH.map(f => ({ ...f, creado_at: undefined })), { etrade: 'sin' });
   assert(D.seccionCoberturaDiario(sinCreado, null).includes('· <span class="fresco">última ejecución el 30-oct</span>'), 'sin creado_at (una caché vieja), solo la última ejecución: no se inventa la lectura');
   assert(D.seccionCoberturaDiario(D.coberturaFills([], { etrade: 'sin' }), null).includes('<b>E*TRADE</b> sin ejecuciones en el libro todavía · <span style="color:var(--oro)">sin conexión ahora (se muestra lo guardado)</span></span>'),
@@ -394,8 +396,8 @@ if (D71) {
 // ════════════════ 9. versión y módulo entero ════════════════
 {
   const html = fs.readFileSync(path.join(RAIZ, 'index.html'), 'utf8'), sw = fs.readFileSync(path.join(RAIZ, 'sw.js'), 'utf8');
-  assert(/config\.js\?v=82"/.test(html) && /app\/main\.js\?v=82"/.test(html), 'index.html carga config.js?v=82 y app/main.js?v=82');
-  assert(/const VER = 'mesa2-v71';/.test(sw), 'sw.js VER mesa2-v71 (la caché vieja se borra al activarse)');
+  assert(/config\.js\?v=83"/.test(html) && /app\/main\.js\?v=83"/.test(html), 'index.html carga config.js?v=83 y app/main.js?v=83');
+  assert(/const VER = 'mesa2-v72';/.test(sw), 'sw.js VER mesa2-v72 (la caché vieja se borra al activarse)');
   const mod = C.cargarModuloEntero({ src: './app/main.js?v=73', hash: '#/cuentas' });
   assert(mod.cargo, 'main.js entero carga en el DOM de juguete', mod.error);
   if (mod.cargo) {

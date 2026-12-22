@@ -44,7 +44,7 @@ const PURAS = ['esDiaMercadoNY', 'minutoNY', 'plataformaNorm', 'cuentaNorm', 'pl
   'rangoOrdenLista', 'textoRangoOrdenLista', 'bandaDelDia', 'rangoValido',
   // las de la casa que usan (reales)
   'calcNum', 'calcArriba', 'calcLimitStop', 'fmtPrima', 'direccionSenal', 'fechaDiaMes', 'validezSenal', 'valeHastaSenal', 'horaCortaNY', 'horaNY', 'avisoCaducadaHtml'];
-const P = construir(PURAS, { esc, usd }, { consts: ['CIERRES_NYSE', 'PLATAFORMAS_DIA', 'CUENTAS_MOOMOO', 'OPCIONES_PLATAFORMA', 'PLAT_NOMBRE', 'CUENTA_TXT', 'OL_FEE', 'OL_TICK',
+const P = construir(PURAS, { esc, usd }, { consts: ['CIERRES_NYSE', 'PLATAFORMAS_DIA', 'PLATAFORMA_POR_DEFECTO', 'CUENTAS_MOOMOO', 'OPCIONES_PLATAFORMA', 'PLAT_NOMBRE', 'CUENTA_TXT', 'OL_FEE', 'OL_TICK',
   'PLAT_PREGUNTA_DESDE_MIN', 'PLAT_PREGUNTA_HASTA_MIN', 'CALC_TICKS', 'PLANES', 'VALIDEZ_SENAL_MIN', 'MESES_ES_C'] });
 const P10 = P.PLANES.PLAN_10, P35 = P.PLANES.PLAN_35;
 
@@ -102,10 +102,13 @@ const WORKER = [process.env.MESA2_WORKER, path.join(RAIZ, '..', 'wt-w018'), path
     igual(P.saldoPlataforma(filas, 'moomoo', {}), { saldo: 12345.67, at: '2026-12-14T14:50:00Z' }, 'moomoo: la fila de cuenta_snapshots (las dos cuentas sumadas)');
     igual(P.saldoPlataforma(filas, 'etrade', { etrade: { saldo: 9000, at: '2026-12-14T14:58:00Z' } }), { saldo: 9000, at: '2026-12-14T14:58:00Z' }, 'E*TRADE: la lectura viva de este equipo si es más nueva');
     igual(P.saldoPlataforma(filas, 'etrade', { etrade: { saldo: 9000, at: '2026-12-01T14:58:00Z' } }).saldo, 8200, '…y la de la base si la local es más vieja');
-    igual([P.saldoPlataforma(filas, 'schwab', {}), P.saldoPlataforma([], 'moomoo', {}), P.saldoPlataforma(filas, 'tasty', {}), P.saldoPlataforma(null, null, null)], [null, null, null, null], 'saldo 0, sin fila, plataforma que no es de la lista o nada: null');
+    igual([P.saldoPlataforma([{ broker: 'etrade', saldo_neto: 0, capturado_at: '2026-12-14T14:00:00Z' }], 'etrade', {}), P.saldoPlataforma([], 'moomoo', {}), P.saldoPlataforma(filas, 'tasty', {}), P.saldoPlataforma(null, null, null)], [null, null, null, null], 'saldo 0, sin fila, plataforma que no es de la lista o nada: null');
+    // v83 (Schwab fuera de la app): un «schwab» guardado se lee como moomoo; la fila vieja de Schwab en cuenta_snapshots no se usa
+    igual(P.saldoPlataforma(filas, 'schwab', {}), { saldo: 12345.67, at: '2026-12-14T14:50:00Z' }, '(v83) «schwab» guardado = moomoo: el saldo de moomoo, nunca el de Schwab');
     igual(P.textoOrigenContratos({ pct: 35, saldo: { saldo: 12345.67, at: '2026-12-14T14:50:00Z' }, plataforma: 'moomoo', ahoraMs: ahora }), '35 % de $12,346 de moomoo, las dos cuentas', '«35 % de $12,346 de moomoo, las dos cuentas»');
     igual(P.textoOrigenContratos({ pct: 35, saldo: { saldo: 8200, at: '2026-12-11T15:00:00Z' }, plataforma: 'etrade', ahoraMs: ahora }), '35 % de $8,200 de E*TRADE · saldo de hace 3 días', 'un saldo viejo (E*TRADE desconectado): «saldo de hace 3 días»');
-    igual(P.textoOrigenContratos({ pct: 40, saldo: { saldo: 8200, at: '2026-12-13T14:00:00Z' }, plataforma: 'schwab', ahoraMs: ahora }), '40 % de $8,200 de Schwab · saldo de hace 1 día', '«hace 1 día» (singular); el % es el del presupuesto');
+    igual(P.textoOrigenContratos({ pct: 40, saldo: { saldo: 8200, at: '2026-12-13T14:00:00Z' }, plataforma: 'etrade', ahoraMs: ahora }), '40 % de $8,200 de E*TRADE · saldo de hace 1 día', '«hace 1 día» (singular); el % es el del presupuesto');
+    igual(P.textoOrigenContratos({ pct: 40, saldo: { saldo: 8200, at: '2026-12-13T14:00:00Z' }, plataforma: 'schwab', ahoraMs: ahora }), '40 % de $8,200 de moomoo, las dos cuentas · saldo de hace 1 día', '(v83) «schwab» se nombra moomoo');
     igual(P.textoOrigenContratos({ pct: 35, saldo: null, plataforma: 'etrade', ahoraMs: ahora }), 'sin saldo de E*TRADE en la Mesa: 1 contrato', 'sin saldo: 1 y lo dice');
     igual(P.textoOrigenContratos({ pct: 35, saldo: { saldo: 12345.67, at: '2026-12-14T14:50:00Z' }, plataforma: 'moomoo', ahoraMs: ahora, manual: true, auto: 23 }),
       'a mano · el presupuesto: 35 % de $12,346 de moomoo, las dos cuentas = 23', 'tocados con − / +: «a mano» y lo que diría el presupuesto');
@@ -123,17 +126,18 @@ const WORKER = [process.env.MESA2_WORKER, path.join(RAIZ, '..', 'wt-w018'), path
     igual(P.textoCopiarTodo('TSLA 12-dic 355 CALL', 3, pr), 'Comprar 3 TSLA 12-dic 355 CALL · Límite 1.85 · Attached Order → Bracket · Profit Taker 2.06 · Stop Loss 1.48', '«Copiar todo»: los pasos de moomoo (Comprar · Límite · Attached Order → Bracket · Profit Taker · Stop Loss)');
     igual(P.textoCopiarTodo('TSLA 12-dic 355 CALL', 1, pr35), 'Comprar 1 TSLA 12-dic 355 CALL · Límite 1.85 · Attached Order → Profit Taker · Profit Taker 2.52 · sin Stop Loss', 'Plan 35%: solo el Profit Taker');
     igual([P.textoCopiarTodo('', 1, pr), P.textoCopiarTodo('X', 1, null)], ['', ''], 'sin contrato o sin precios: nada que copiar');
-    igual(P.textoSalidaMesa(pr), 'al llenarse: GTC a 2.06 (+10 %) · si baja a 1.48 (−20 %) te aviso con Cortar', 'E*TRADE/Schwab: «al llenarse: GTC a 2.06 (+10 %) · si baja a 1.48 (−20 %) te aviso con Cortar»');
+    igual(P.textoSalidaMesa(pr), 'al llenarse: GTC a 2.06 (+10 %) · si baja a 1.48 (−20 %) te aviso con Cortar', 'E*TRADE: «al llenarse: GTC a 2.06 (+10 %) · si baja a 1.48 (−20 %) te aviso con Cortar»');
     igual(P.textoSalidaMesa(pr35), 'al llenarse: GTC a 2.52 (+35 %) · sin corte (tu plan no lo lleva)', 'Plan 35%: sin corte');
     igual(P.ordenListaCortaTxt('moomoo', 'MARGIN', 3, pr), 'Orden lista · moomoo · margen: 3 × límite 1.85 · Bracket TP 2.06 · SL 1.48', 'la tarjeta flotante, moomoo margen');
     igual(P.ordenListaCortaTxt('moomoo', 'CASH', 1, pr35), 'Orden lista · moomoo · efectivo: 1 × límite 1.85 · TP 2.52 · sin stop', '…efectivo y Plan 35%');
     igual(P.ordenListaCortaTxt('etrade', null, 2, pr), 'Orden lista · E*TRADE: 2 × límite 1.85 · al llenarse GTC 2.06 · corte 1.48', '…E*TRADE');
-    igual(P.ordenListaCortaTxt('schwab', 'MARGIN', 2, pr35), 'Orden lista · Schwab: 2 × límite 1.85 · al llenarse GTC 2.52 · sin corte', '…Schwab (la cuenta de moomoo no le aplica)');
+    igual(P.ordenListaCortaTxt('etrade', 'MARGIN', 2, pr35), 'Orden lista · E*TRADE: 2 × límite 1.85 · al llenarse GTC 2.52 · sin corte', '…E*TRADE (la cuenta de moomoo no le aplica)');
+    igual(P.ordenListaCortaTxt('schwab', 'MARGIN', 2, pr35), 'Orden lista · moomoo · margen: 2 × límite 1.85 · TP 2.52 · sin stop', '(v83) «schwab» se arma como moomoo (Schwab salió de la app)');
     igual([P.ordenListaCortaTxt(null, null, 1, pr), P.ordenListaCortaTxt('moomoo', null, 1, null)], ['', ''], 'sin plataforma o sin precios: nada');
-    // v74 rev (orquestador): en E*TRADE/Schwab la salida es la que la Mesa PONE (gtcLimite y corteDe), no la de la calculadora
+    // v74 rev (orquestador): en E*TRADE la salida es la que la Mesa PONE (gtcLimite y corteDe), no la de la calculadora
     const pr052 = P.preciosOrdenLista('0.52', { gtcPct: 10, stopPct: 20 });
     igual([pr052.tp, pr052.sl], [0.6, 0.42], 'moomoo (Bracket, lo teclea Andrés): 0.52 → TP 0.60 · SL 0.42, con la calculadora');
-    igual(P.textoSalidaMesa(pr052), 'al llenarse: GTC a 0.59 (+10 %) · si baja a 0.416 (−20 %) te aviso con Cortar', 'E*TRADE/Schwab: 0.52 → GTC 0.59 y corte 0.416, los mismos de la GTC automática y del aviso de corte');
+    igual(P.textoSalidaMesa(pr052), 'al llenarse: GTC a 0.59 (+10 %) · si baja a 0.416 (−20 %) te aviso con Cortar', 'E*TRADE: 0.52 → GTC 0.59 y corte 0.416, los mismos de la GTC automática y del aviso de corte');
     igual(P.ordenListaCortaTxt('etrade', null, 1, pr052), 'Orden lista · E*TRADE: 1 × límite 0.52 · al llenarse GTC 0.59 · corte 0.416', '…y en la tarjeta flotante');
     igual(P.salidaMesa(pr), { gtc: P.gtcLimite(1.85, 10), corte: P.corteDe(1.85, 20) }, 'salidaMesa = gtcLimite y corteDe sobre el límite');
     const k = { contrato: 'TSLA 12-dic 355 CALL', n: 3, pr };
@@ -159,7 +163,11 @@ const WORKER = [process.env.MESA2_WORKER, path.join(RAIZ, '..', 'wt-w018'), path
     igual(P.plataformaDeFila({ plataforma: 'ETRADE', plataforma_cuenta: 'CASH', plataforma_fecha: '2026-12-11T00:00:00' }), { plataforma: 'etrade', cuenta: null, fecha: '2026-12-11', columna: true }, 'E*TRADE no lleva cuenta; la fecha, el día');
     igual(P.plataformaDeFila({ plataforma: 'tasty', plataforma_cuenta: 'X', plataforma_fecha: null }), { plataforma: null, cuenta: null, fecha: null, columna: true }, 'algo que no es de la lista: null');
     igual([P.nombrePlataforma('moomoo', 'MARGIN'), P.nombrePlataforma('moomoo', 'CASH'), P.nombrePlataforma('moomoo', null), P.nombrePlataforma('etrade', 'MARGIN'), P.nombrePlataforma('schwab'), P.nombrePlataforma('x')],
-      ['moomoo · margen', 'moomoo · efectivo', 'moomoo', 'E*TRADE', 'Schwab', ''], 'los nombres');
+      ['moomoo · margen', 'moomoo · efectivo', 'moomoo', 'E*TRADE', 'moomoo', ''], 'los nombres (v83: «schwab» = moomoo)');
+    // v83: la plataforma del día nunca es Schwab
+    igual([P.plataformaNorm('schwab'), P.plataformaNorm('SCHWAB'), P.plataformaNorm('etrade'), P.plataformaNorm('moomoo'), P.plataformaNorm('tasty')], ['moomoo', 'moomoo', 'etrade', 'moomoo', null], '(v83) plataformaNorm: «schwab» → moomoo; nunca devuelve schwab');
+    igual(P.plataformaDeFila({ plataforma: 'schwab', plataforma_cuenta: null, plataforma_fecha: '2026-12-11' }), { plataforma: 'moomoo', cuenta: null, fecha: '2026-12-11', columna: true }, '(v83) la fila de plan_usuario con «schwab» se lee como moomoo (sin cuenta: las dos)');
+    igual([P.PLATAFORMAS_DIA, P.OPCIONES_PLATAFORMA.map(o => o.plataforma), P.PLATAFORMA_POR_DEFECTO], [['moomoo', 'etrade'], ['moomoo', 'moomoo', 'etrade'], 'moomoo'], '(v83) solo moomoo y E*TRADE; por defecto moomoo');
     const est = (fecha, x) => Object.assign({ plataforma: 'moomoo', cuenta: 'MARGIN', fecha, columna: true }, x || {});
     const D = (x) => P.debePreguntarPlataforma(Object.assign({ est: est('2026-12-11'), hoy: DIA, min: 545, leida: true, masTarde: false, ocupado: false }, x || {}));
     igual(D(), true, 'lunes de mercado a las 9:05, la última es del viernes: SE PREGUNTA');
@@ -175,13 +183,13 @@ const WORKER = [process.env.MESA2_WORKER, path.join(RAIZ, '..', 'wt-w018'), path
     igual(P.etiquetaPlataformaHtml(hoy, DIA), '<div class="platdia" data-plat="hoy">Hoy operas en: <b>moomoo · margen</b> · <a href="#" class="platcam" onclick="MZ.plataformaCambiar();return false">Cambiar</a></div>', '«Hoy operas en: moomoo · margen · Cambiar»');
     igual(P.etiquetaPlataformaHtml(ult, DIA), '<div class="platdia" data-plat="ultima">Última: <b>moomoo · margen</b> · <a href="#" class="platcam" onclick="MZ.plataformaCambiar();return false">¿hoy?</a></div>', 'sin confirmar hoy: «Última: moomoo · margen · ¿hoy?»');
     igual(P.etiquetaPlataformaHtml({}, DIA), '<div class="platdia" data-plat="sin">Plataforma del día: <b>sin elegir</b> · <a href="#" class="platcam" onclick="MZ.plataformaCambiar();return false">Elegir</a></div>', 'sin ninguna: «sin elegir · Elegir»');
-    const b = P.plataformaBotonesHtml(ult, { etrade: true, schwab: false }, DIA);
+    const b = P.plataformaBotonesHtml(ult, { etrade: true }, DIA);
     const botones = b.match(/<button[^>]*>[\s\S]*?<\/button>/g) || [];
-    igual(botones.length, 4, 'cuatro botones grandes');
-    igual(botones.map(x => (/>([^<]+)<small>/.exec(x) || [])[1]), ['moomoo · margen', 'moomoo · efectivo', 'E*TRADE', 'Schwab'], '«moomoo · margen», «moomoo · efectivo», «E*TRADE», «Schwab»');
+    igual(botones.length, 3, 'tres botones grandes (v83: sin Schwab)');
+    igual(botones.map(x => (/>([^<]+)<small>/.exec(x) || [])[1]), ['moomoo · margen', 'moomoo · efectivo', 'E*TRADE'], '«moomoo · margen», «moomoo · efectivo», «E*TRADE»');
+    assert(!/schwab/i.test(b), '(v83) ningún botón de Schwab');
     assert(/class="platbtn on" onclick="MZ\.plataformaElegir\('moomoo', 'MARGIN', this\)">moomoo · margen<small>la última · la orden la pones tú en moomoo<\/small>/.test(botones[0]), 'la última elegida, marcada («la última»)', botones[0]);
-    assert(/class="platbtn" onclick="MZ\.plataformaElegir\('moomoo', 'CASH', this\)"/.test(botones[1]) && /onclick="MZ\.plataformaElegir\('etrade', null, this\)">E\*TRADE<small>conectada en este equipo<\/small>/.test(botones[2])
-      && /onclick="MZ\.plataformaElegir\('schwab', null, this\)">Schwab<small>sin conexión<\/small>/.test(botones[3]), 'las demás sin marcar; Schwab sin sesión aquí dice «sin conexión» y se puede elegir igual');
+    assert(/class="platbtn" onclick="MZ\.plataformaElegir\('moomoo', 'CASH', this\)"/.test(botones[1]) && /onclick="MZ\.plataformaElegir\('etrade', null, this\)">E\*TRADE<small>conectada en este equipo<\/small>/.test(botones[2]), 'las demás sin marcar');
     assert(/la de hoy/.test(P.plataformaBotonesHtml(hoy, {}, DIA)), 'confirmada hoy: «la de hoy»');
     assert(/class="platbtn on" onclick="MZ\.plataformaElegir\('etrade'[^>]*>E\*TRADE<small>la última · sin conexión<\/small>/.test(P.plataformaBotonesHtml({ plataforma: 'etrade', fecha: '2026-12-11' }, {}, DIA)), 'E*TRADE elegida y sin sesión: «la última · sin conexión»');
     const cu = P.plataformaCuadroHtml(ult, {}, DIA);
@@ -220,7 +228,7 @@ const WORKER = [process.env.MESA2_WORKER, path.join(RAIZ, '..', 'wt-w018'), path
     assert(/<b class="mono">7<\/b>/.test(P.ordenListaPuraHtml(base({ n: 7 }))) && /a mano · el presupuesto: 35 % de \$10,000 de moomoo, las dos cuentas = 18/.test(P.ordenListaPuraHtml(base({ n: 7 }))), 'contratos tocados con − / +: esos, «a mano»');
     assert(/Orden lista · moomoo<\/b>/.test(P.ordenListaPuraHtml(base({ cuenta: null }))), 'moomoo sin cuenta: «moomoo»');
     assert(/<div class="olorig">sin saldo de moomoo en la Mesa: 1 contrato<\/div>/.test(P.ordenListaPuraHtml(base({ saldo: null }))) && /<b class="mono">1<\/b>/.test(P.ordenListaPuraHtml(base({ saldo: null }))), 'sin saldo: 1 y lo dice');
-    // E*TRADE / Schwab
+    // E*TRADE
     const BOTON = '<button class="pri" onclick="MZ.abrirOrden({})">Operar en E*TRADE</button>';
     const e = P.ordenListaPuraHtml(base({ plataforma: 'etrade', cuenta: null, boton: BOTON, saldo: { saldo: 8200, at: new Date(ahora - 3 * 86400000).toISOString() } }));
     assert(/Orden lista · E\*TRADE<\/b>/.test(e) && /TSLA 12-dic 355 CALL/.test(e) && /value="1\.85"/.test(e) && /<b class="mono">15<\/b>/.test(e) && /35 % de \$8,200 de E\*TRADE · saldo de hace 3 días/.test(e), 'E*TRADE: contrato, límite, contratos (⌊2870/185⌋ = 15) y su saldo viejo');
@@ -229,12 +237,12 @@ const WORKER = [process.env.MESA2_WORKER, path.join(RAIZ, '..', 'wt-w018'), path
     assert(e.indexOf('class="olres"') < e.indexOf('class="olbtn"'), 'el botón va tras el contrato, el límite y los contratos');
     assert(/<div class="olsal" id="ols_[^"]+">pon un límite para calcular la salida<\/div>/.test(P.ordenListaPuraHtml(base({ plataforma: 'etrade', cuenta: null, limiteTxt: '' }))), 'E*TRADE sin límite válido: la salida lo dice');
     assert(!/class="olcp"/.test(e) && !/Copiar todo/.test(e) && !/Bracket/.test(e), 'E*TRADE no lleva «Copiar» ni Bracket (la orden la manda la Mesa con vista previa y PIN)');
-    const ec = P.ordenListaPuraHtml(base({ plataforma: 'schwab', cuenta: null, donde: 'copiloto' }));
-    assert(/Orden lista · Schwab<\/b>/.test(ec) && /«Operar en…» \(arriba\) abre la orden con estos contratos y este límite/.test(ec) && !/olbtn/.test(ec) && /class="olsal" id="ols_/.test(ec), 'Schwab en el Copiloto: el botón es el de la fila de arriba (no uno repetido) y la salida, debajo');
-    // v80 (spec82 O5, jueces): la señal del índice en E*TRADE / Schwab dice «SPXW» (lo que abre «Operar en…»); en moomoo, la de siempre
+    const ec = P.ordenListaPuraHtml(base({ plataforma: 'etrade', cuenta: null, donde: 'copiloto' }));
+    assert(/Orden lista · E\*TRADE<\/b>/.test(ec) && /«Operar en…» \(arriba\) abre la orden con estos contratos y este límite/.test(ec) && !/olbtn/.test(ec) && /class="olsal" id="ols_/.test(ec), 'E*TRADE en el Copiloto: el botón es el de la fila de arriba (no uno repetido) y la salida, debajo');
+    // v80 (spec82 O5, jueces): la señal del índice en E*TRADE dice «SPXW» (lo que abre «Operar en…»); en moomoo, la de siempre
     const sx = senal({ symbol: 'SPX', payload: { ticket: { symbol: 'SPX', direccion: 'CALL', strike: 6990, exp: '2026-12-15', ask: 5.1, spot: 6990 } } });
     const cx = (plat) => (/<span class="olk">Contrato<\/span><span class="olv mono">([^<]*)<\/span>/.exec(P.ordenListaPuraHtml(base({ s: sx, plataforma: plat, cuenta: plat === 'moomoo' ? 'MARGIN' : null }))) || [])[1];
-    igual([cx('etrade'), cx('schwab'), cx('moomoo')], ['SPXW 15-dic 6990 CALL', 'SPXW 15-dic 6990 CALL', 'SPX 15-dic 6990 CALL'], 'índice: «SPXW» en la fila Contrato de E*TRADE y Schwab (como el formulario que abre); moomoo sin cambio');
+    igual([cx('etrade'), cx('moomoo')], ['SPXW 15-dic 6990 CALL', 'SPX 15-dic 6990 CALL'], 'índice: «SPXW» en la fila Contrato de E*TRADE (como el formulario que abre); moomoo sin cambio');
     // caducada
     const cad = P.ordenListaPuraHtml(base({ ahoraMs: T932 + 20 * MIN }));
     assert(/^<div class="ordlista cad"/.test(cad) && /<div class="sencadav">⚠ la señal caducó a las 9:47 ET<\/div><\/div>$/.test(cad) && /Copiar todo/.test(cad), 'caducada: sigue a la vista, atenuada y con «la señal caducó a las 9:47 ET»');
@@ -524,8 +532,8 @@ const WORKER = [process.env.MESA2_WORKER, path.join(RAIZ, '..', 'wt-w018'), path
     R.ev(`olLimite('${claveHoy}', '2.00')`);
     igual(R.N('#ols_' + idHoy).innerHTML, 'al llenarse: GTC a 2.22 (+10 %) · si baja a 1.60 (−20 %) te aviso con Cortar', 'E*TRADE: teclear el límite (2.00) repinta en sitio la salida (GTC 2.22 · corte 1.60)');
     R.ev(`olLimite('${claveHoy}', '1.9')`);
-    R.ev(`olAlternar('${claveHoy}')`); R.ev(`olAlternar('${claveHoy}')`);
-    assert(/Orden lista · moomoo · margen<\/b><a /.test(R.ev(`tarjetaSenalInforme(${JSON.stringify(s)}, PLANES.PLAN_10)`)), 'E*TRADE → Schwab → moomoo: de vuelta a la del día (sin «solo en pantalla»)');
+    R.ev(`olAlternar('${claveHoy}')`);   // v83: sin Schwab, el ciclo es moomoo ↔ E*TRADE
+    assert(/Orden lista · moomoo · margen<\/b><a /.test(R.ev(`tarjetaSenalInforme(${JSON.stringify(s)}, PLANES.PLAN_10)`)), 'E*TRADE → moomoo: de vuelta a la del día (sin «solo en pantalla»)');
   }
   {
     // d2) rev (jueces): la orden de E*TRADE sale con lo que DICE su orden lista (la de E*TRADE): el límite y los contratos, también
@@ -547,7 +555,7 @@ const WORKER = [process.env.MESA2_WORKER, path.join(RAIZ, '..', 'wt-w018'), path
     igual(R.ev(`JSON.stringify(ordenListaPre(${JSON.stringify(base)}))`), JSON.stringify(Object.assign({}, base, { limitPrice: '1.80', cantidad: 10 })), 'tocados (+ y 1,80): a mano, con el límite tecleado');
     igual(R.ev(`JSON.stringify(ordenListaPre(${JSON.stringify(Object.assign({}, base, { broker: 'schwab' }))}))`), JSON.stringify(Object.assign({}, base, { broker: 'schwab' })), 'la orden de OTRO bróker (Schwab): intacta');
     // la tarjeta alternada a moomoo: lo de E*TRADE no se ve ahí ni pasa; la flotante sigue con la del día (E*TRADE, lo tocado)
-    R.ev(`olAlternar('${claveHoy}')`); R.ev(`olAlternar('${claveHoy}')`);
+    R.ev(`olAlternar('${claveHoy}')`);   // v83: E*TRADE → moomoo directo (sin Schwab en medio)
     const moo = R.ev(`tarjetaSenalInforme(${JSON.stringify(s)}, PLANES.PLAN_10)`);
     assert(/Orden lista · moomoo<\/b><span class="fresco">solo en pantalla/.test(moo) && /<b class="mono">18<\/b>/.test(moo) && /value="1\.85"/.test(moo), 'alternada a moomoo: sus 18 (35 % de $10,000) y el ask, no lo tocado para E*TRADE');
     igual(R.ev(`JSON.stringify(ordenListaPre(${JSON.stringify(base)}))`), JSON.stringify(base), 'y «Operar en E*TRADE» con la tarjeta armada para moomoo: intacta');
@@ -589,17 +597,21 @@ const WORKER = [process.env.MESA2_WORKER, path.join(RAIZ, '..', 'wt-w018'), path
     const R = cargar({ hash: '#/copiloto', almacen: { mz_et_tok: 't', mz_et_sec: 's', mz_et_dia: hoyEt, mz_sw_tok: 't', mz_sw_ref: 'r', mz_sw_exp: String(Date.now() + 3600000), mz_sw_ref_ts: String(Date.now()) } });
     await respirar();
     R.ev("sesionActiva = { user: { id: 'u1' } };");
+    // v83: el equipo aún guarda tokens viejos de Schwab (mz_sw_*) y la del día guardada es «schwab»: Schwab no se ofrece y la
+    // orden lista es de moomoo (la migración schwab → moomoo)
     R.almacen.mz_plan_usuario = filaPlan({ plataforma: 'schwab', plataforma_cuenta: null });
     const ops = R.ev('brokersOperables()');
+    igual(ops, ['etrade'], '(v83) con tokens viejos de Schwab en el equipo, solo E*TRADE se puede operar');
+    igual(R.ev('plataformaDiaActual().plataforma'), 'moomoo', '(v83) la del día guardada «schwab» se lee como moomoo');
     const s = senHoy();
     const cop = R.ev(`tarjetaSenal(${JSON.stringify(s)}, [], { elegida: 'etrade', ops: ${JSON.stringify(ops)} })`);
-    if (ops.includes('schwab')) assert(/Operar en Charles Schwab<\/button><\/div>/.test(cop), 'el día es Schwab y tiene sesión aquí: «Operar en Charles Schwab» (aunque este equipo tuviera E*TRADE)', cop.slice(0, 200));
-    else assert(/Operar en E\*TRADE<\/button><\/div>/.test(cop), 'sin sesión de Schwab aquí: el de siempre');
-    assert(/<\/button><\/div>(<div class="sencadav">[^<]*<\/div>)?<div class="ordlista" id="ol_[^"]+" data-plat="schwab">/.test(cop) && /«Operar en…» \(arriba\)/.test(cop) && !/olbtn/.test(cop), 'la orden lista va debajo de la fila (Registrar mi fill · Operar en…), sin un botón repetido');
+    assert(/Operar en E\*TRADE<\/button><\/div>/.test(cop) && !/Schwab/.test(cop), '(v83) la fila de siempre («Operar en E*TRADE»), sin rastro de Schwab', cop.slice(0, 300));
+    assert(/<\/button><\/div>(<div class="sencadav">[^<]*<\/div>)?<div class="ordlista" id="ol_[^"]+" data-plat="moomoo">/.test(cop) && /Orden lista · moomoo<\/b>/.test(cop), 'la orden lista (moomoo) va debajo de la fila (Registrar mi fill · Operar en…)');
     // rev (jueces): sin sesión de esa plataforma aquí, la nota no promete que «Operar en…» (el de otro bróker) lleve estos contratos
-    const pS = R.ev(`ordenListaPuraHtml(Object.assign(olContexto('${claveHoy}', ${JSON.stringify(s)}, 'copiloto'), { operable: false }))`);
-    assert(/Sin sesión de Schwab en este equipo: conéctala \(Cuentas\) para comprar aquí con estos contratos y este límite\./.test(pS) && !/«Operar en…» \(arriba\)/.test(pS), 'sin sesión de Schwab aquí: «conéctala», no «Operar en… abre la orden con estos contratos»');
-    igual(R.ev(`olContexto('${claveHoy}', ${JSON.stringify(s)}, 'copiloto').operable`), ops.includes('schwab'), 'olContexto dice si la plataforma de la orden lista tiene sesión aquí');
+    const pS = R.ev(`ordenListaPuraHtml(Object.assign(olContexto('${claveHoy}', ${JSON.stringify(s)}, 'copiloto', { plataforma: 'etrade' }), { operable: false }))`);
+    assert(/Sin sesión de E\*TRADE en este equipo: conéctala \(Cuentas\) para comprar aquí con estos contratos y este límite\./.test(pS) && !/«Operar en…» \(arriba\)/.test(pS), 'sin sesión de E*TRADE aquí: «conéctala», no «Operar en… abre la orden con estos contratos»');
+    igual(R.ev(`olContexto('${claveHoy}', ${JSON.stringify(s)}, 'copiloto', { plataforma: 'etrade' }).operable`), true, 'olContexto dice si la plataforma de la orden lista tiene sesión aquí (E*TRADE sí)');
+    igual(R.ev(`olContexto('${claveHoy}', ${JSON.stringify(s)}, 'copiloto').operable`), undefined, '…y moomoo no se opera desde la Mesa (sin «operable»)');
     igual(R.ev(`(() => { const o = olContexto('${claveHoy}', ${JSON.stringify(s)}, 'copiloto'); return [o.tabla, o.dia === diaSemanaNY()]; })()`), [[100, 250, 90, 250, '2026-05-19'], true],
       '(v75, A3) olContexto lleva la fila de TSLA de la tabla de la academia y el día NY (para la línea de la prima)');
     igual(R.ev(`olContexto('${claveHoy}', Object.assign(${JSON.stringify(s)}, { symbol: 'SPXW' }), 'copiloto').tabla`), [400, 600, 380, 620, '2026-05-19'], '(v75, A3) SPXW usa la fila de SPX');
@@ -607,7 +619,10 @@ const WORKER = [process.env.MESA2_WORKER, path.join(RAIZ, '..', 'wt-w018'), path
     assert(!/ordlista/.test(reg) && /ya registraste tu fill/.test(reg), 'con el fill ya registrado: sin orden lista');
     R.almacen.mz_plan_usuario = filaPlan({ plataforma: null, plataforma_cuenta: null, plataforma_fecha: null });
     const sin = R.ev(`tarjetaSenal(${JSON.stringify(s)}, [], { elegida: 'etrade', ops: [] })`);
-    assert(/ordlista vacia/.test(sin) && /elige con qué plataforma operas hoy/.test(sin) && /Conecta E\*TRADE o Schwab|Operar en/.test(sin), 'sin plataforma: «elige con qué plataforma operas hoy» y la fila de siempre');
+    // v83 (Andrés: «la plataforma del día por defecto pasa a ser moomoo»): sin elegir, la orden lista se arma para moomoo (las dos
+    // cuentas); la etiqueta sigue diciendo «sin elegir» y la pregunta diaria no cambia
+    assert(!/ordlista vacia/.test(sin) && /data-plat="moomoo"/.test(sin) && /Orden lista · moomoo<\/b>/.test(sin) && /Operar en/.test(sin) && !/Schwab/.test(sin), '(v83) sin plataforma: la orden lista por defecto es moomoo, con la fila de siempre', sin.slice(0, 300));
+    igual(R.ev('plataformaDiaActual().plataforma'), null, '(v83) …pero la del día sigue «sin elegir» (no se guarda nada)');
     // el redibujo no pisa el límite que se teclea
     const vista = R.N('#vista');
     const campo = { tagName: 'INPUT', classList: { contains: (c) => c === 'olin' }, id: 'olL_x' };
@@ -760,7 +775,7 @@ const WORKER = [process.env.MESA2_WORKER, path.join(RAIZ, '..', 'wt-w018'), path
       'rev (jueces) → v82: con el aviso de «versión nueva» baja la página entera: la etiqueta no queda tapada y no lleva margen propio');
     assert(!/body\.con-vernueva :is\(#avisoBrk,#avisoPush,#platDia\)/.test(css), '…ni las franjas de debajo (2 px, el de siempre, sin hueco repetido)');
     assert(/\.ordlista\{[^}]*overflow-wrap:anywhere/.test(css) && /\.platbtn\{[^}]*overflow-wrap:anywhere/.test(css) && /\.platdia\{[^}]*overflow-wrap:anywhere/.test(css), 'a 375 px nada desborda de lado');
-    assert(/config\.js\?v=82"/.test(INDEX) && /app\/main\.js\?v=82"/.test(INDEX) && /const VER = 'mesa2-v71';/.test(SW), 'la versión es la v81 (index ?v=82, sw mesa2-v71)');
+    assert(/config\.js\?v=83"/.test(INDEX) && /app\/main\.js\?v=83"/.test(INDEX) && /const VER = 'mesa2-v72';/.test(SW), 'la versión es la v81 (index ?v=83, sw mesa2-v72)');
     const corr = fs.readFileSync(path.join(__dirname, 'correr_suites.sh'), 'utf8');
     assert(/ test_plataforma\.js[ ;]/.test(corr), 'correr_suites.sh corre esta suite');
   }

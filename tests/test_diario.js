@@ -120,7 +120,7 @@ function sbGrabador(respuestas) {
 (async () => {
   // ════════════════ 1. EL LIBRO: de la respuesta cruda del bróker a filas de `fills` ════════════════
   const desOsi = construir(['desOsi']).desOsi;
-  const L = construir(['ladoFillEtrade', 'fechaNyTransaccion', 'fillsDeTransaccionesEtrade', 'fillsDeOrdenesSchwabLibro', 'textoErrorTabla', 'textoErrorFills'], { ymdNY, desOsi });
+  const L = construir(['ladoFillEtrade', 'fechaNyTransaccion', 'fillsDeTransaccionesEtrade', 'textoErrorTabla', 'textoErrorFills'], { ymdNY, desOsi });
   igual([L.ladoFillEtrade('Bought To Open', 2), L.ladoFillEtrade('Sold To Close', -2), L.ladoFillEtrade('Option Expired', 2), L.ladoFillEtrade('Option Assigned', 1), L.ladoFillEtrade('Exercised', 1), L.ladoFillEtrade('', 3), L.ladoFillEtrade('', -3), L.ladoFillEtrade('', 0)],
     ['compra', 'venta', 'vencimiento', 'asignacion', 'ejercicio', 'compra', 'venta', null], 'E*TRADE: el tipo manda el lado; el signo solo desempata');
   igual(L.fechaNyTransaccion(Date.parse('2026-09-22T04:00:00Z')), '2026-09-22', 'fecha NY: medianoche ET (04:00Z en verano) es ese mismo día');
@@ -137,29 +137,11 @@ function sbGrabador(respuestas) {
   igual(fET.map(f => [f.clave_ext, f.lado, f.contratos, f.precio, f.fecha_ny]), [['1', 'compra', 2, 3.3, '2026-09-22'], ['2', 'venta', 1, 4, '2026-09-23'], ['3', 'vencimiento', 1, 0, '2026-09-25']], 'E*TRADE: clave = transactionId; lado, contratos (positivos), precio (0 al vencer) y fecha NY');
   igual([fET[0].symbol, fET[0].direccion, fET[0].strike, fET[0].expiracion, fET[0].broker, fET[0].origen, fET[0].comision], ['SPY', 'CALL', 769, '2026-09-25', 'etrade', 'dispositivo', 0.65], 'E*TRADE: contrato normalizado (año de 2 dígitos → 4), origen dispositivo y comisión de ESA ejecución');
   assert(fET[0].crudo && fET[0].crudo.tipo === 'Bought To Open' && !('token' in fET[0].crudo) && JSON.stringify(fET[0]).indexOf('oauth') < 0, 'E*TRADE: el crudo va recortado, sin nada con poder');
-  const OSI = 'NVDA  261016C00180000';
-  const swOrd = { orderId: 77, status: 'FILLED', enteredTime: '2026-09-21T14:00:00Z', closeTime: '2026-09-21T14:05:00Z', price: 2.1, filledQuantity: 3,
-    orderLegCollection: [{ instruction: 'BUY_TO_OPEN', quantity: 3, instrument: { assetType: 'OPTION', symbol: OSI } }],
-    orderActivityCollection: [{ activityId: 9001, executionLegs: [{ legId: 1, quantity: 2, price: 2.10, time: '2026-09-21T14:03:00Z' }, { legId: 1, quantity: 1, price: 2.12, time: '2026-09-21T14:05:00Z' }] }] };
-  const fSW = L.fillsDeOrdenesSchwabLibro([swOrd, { ...swOrd, orderId: 78, status: 'CANCELED' }, { ...swOrd, orderId: 79, orderLegCollection: [{ instruction: 'BUY', quantity: 10, instrument: { assetType: 'EQUITY', symbol: 'SPY' } }] }]);
-  igual(fSW.length, 2, 'Schwab: una fila por EJECUCIÓN (dos legs); la cancelada y la acción no entran');
-  igual(fSW.map(f => f.clave_ext), ['77#9001#1#2026-09-21T14:03:00Z#0', '77#9001#1#2026-09-21T14:05:00Z#1'], 'Schwab: clave estable = orderId + activityId + legId + hora + ordinal de la ejecución (dos ejecuciones del mismo leg no chocan)');
-  // v53: sin activityId y dos fills del mismo leg en el MISMO segundo (el esquema documentado de OrderActivity no
-  // trae activityId y `time` va a segundos): el ordinal las separa; antes la segunda se descartaba en silencio
-  const swMismoSeg = { ...swOrd, orderId: 80, orderActivityCollection: [{ executionLegs: [{ legId: 1, quantity: 3, price: 2.10, time: '2026-09-21T14:03:00+0000' }, { legId: 1, quantity: 2, price: 2.10, time: '2026-09-21T14:03:00+0000' }] }] };
-  const fMismo = L.fillsDeOrdenesSchwabLibro([swMismoSeg]);
-  assert(fMismo.length === 2 && fMismo[0].clave_ext !== fMismo[1].clave_ext && fMismo[0].contratos + fMismo[1].contratos === 5, 'Schwab: dos ejecuciones del mismo leg en el mismo segundo y sin activityId dan dos claves distintas (los 5 contratos entran al libro)');
-  // v53: una orden de dos patas (vertical) casa cada ejecución con SU pata por legId: compra 180 + venta 190, no dos compras del 180
-  const swVertical = { orderId: 81, status: 'FILLED', enteredTime: '2026-09-21T14:00:00Z', closeTime: '2026-09-21T14:05:00Z', price: 1.0, filledQuantity: 1,
-    orderLegCollection: [{ legId: 1, instruction: 'BUY_TO_OPEN', quantity: 1, instrument: { assetType: 'OPTION', symbol: 'NVDA  261016C00180000' } }, { legId: 2, instruction: 'SELL_TO_OPEN', quantity: 1, instrument: { assetType: 'OPTION', symbol: 'NVDA  261016C00190000' } }],
-    orderActivityCollection: [{ activityId: 1, executionLegs: [{ legId: 1, quantity: 1, price: 2.10, time: '2026-09-21T14:05:00Z' }, { legId: 2, quantity: 1, price: 1.10, time: '2026-09-21T14:05:00Z' }] }] };
-  igual(L.fillsDeOrdenesSchwabLibro([swVertical]).map(f => [f.strike, f.lado, f.precio]), [[180, 'compra', 2.1], [190, 'venta', 1.1]], 'Schwab: en una orden de dos patas cada ejecución lleva el contrato y el lado de SU pata (legId)');
+  // v83: Schwab salió de la app: su lectura de órdenes al libro (fillsDeOrdenesSchwabLibro) ya no existe; lo guardado se sigue leyendo
+  assert(!/\nfunction fillsDeOrdenesSchwabLibro\(/.test(FUENTE), '(v83) ya no hay lectura de órdenes de Schwab al libro');
   // v53: 'Exercised' y 'Option Assigned' de E*TRADE entran a precio 0 (contrato 0015, igual que el worker): en un
   // ejercicio brokerage.price puede traer el STRIKE y contarlo como venta inflaba el Diario ($23.000 por contrato)
   igual(L.fillsDeTransaccionesEtrade([txET(7, 'Exercised', 1, 230, '2026-09-25'), txET(8, 'Option Assigned', 1, 230, '2026-09-25')]).map(f => [f.lado, f.precio]), [['ejercicio', 0], ['asignacion', 0]], 'E*TRADE: ejercicio y asignación van al libro a precio 0, no al strike');
-  igual([fSW[0].symbol, fSW[0].direccion, fSW[0].strike, fSW[0].expiracion, fSW[0].lado, fSW[0].contratos, fSW[0].precio, fSW[0].comision, fSW[0].fecha_ny], ['NVDA', 'CALL', 180, '2026-10-16', 'compra', 2, 2.1, 0, '2026-09-21'], 'Schwab: contrato desde el OSI, comisión 0 (no la manda) y fecha NY');
-  const fSW2 = L.fillsDeOrdenesSchwabLibro([{ ...swOrd, orderActivityCollection: [], orderLegCollection: [{ instruction: 'SELL_TO_CLOSE', quantity: 3, instrument: { assetType: 'OPTION', symbol: OSI } }] }]);
-  igual([fSW2.length, fSW2[0].clave_ext, fSW2[0].lado, fSW2[0].contratos], [1, '77#orden', 'venta', 3], 'Schwab: sin executionLegs, UNA fila por la orden entera (clave orderId#orden)');
   assert(/migración pendiente/.test(L.textoErrorFills({ code: 'PGRST205', message: "Could not find the table 'public.fills' in the schema cache" })), 'tabla fills sin aplicar → texto discreto de migración pendiente, no un error críptico');
   assert(/policy pendiente/.test(L.textoErrorTabla({ code: '42501', message: 'new row violates row-level security policy' }, 'notas')), 'un rechazo de RLS se dice como policy pendiente');
 
@@ -278,9 +260,9 @@ function sbGrabador(respuestas) {
     igual(zonas.map(z => z.off), [-540, 480, 0], '(v65 rev6) el proceso de verdad cambió de zona (Tokio −540, Los Ángeles +480, UTC 0)');
     assert(zonas.every(z => JSON.stringify(z.r) === JSON.stringify(BORDES.map(IV))), '(v65 rev6) y el instante es el mismo en las tres zonas (Intl con America/New_York)', JSON.stringify(zonas));
     // las cinco reglas de antes ya no existen: un solo sitio (instanteVencimiento) fija el instante de un vencimiento
-    assert(!/T20:00:00\.000Z/.test(extraer('emparejarFillsFIFO') + extraer('emparejarEtrade') + extraer('filasEtradeVigentes') + extraer('emparejarFillsSchwab'))
-      && ['emparejarFillsFIFO', 'emparejarEtrade', 'filasEtradeVigentes', 'emparejarFillsSchwab'].every(n => /instanteVencimiento\(/.test(extraer(n))),
-      '(v65 rev6) emparejarFillsFIFO, emparejarEtrade, filasEtradeVigentes y emparejarFillsSchwab usan instanteVencimiento (ninguno escribe T20:00Z)');
+    assert(!/T20:00:00\.000Z/.test(extraer('emparejarFillsFIFO') + extraer('emparejarEtrade') + extraer('filasEtradeVigentes'))
+      && ['emparejarFillsFIFO', 'emparejarEtrade', 'filasEtradeVigentes'].every(n => /instanteVencimiento\(/.test(extraer(n))),
+      '(v65 rev6; v83 sin emparejarFillsSchwab) emparejarFillsFIFO, emparejarEtrade y filasEtradeVigentes usan instanteVencimiento (ninguno escribe T20:00Z)');
     // 0DTE en INVIERNO (vie 6-nov, EST): compra 2 a las 14:00 ET, compra 3 a las 15:10, venta 2 a las 15:30, vencen 3 (anotado el sábado).
     // Con las 20:00Z (15:00 ET) el vencimiento iba antes que la compra de las 15:10: 1 contrato «vencido» sin compra (huérfano) y la
     // compra de las 15:10 deducida como pérdida total. Ahora la venta empareja la compra de las 14:00 y el vencimiento la de las 15:10.
@@ -402,7 +384,7 @@ function sbGrabador(respuestas) {
     ['todo el historial', 'agosto 2026 + septiembre 2026', 'semana del 21–25 sep', 'del 1 sep al 25 sep'], 'títulos humanos del período');
   // cobertura
   const cob = D.coberturaFills(FILLS, { etrade: 'ok', schwab: 'caducada', tasty: 'worker' });
-  igual(cob.map(c => [c.broker, c.primera, c.ultima, c.n, c.sesion]), [['etrade', '2026-09-16', '2026-09-24', 5, 'ok'], ['schwab', '2026-09-08', '2026-09-23', 2, 'caducada'], ['tasty', '2026-09-20', '2026-09-24', 4, 'worker']], 'cobertura: desde cuándo hay fills por bróker, cuántas y el estado de la sesión; moomoo sin fills no sale');
+  igual(cob.map(c => [c.broker, c.primera, c.ultima, c.n, c.sesion]), [['etrade', '2026-09-16', '2026-09-24', 5, 'ok'], ['schwab', '2026-09-08', '2026-09-23', 2, 'historico'], ['tasty', '2026-09-20', '2026-09-24', 4, 'worker']], '(v83: Schwab = histórico) cobertura: desde cuándo hay fills por bróker, cuántas y el estado de la sesión; moomoo sin fills no sale');
   igual(cob.find(c => c.broker === 'tasty').origen, { worker: 4 }, 'cobertura: se sabe cuántas puso el worker');
   // v54: moomoo entra al libro por el worker (moomoo_fills, OpenD headless en el VPS): sesión 'worker', sin login en este equipo
   assert(/moomoo: 'worker'/.test(extraer('vistaDiario')) && /tasty: 'worker'/.test(extraer('vistaDiario')), 'v54: el mapa de sesiones de vistaDiario lleva moomoo: worker (igual que tasty)');
@@ -666,15 +648,17 @@ function sbGrabador(respuestas) {
   const hC = V.seccionCoberturaDiario(cob, null);
   assert(/^<div class="card histcta"><span class="hcl">Historial de cada cuenta:<\/span> /.test(hC), 'v55 historial: empieza por «Historial de cada cuenta:» en una tarjeta .histcta');
   assert(/<span class="hc" title="5 ejecuciones · última 2026-09-24"><b>E\*TRADE<\/b> desde <b>2026-09-16<\/b> · con conexión ahora<\/span>/.test(hC), 'v55 historial: «E*TRADE desde 2026-09-16 · con conexión ahora» (la cuenta y la última ejecución van en el title)');
-  assert(/<b>Charles Schwab \(thinkorswim\)<\/b> desde <b>2026-09-08<\/b> · <span style="color:var\(--oro\)">sin conexión ahora \(se muestra lo guardado\)<\/span>/.test(hC), 'v55 historial: «Charles Schwab (thinkorswim) desde 2026-09-08 · sin conexión ahora (se muestra lo guardado)» con la sesión caducada');
+  assert(/<b>Charles Schwab \(histórico\)<\/b> desde <b>2026-09-08<\/b> <span class="fresco">\(ya no se opera desde la Mesa; se muestra lo guardado\)<\/span>/.test(hC) && !/thinkorswim|sin conexión ahora/.test(hC), '(v83) historial: «Charles Schwab (histórico) desde 2026-09-08 (ya no se opera desde la Mesa; se muestra lo guardado)», sin «sin conexión»');
   assert(/<b>tastytrade<\/b> desde <b>2026-09-20<\/b> <span class="fresco">\(la escribe el worker\)<\/span>/.test(hC), 'v55 historial: «tastytrade desde 2026-09-20 (la escribe el worker)», sin « · » antes del paréntesis');
-  assert(/Sin sesión aquí/.test(hC) && !/Sin sesión aquí/.test(V.seccionCoberturaDiario(cob.map(c => ({ ...c, sesion: c.sesion === 'caducada' ? 'ok' : c.sesion })), null)), 'v55 historial: la nota de reconectar solo sale cuando falta un login en este equipo');
+  assert(!/Sin sesión aquí/.test(hC) && /Sin sesión aquí/.test(V.seccionCoberturaDiario(cob.map(c => ({ ...c, sesion: c.broker === 'etrade' ? 'caducada' : c.sesion })), null)), 'v55 historial: la nota de reconectar solo sale cuando falta un login en este equipo (v83: Schwab histórico no la pide)');
+  assert(!/Schwab cada semana/.test(V.seccionCoberturaDiario(cob.map(c => ({ ...c, sesion: c.broker === 'etrade' ? 'caducada' : c.sesion })), null)), '(v83) la nota ya no habla del login semanal de Schwab');
+  igual(D.coberturaFills(FILLS.filter(f => f.broker !== 'schwab'), { etrade: 'ok', tasty: 'worker' }).map(c => c.broker), ['etrade', 'tasty'], '(v83) sin ejecuciones de Schwab en el libro, Schwab no sale en el historial');
   assert(/⚠ boom/.test(V.seccionCoberturaDiario(cob, 'boom')) && !/⚠/.test(hC), 'v55 historial: el error del libro se dice, y sin error no hay ⚠');
   assert(!/<br>/.test(hC) && (hC.match(/class="hc"/g) || []).length === 3, 'v55 historial: tres cuentas como <span class="hc"> (el CSS las pone en línea en el Mac y apiladas en el iPhone), sin saltos a mano');
   assert(/<span class="hc" title=""><b>moomoo<\/b> sin ejecuciones en el libro todavía <span class="fresco">\(la escribe el worker\)<\/span><\/span>/.test(V.seccionCoberturaDiario(D.coberturaFills(FILLS, { moomoo: 'worker' }), null)), 'v54/v55 historial: moomoo sin fills dice «sin ejecuciones en el libro todavía (la escribe el worker)»');
   assert(/<b>moomoo<\/b> desde <b>2026-09-24<\/b> <span class="fresco">\(la escribe el worker\)<\/span>/.test(V.seccionCoberturaDiario(D.coberturaFills(FILLS_MM, { moomoo: 'worker' }), null)), 'v55 historial: moomoo con fills dice desde cuándo (la fecha la escribe el worker)');
-  igual([...V.seccionCoberturaDiario(D.coberturaFills(FILLS_MM, { etrade: 'ok', schwab: 'caducada', tasty: 'worker', moomoo: 'worker' }), null).matchAll(/<span class="hc"[^>]*><b>([^<]+)<\/b>/g)].map(x => x[1]), ['E*TRADE', 'moomoo', 'Charles Schwab (thinkorswim)', 'tastytrade'], 'v55 historial: el orden de la mesa vieja, E*TRADE · moomoo · Charles Schwab (thinkorswim) · tastytrade (las principales primero), venga como venga la cobertura');
-  igual([...V.seccionCoberturaDiario(D.coberturaFills(FILLS_MM, { etrade: 'ok', schwab: 'caducada', tasty: 'worker', moomoo: 'worker' }).reverse(), null).matchAll(/<span class="hc"[^>]*><b>([^<]+)<\/b>/g)].map(x => x[1]), ['E*TRADE', 'moomoo', 'Charles Schwab (thinkorswim)', 'tastytrade'], 'v55 historial: la cobertura al revés se ordena igual');
+  igual([...V.seccionCoberturaDiario(D.coberturaFills(FILLS_MM, { etrade: 'ok', schwab: 'caducada', tasty: 'worker', moomoo: 'worker' }), null).matchAll(/<span class="hc"[^>]*><b>([^<]+)<\/b>/g)].map(x => x[1]), ['E*TRADE', 'moomoo', 'Charles Schwab (histórico)', 'tastytrade'], 'v55 historial: el orden de la mesa vieja, E*TRADE · moomoo · Charles Schwab (thinkorswim) · tastytrade (las principales primero), venga como venga la cobertura');
+  igual([...V.seccionCoberturaDiario(D.coberturaFills(FILLS_MM, { etrade: 'ok', schwab: 'caducada', tasty: 'worker', moomoo: 'worker' }).reverse(), null).matchAll(/<span class="hc"[^>]*><b>([^<]+)<\/b>/g)].map(x => x[1]), ['E*TRADE', 'moomoo', 'Charles Schwab (histórico)', 'tastytrade'], 'v55 historial: la cobertura al revés se ordena igual');
   // v55: el selector con las etiquetas y la pista de la mesa vieja
   assert(/<span class="etq">PERÍODO<\/span>/.test(hP) && /<span class="etq">SEMANAS<\/span>/.test(hP) && /<span class="etq">RANGO A MEDIDA<\/span>/.test(hP), 'v55 selector: filas PERÍODO · SEMANAS · RANGO A MEDIDA con su etiqueta');
   assert(hP.indexOf('Todo el historial') < hP.indexOf('>Hoy<') && hP.indexOf('>Hoy<') < hP.indexOf('Este mes') && hP.indexOf('Este mes') < hP.indexOf('Esta semana') && hP.indexOf('Esta semana') < hP.indexOf('>septiembre 2026<small'), 'v55 selector: Todo el historial · Hoy · Este mes · Esta semana · los meses (con su $), en ese orden');
@@ -964,28 +948,29 @@ function sbGrabador(respuestas) {
   }
 
   // ════════════════ 7. ÓRDENES VIVAS DEL BRÓKER puestas fuera de la Mesa ════════════════
-  const O = construir(['normalizarOrdenVivaEtrade', 'normalizarOrdenVivaSchwab', 'ordenesFueraMesa', 'tarjetaOrdenFuera', 'accionOrdenTexto'], { desOsi, esc, BROKER_NOMBRE, fmtFechaNY, ACCION_ORDEN_ES: constante('ACCION_ORDEN_ES'), ORD_VIVOS_SCHWAB: constante('ORD_VIVOS_SCHWAB') });
+  const O = construir(['normalizarOrdenVivaEtrade', 'ordenesFueraMesa', 'tarjetaOrdenFuera', 'accionOrdenTexto'], { desOsi, esc, BROKER_NOMBRE, fmtFechaNY, ACCION_ORDEN_ES: constante('ACCION_ORDEN_ES') });   // v83: sin Schwab
   const oET = { orderId: 501, OrderDetail: [{ status: 'OPEN', orderTerm: 'GOOD_UNTIL_CANCEL', priceType: 'LIMIT', limitPrice: 4.45, placedTime: Date.parse('2026-09-25T13:40:00Z'),
     Instrument: [{ orderAction: 'SELL_CLOSE', orderedQuantity: 2, filledQuantity: 0, Product: { symbol: 'SPY', securityType: 'OPTN', callPut: 'CALL', strikePrice: 769, expiryYear: 2026, expiryMonth: 9, expiryDay: 26 } }] }] };
   const vET = O.normalizarOrdenVivaEtrade(oET);
   igual([vET.broker, vET.orderId, vET.status, vET.symbol, vET.direccion, vET.strike, vET.expiracion, vET.accion, vET.cantidad, vET.price_type, vET.limit_price, vET.order_term], ['etrade', '501', 'OPEN', 'SPY', 'CALL', 769, '2026-09-26', 'SELL_CLOSE', 2, 'LIMIT', 4.45, 'GOOD_UNTIL_CANCEL'], 'E*TRADE: una orden OPEN se normaliza (contrato, acción, cantidad, precio, tipo, vigencia)');
   igual(O.normalizarOrdenVivaEtrade({ orderId: 502, OrderDetail: [{ status: 'EXECUTED' }] }), null, 'E*TRADE: una ejecutada no es una orden viva');
-  const oSW = { orderId: 9007, status: 'WORKING', orderType: 'LIMIT', price: 2.5, duration: 'GOOD_TILL_CANCEL', enteredTime: '2026-09-25T13:41:00+0000', quantity: 1, filledQuantity: 0,
-    orderLegCollection: [{ instruction: 'SELL_TO_CLOSE', quantity: 1, instrument: { assetType: 'OPTION', symbol: OSI } }] };
-  const vSW = O.normalizarOrdenVivaSchwab(oSW);
-  igual([vSW.broker, vSW.orderId, vSW.status, vSW.symbol, vSW.direccion, vSW.strike, vSW.expiracion, vSW.accion, vSW.cantidad, vSW.limit_price, vSW.order_term], ['schwab', '9007', 'WORKING', 'NVDA', 'CALL', 180, '2026-10-16', 'SELL_TO_CLOSE', 1, 2.5, 'GOOD_TILL_CANCEL'], 'Schwab: una orden WORKING se normaliza desde el OSI');
-  igual([O.normalizarOrdenVivaSchwab({ ...oSW, status: 'FILLED' }), O.normalizarOrdenVivaSchwab({ ...oSW, status: 'PENDING_CANCEL' }).status], [null, 'CANCEL_REQUESTED'], 'Schwab: FILLED no es viva; PENDING_CANCEL se ve como CANCELANDO');
+  // v83: Schwab salió de la app (sus órdenes vivas ya no se leen); la segunda orden es otra de E*TRADE puesta fuera de la Mesa
+  assert(!/\nfunction normalizarOrdenVivaSchwab\(/.test(FUENTE) && !/\nconst ORD_VIVOS_SCHWAB /.test(FUENTE), '(v83) ya no se leen las órdenes vivas de Schwab');
+  const oSW = { orderId: 9007, OrderDetail: [{ status: 'OPEN', orderTerm: 'GOOD_UNTIL_CANCEL', priceType: 'LIMIT', limitPrice: 2.5, placedTime: Date.parse('2026-09-25T13:41:00Z'),
+    Instrument: [{ orderAction: 'SELL_CLOSE', orderedQuantity: 1, filledQuantity: 0, Product: { symbol: 'NVDA', securityType: 'OPTN', callPut: 'CALL', strikePrice: 180, expiryYear: 2026, expiryMonth: 10, expiryDay: 16 } }] }] };
+  const vSW = O.normalizarOrdenVivaEtrade(oSW);
+  igual([vSW.broker, vSW.orderId, vSW.status, vSW.symbol, vSW.direccion, vSW.strike, vSW.expiracion, vSW.accion, vSW.cantidad, vSW.limit_price, vSW.order_term], ['etrade', '9007', 'OPEN', 'NVDA', 'CALL', 180, '2026-10-16', 'SELL_CLOSE', 1, 2.5, 'GOOD_UNTIL_CANCEL'], 'E*TRADE: otra orden OPEN se normaliza');
   const fuera = O.ordenesFueraMesa([vET, vSW], [{ broker: 'etrade', orden_id_ext: '501', estado: 'enviada' }]);
-  igual(fuera.map(v => v.broker + ':' + v.orderId), ['schwab:9007'], 'ordenesFueraMesa: la que la Mesa conoce (bitácora, cualquier estado) NO es «fuera de la Mesa»; la otra sí');
+  igual(fuera.map(v => v.broker + ':' + v.orderId), ['etrade:9007'], 'ordenesFueraMesa: la que la Mesa conoce (bitácora, cualquier estado) NO es «fuera de la Mesa»; la otra sí');
   igual(O.ordenesFueraMesa([vET], [{ broker: 'etrade', orden_id_ext: 501, estado: 'cancelada' }]).length, 0, 'ordenesFueraMesa: el id se compara como texto y en cualquier estado');
   const hF = O.tarjetaOrdenFuera(vSW);
-  assert(/PUESTA FUERA DE LA MESA/.test(hF) && /NVDA CALL 180/.test(hF) && /vender para cerrar ×1/.test(hF) && /límite \$2\.50 · GTC · #9007/.test(hF) && /MZ\.cancelarOrdenFuera\('schwab', '9007'\)/.test(hF) && /Charles Schwab/.test(hF), 'tarjeta: contrato, acción EN CLARO («vender para cerrar»), cantidad, precio, tipo, vigencia y su Cancelar');
+  assert(/PUESTA FUERA DE LA MESA/.test(hF) && /NVDA CALL 180/.test(hF) && /vender para cerrar ×1/.test(hF) && /límite \$2\.50 · GTC · #9007/.test(hF) && /MZ\.cancelarOrdenFuera\('etrade', '9007'\)/.test(hF) && !/Schwab/.test(hF), 'tarjeta: contrato, acción EN CLARO («vender para cerrar»), cantidad, precio, tipo, vigencia y su Cancelar');
   igual([O.accionOrdenTexto('SELL_CLOSE'), O.accionOrdenTexto('BUY_TO_OPEN'), O.accionOrdenTexto('RARA_X')], ['vender para cerrar', 'comprar para abrir', 'rara x'], 'la acción del bróker se traduce; lo desconocido sale en minúsculas');
   assert(/if \(idsR && idsR\.error\) \{/.test(extraer('ordenesActualizar')) && /se recalculan en la próxima/.test(extraer('ordenesActualizar')), 'v53: si la lectura de TODA la bitácora falla, las «puestas fuera de la Mesa» no se recalculan con solo las activas');
   assert(!/MZ\.cancelarOrdenFuera/.test(O.tarjetaOrdenFuera({ ...vSW, status: 'CANCEL_REQUESTED' })) && /CANCELANDO/.test(O.tarjetaOrdenFuera({ ...vSW, status: 'CANCEL_REQUESTED' })), 'una cancelación ya pedida no ofrece cancelar otra vez');
   assert(!/abrirOrden|ordenPlace|editar|replicar/i.test(hF.replace(/no se edita ni se replica/, '')), 'nada más: no se edita ni se replica (solo Cancelar)');
-  assert(/if \(id != null\) await marcarCancelando\(id, C\);/.test(FUENTE) && /else fueraMarcarCancelando\('etrade', orderId\)/.test(FUENTE) && /else fueraMarcarCancelando\('schwab', orderId\)/.test(FUENTE), 'cancelar una puesta fuera pasa por cancelarOrden/cancelarOrdenSchwab (misma confirmación) sin tocar una fila que no existe');
-  assert(/function cancelarOrdenFuera\(broker, orderId\) \{\n  if \(broker === 'schwab'\) return cancelarOrdenSchwab\(null, orderId\);\n  return cancelarOrden\(null, orderId, 'etrade'\);/.test(FUENTE), 'cancelarOrdenFuera reutiliza las cancelaciones de siempre (con su confirm)');
+  assert(/if \(id != null\) await marcarCancelando\(id, C\);/.test(FUENTE) && /else fueraMarcarCancelando\('etrade', orderId\)/.test(FUENTE) && !/fueraMarcarCancelando\('schwab'/.test(FUENTE), 'cancelar una puesta fuera pasa por cancelarOrden (misma confirmación; v83: sin Schwab) sin tocar una fila que no existe');
+  assert(/function cancelarOrdenFuera\(broker, orderId\) \{\n  return cancelarOrden\(null, orderId, broker === 'schwab' \? 'schwab' : 'etrade'\);/.test(FUENTE), 'cancelarOrdenFuera reutiliza la cancelación de siempre (con su confirm; v83: una de Schwab no se cancela desde aquí)');
 
   // ════════════════ 8. TICKERS editables ════════════════
   const K = construir(['tickersOperables', 'textoErrorTickers', 'simboloTicker'], { TICKER_RE: constante('TICKER_RE') });
@@ -1047,8 +1032,8 @@ function sbGrabador(respuestas) {
 
   // ════════════════ 9. LA VERSIÓN y el módulo ENTERO ════════════════
   // v54: 31184c9 (v53) ya está publicado; sin subir el número la Mesa instalada no se actualiza sola
-  assert(/config\.js\?v=82/.test(INDEX) && /app\/main\.js\?v=82/.test(INDEX), 'index.html carga config.js?v=82 y app/main.js?v=82 (v66: la Mesa se actualiza sola también en la computadora)');
-  assert(/const VER = 'mesa2-v71';/.test(SW), 'sw.js VER mesa2-v71');
+  assert(/config\.js\?v=83/.test(INDEX) && /app\/main\.js\?v=83/.test(INDEX), 'index.html carga config.js?v=83 y app/main.js?v=83 (v66: la Mesa se actualiza sola también en la computadora)');
+  assert(/const VER = 'mesa2-v72';/.test(SW), 'sw.js VER mesa2-v72');
   // v55: el CSS del Diario (envoltorio ancho solo con el Diario, rejilla de tarjetas, historial en línea/apilado por @container)
   assert(/@media \(min-width:900px\)\{#app\.ancho\{max-width:1180px\}/.test(INDEX) && /\.diario\{[^}]*container-type:inline-size/.test(INDEX) && /@container \(min-width:860px\)\{/.test(INDEX), 'v55 CSS: #app.ancho a 1180 px desde 900 px y .diario como contenedor de @container (min-width:860px)');
   assert(/\.dcards\{display:grid;grid-template-columns:1fr 1fr/.test(INDEX) && /\.dcards\{grid-template-columns:repeat\(auto-fill,minmax\(168px,1fr\)\)\}/.test(INDEX) && /\.dcard \.vl\{font-family:var\(--mono\)/.test(INDEX), 'v55 CSS: tarjetas a dos columnas en el iPhone, en filas en el Mac, número monoespaciado');
@@ -1081,7 +1066,7 @@ function sbGrabador(respuestas) {
   assert(!/sb\.from\('fills'\)[\s\S]{0,200}\.delete\(/.test(FUENTE), 'nadie borra del libro de fills');
   assert(!/console\.log\(.*token/i.test(v52), 'nada imprime tokens');
   assert(/guardarFills\(fillsDeTransaccionesEtrade\(txs\), uid\)/.test(FUENTE) && FUENTE.indexOf('guardarFills(fillsDeTransaccionesEtrade(txs), uid)') < FUENTE.indexOf('const rts = emparejarEtrade(txs);'), 'E*TRADE: las ejecuciones van al libro ANTES de emparejar');
-  assert(/guardarFills\(fillsDeOrdenesSchwabLibro\(res\.ordenes\), uid\)/.test(FUENTE) && FUENTE.indexOf('guardarFills(fillsDeOrdenesSchwabLibro(res.ordenes), uid)') < FUENTE.indexOf('const rts = emparejarFillsSchwab(fills);'), 'Schwab: idem');
+  assert(!/fillsDeOrdenesSchwabLibro|emparejarFillsSchwab|schwabSincronizar/.test(FUENTE), '(v83) Schwab ya no escribe en el libro ni en broker_trades (lo guardado se queda)');
   // módulo entero en un DOM de juguete
   const nodo = () => ({ innerHTML: '', textContent: '', className: '', style: {}, dataset: {}, value: '',
     classList: { toggle() {}, add() {}, remove() {}, contains() { return false; } },
@@ -1106,8 +1091,9 @@ function sbGrabador(respuestas) {
     ok('app/main.js entero se evalúa sin reventar (orden de carga intacto)');
     const ev = (t) => vm.runInContext(t, win);
     const viejas = ['abrirFill', 'guardarFill', 'cerrar', 'copiar', 'quitarSenal', 'restaurarSenal', 'abrirCuenta', 'salir', 'chartAbrir', 'chartGuardarTarget', 'abrirOrden', 'ordenPreview', 'ordenPlace',
-      'cancelarOrden', 'cortarPosicion', 'elegirPlataforma', 'conectar', 'etSync', 'swSync', 'periodo', 'pinOrdenes', 'armar', 'elegirFoco', 'adoptar', 'adoptarConfirmar', 'cerrarAdoptar', 'ajustarContratos', 'carteraRefrescar'];
+      'cancelarOrden', 'cortarPosicion', 'elegirPlataforma', 'conectar', 'etSync', 'periodo', 'pinOrdenes', 'armar', 'elegirFoco', 'adoptar', 'adoptarConfirmar', 'cerrarAdoptar', 'ajustarContratos', 'carteraRefrescar'];
     igual(viejas.filter(k => typeof win.MZ[k] !== 'function'), [], 'la v52 NO pisa window.MZ: todo lo de v49/v50/v51 sigue enganchado');
+    igual(['swSync', 'swEnviar', 'swCancelar', 'swCambiarCuenta'].filter(k => k in win.MZ), [], '(v83) window.MZ ya no lleva nada de Schwab (swSync, swEnviar, swCancelar, swCambiarCuenta)');
     const nuevas = ['cuentasVista', 'diarioPeriodo', 'diarioRango', 'diarioBroker', 'diarioMasEjec', 'diarioSincronizar', 'notaGuardar', 'notaEditar', 'notaEditarGuardar', 'notaEditarCancelar', 'notaBorrar', 'notaDePosicion', 'cancelarOrdenFuera', 'tickerActivo', 'tickerMover', 'tickerAgregar',
       'notaBorrador', 'notaBorradorCampo', 'notaEdBorrador', 'diarioRangoTmp'];
     igual(nuevas.filter(k => typeof win.MZ[k] !== 'function'), [], 'las 16 puertas de la v52 y las 4 del borrador (v53) cuelgan de window.MZ');

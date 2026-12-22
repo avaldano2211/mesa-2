@@ -3,7 +3,7 @@
    de E*TRADE llegaban al libro con una mediana de 503 min y un p90 de 55 h porque SOLO se escribían al abrir el Diario; el
    Diario bajaba el libro ENTERO (~650 KB) en cada refresco; `fills` no estaba en Realtime; y el login decía «Sin conexión»
    al primer fallo de red.
-     C1 · sincronización de E*TRADE/Schwab en segundo plano desde CUALQUIER pestaña (2 min en sesión regular, 15 fuera;
+     C1 · sincronización de E*TRADE (v83: Schwab salió) en segundo plano desde CUALQUIER pestaña (2 min en sesión regular, 15 fuera;
           con la app visible y la sesión del bróker válida en este equipo) y el tope de pasadaSyncAhora (v65 rev: la
           COMPLETA cada 10 min y, en sesión, la LIGERA cada 2; el detalle, con un E*TRADE de juguete, en test_libro_pasadas.js).
      C2 · Realtime de `fills` en su PROPIO canal 'mesa2-fills' (INSERT y UPDATE, nunca '*'): fusión en la caché por id y
@@ -119,23 +119,21 @@ function armarLibro(canon, op) {
   {
     function armarSync(E) {
       const reg = { completa: 0, ligera: 0 };
-      const alm = { mz_sw_acct: 'h1' };
-      if (E.cacheMs != null) { const c = JSON.stringify({ ts: Date.now() - E.cacheMs, resumen: { estado: 'ok', txs: 4, ops: 2, rts: 1, fills: 0, ts: Date.now() - E.cacheMs } }); alm.mz_et_sync2 = c; alm.mz_sw_sync = c; }
-      const M = construir(['etradeSincronizarImpl', 'schwabSincronizarImpl', 'etradeSincronizarLigera', 'schwabSincronizarLigera', 'pasadaSyncAhora', 'appOcultaSync',
+      const alm = {};
+      if (E.cacheMs != null) { const c = JSON.stringify({ ts: Date.now() - E.cacheMs, resumen: { estado: 'ok', txs: 4, ops: 2, rts: 1, fills: 0, ts: Date.now() - E.cacheMs } }); alm.mz_et_sync2 = c; }
+      const M = construir(['etradeSincronizarImpl', 'etradeSincronizarLigera', 'pasadaSyncAhora', 'appOcultaSync',
         'ultimaPasadaSync', 'tipoPasadaSync', 'resumenSyncGuardado', 'syncTtlAhora', 'ttlSyncLibro', 'sesionNY', 'sesionNYLibro', 'ritmoSyncLibro'], {
-        haceCuanto, localStorage: localStorageFalso(alm), ET_K: { sync: 'mz_et_sync2', lig: 'mz_et_sync_lig' }, SW_K_SYNC: 'mz_sw_sync', SW_K_SYNC_LIG: 'mz_sw_sync_lig', SW_K: { acct: 'mz_sw_acct' },
-        etCreds: () => ({ token: 't', token_secret: 's' }), etDiaVencido: () => false, swCreds: () => ({ token: 't' }), swVencido: () => false,
+        haceCuanto, localStorage: localStorageFalso(alm), ET_K: { sync: 'mz_et_sync2', lig: 'mz_et_sync_lig' },
+        etCreds: () => ({ token: 't', token_secret: 's' }), etDiaVencido: () => false,
         sesionActiva: { user: { id: 'u' } }, etProxy: () => Promise.resolve({}),
-        // la COMPLETA empieza por list.json (E*TRADE) o por la cuenta (Schwab); la LIGERA, por la cuenta guardada y sus días
+        // la COMPLETA empieza por list.json; la LIGERA, por la cuenta guardada y sus días
         etRead: async () => { reg.completa++; return { status: 401, data: null }; }, etError: () => null,
-        swCuenta: async () => { reg.completa++; throw new Error('Schwab: sesión caducó'); },
         etCuentaKey: async () => { reg.ligera++; throw new Error('La sesión de E*TRADE expiró.'); },
-        schwabOrdenesHistoricas: async () => { reg.ligera++; return { expirado: true, ordenes: [] }; },
-      }, { consts: ['ET_SYNC_TTL', 'ET_SYNC_TTL_SESION', 'ET_DIAS_LIGERA', 'SW_DIAS_LIGERA', 'SYNC_EXPIRADO_MS', 'LIBRO_TRAS_CIERRE_MS', '_ultimaRegular'], prefijo: 'let _hbUltimo = ' + JSON.stringify(E.hb) + ';' });
+      }, { consts: ['ET_SYNC_TTL', 'ET_SYNC_TTL_SESION', 'ET_DIAS_LIGERA', 'SYNC_EXPIRADO_MS', 'LIBRO_TRAS_CIERRE_MS', '_ultimaRegular'], prefijo: 'let _hbUltimo = ' + JSON.stringify(E.hb) + ';' });
       return { M, reg };
     }
-    for (const b of ['etrade', 'schwab']) {
-      const fn = b === 'etrade' ? 'etradeSincronizarImpl' : 'schwabSincronizarImpl';
+    for (const b of ['etrade']) {   // v83: Schwab ya no se sincroniza
+      const fn = 'etradeSincronizarImpl';
       let A = armarSync({ hb: hbDe('regular'), cacheMs: 3 * 60000 });
       let r = await A.M[fn]();
       igual([A.reg.ligera, A.reg.completa, r.estado], [1, 0, 'expirado'], b + ': en sesión regular, con la completa de hace 3 min, SÍ se pregunta al bróker (tope 2 min): con la pasada LIGERA');
@@ -165,8 +163,8 @@ function armarLibro(canon, op) {
     const M = construir(['syncBrokersFondo', 'cadenciaSyncLibro', 'ultimaSyncBroker', 'ultimaPasadaSync', 'syncFondoResultado', 'sesionNYLibro', 'ritmoSyncLibro'], {
       sesionActiva: E.sesion, document: { visibilityState: E.visible, querySelector: (q) => (q === '.modal' && E.modal ? { id: E.modal } : null) }, location: { hash: E.hash }, sesionNY: () => E.ses, _hbUltimo: null,
       etCreds: () => (E.et ? { token: 't', token_secret: 's' } : null), etDiaVencido: () => E.etVenc,
-      swCreds: () => (E.sw ? { token: 't' } : null), swVencido: () => E.swVenc,
-      ET_K: { sync: 'mz_et_sync2', lig: 'mz_et_sync_lig' }, SW_K_SYNC: 'mz_sw_sync', SW_K_SYNC_LIG: 'mz_sw_sync_lig', SW_K: { acct: 'mz_sw_acct' }, localStorage: ls,
+      swCreds: () => (E.sw ? { token: 't' } : null), swVencido: () => E.swVenc,   // v83: un login viejo de Schwab no debe lanzar nada
+      ET_K: { sync: 'mz_et_sync2', lig: 'mz_et_sync_lig' }, localStorage: ls,
       etradeSincronizar: () => { reg.et++; return E.etLanza ? Promise.reject(new Error('sin red')) : Promise.resolve(reg.resEt); },
       schwabSincronizar: () => { reg.sw++; return Promise.resolve(reg.resSw); },
       libroInvalidar: (c) => { reg.inval.push(c); }, libroRepintarPronto: () => { reg.repintar++; },
@@ -199,32 +197,23 @@ function armarLibro(canon, op) {
     igual([F.M.syncBrokersFondo(true), F.reg.et], [[], 0], 'sin sesión de la Mesa no lanza nada');
     // con y sin sesión del bróker en ESTE equipo
     F = armarFondo({ et: false });
-    igual([F.M.syncBrokersFondo(true), F.reg.et, F.reg.sw], [[], 0, 0], 'sin login de E*TRADE ni de Schwab en este equipo: nada (el servidor no tiene los tokens: opción B)');
+    igual([F.M.syncBrokersFondo(true), F.reg.et, F.reg.sw], [[], 0, 0], 'sin login de E*TRADE en este equipo: nada (el servidor no tiene los tokens: opción B)');
     F = armarFondo({ etVenc: true });
     igual([F.M.syncBrokersFondo(true), F.reg.et], [[], 0], 'E*TRADE con el día vencido (murió a medianoche ET): no se molesta al proxy');
+    // v83: Schwab salió de la app: aunque quede un login viejo válido (y su cuenta elegida), el timer jamás lo lanza
     F = armarFondo({ et: false, sw: true, alm: { mz_sw_acct: 'h1' } });
-    igual(F.M.syncBrokersFondo(true), ['schwab'], 'con Schwab válida (y su cuenta ya elegida en este equipo): lanza Schwab');
+    igual(F.M.syncBrokersFondo(true), [], '(v83) con un login viejo de Schwab (y su cuenta elegida): nada');
     await respirar();
-    igual([F.reg.sw, F.reg.et], [1, 0], 'y llama a schwabSincronizar()');
-    // v65 rev2: sin la cuenta de Schwab guardada (swCodigoEnviar la borra en cada login semanal) el timer NO lanza Schwab:
-    // su completa llamaría a swCuenta y abriría «¿Qué cuenta de Schwab usa la Mesa?» desde el fondo, encima de lo que haya
-    F = armarFondo({ et: false, sw: true });
-    igual([F.M.syncBrokersFondo(true), F.M.syncBrokersFondo()], [[], []], '(v65 rev2) Schwab válida SIN cuenta elegida en este equipo: el timer no la lanza (ni con «ya»): la piden Cuentas y el Diario');
-    await respirar();
-    igual(F.reg.sw, 0, '(v65 rev2) …y no llama a schwabSincronizar()');
-    F = armarFondo({ sw: true });
-    igual(F.M.syncBrokersFondo(true), ['etrade'], '(v65 rev2) con E*TRADE y Schwab sin cuenta: solo E*TRADE');
+    igual([F.reg.sw, F.reg.et], [0, 0], '(v83) …y nunca llama a schwabSincronizar()');
+    F = armarFondo({ sw: true, alm: { mz_sw_acct: 'h1' } });
+    igual(F.M.syncBrokersFondo(true), ['etrade'], '(v83) con E*TRADE y un login viejo de Schwab: solo E*TRADE');
     // v65 rev2: con un cuadro abierto (la hoja de orden, el PIN, elegir cuenta…) el tic se salta, como tickVivo
-    F = armarFondo({ sw: true, modal: 'modalOrden', alm: { mz_sw_acct: 'h1' } });
+    F = armarFondo({ modal: 'modalOrden' });
     igual([F.M.syncBrokersFondo(true), F.M.syncBrokersFondo()], [[], []], '(v65 rev2) con la hoja de orden abierta (.modal): el tic no lanza nada, ni con «ya»');
     await respirar();
     igual([F.reg.et, F.reg.sw], [0, 0], '(v65 rev2) …ni llama a ninguna sincronización');
     F.E.modal = null;
-    igual(F.M.syncBrokersFondo(), ['etrade', 'schwab'], '(v65 rev2) cerrado el cuadro, el tic siguiente lanza lo que ya tocaba');
-    F = armarFondo({ et: false, sw: true, swVenc: true, alm: { mz_sw_acct: 'h1' } });
-    igual(F.M.syncBrokersFondo(true), [], 'Schwab con el login semanal caducado: nada');
-    F = armarFondo({ sw: true, alm: { mz_et_sync2: guardada(130000), mz_sw_sync: guardada(60000), mz_sw_acct: 'h1' } });
-    igual(F.M.syncBrokersFondo(), ['etrade'], 'cada bróker con su reloj: E*TRADE toca (130 s), Schwab no (60 s)');
+    igual(F.M.syncBrokersFondo(), ['etrade'], '(v65 rev2) cerrado el cuadro, el tic siguiente lanza lo que ya tocaba');
     // «ya» (al arrancar / al volver del fondo): sin esperar a la cadencia
     F = armarFondo({ alm: { mz_et_sync2: guardada(10000) } });
     igual(F.M.syncBrokersFondo(true), ['etrade'], 'con «ya» (arranque o vuelta del fondo) lanza aunque la última fue hace 10 s: el tope de la sincronización decide si pregunta');
@@ -605,7 +594,7 @@ function armarLibro(canon, op) {
       if (E.lig) mod.win.localStorage.setItem('mz_et_sync_lig', JSON.stringify(E.lig));
       mod.win.__hb = hb;
       mod.ev("sesionActiva = { user: { id: 'u' } }; _hbUltimo = window.__hb; _cuentasVista = 'cuentas'; window.__et = 0; window.__px = [];");
-      mod.ev("etradeSaldo = async () => ({ broker: 'etrade', saldo_neto: 1000, capturado_at: new Date().toISOString(), _vivo: true }); schwabSaldo = async () => null;");
+      mod.ev("etradeSaldo = async () => ({ broker: 'etrade', saldo_neto: 1000, capturado_at: new Date().toISOString(), _vivo: true });");
       if (E.real) {
         mod.ev("etProxy = async (ruta, body) => { window.__px.push(ruta + ' ' + ((body && body.path) || '').replace(/accounts\\/[^/]+\\//, 'accounts/k/')); if (ruta === '/diag') return { status: 200, data: {} };"
           + " if (/list\\.json/.test(body.path)) return { status: 200, data: { AccountListResponse: { Accounts: { Account: [{ accountIdKey: 'k1', accountStatus: 'ACTIVE' }] } } } }; return { status: 204, data: null }; };");
@@ -788,18 +777,19 @@ function armarLibro(canon, op) {
     const vis = FUENTE.slice(FUENTE.indexOf("document.addEventListener('visibilitychange'"), FUENTE.indexOf("document.addEventListener('visibilitychange'") + 1500);
     assert(/setTimeout\(\(\) => \{ try \{ syncBrokersFondo\(true\); \} catch \(_\) \{\} \}, 800\);/.test(vis) && vis.indexOf('syncBrokersFondo(true)') < vis.indexOf('if (!sesionActiva || !_ocultaDesde'), 'al volver del fondo (visible): una pasada enseguida, antes del corte de los 30 s');
     assert(/sb\.channel\('mesa2-fills'\)\s*\.on\('postgres_changes', \{ event: 'INSERT', schema: 'public', table: 'fills' \}, libroFillNuevo\)\s*\.on\('postgres_changes', \{ event: 'UPDATE', schema: 'public', table: 'fills' \}, libroFillCambiado\)\s*\.subscribe\(\);/.test(extraer('suscribir')), 'suscribir: el canal mesa2-fills con INSERT y UPDATE');
-    assert(/const P = pasadaSyncAhora\(ET_K\.sync, ET_K\.lig, forzar\);/.test(extraer('etradeSincronizarImpl')) && /const P = pasadaSyncAhora\(SW_K_SYNC, SW_K_SYNC_LIG, forzar\);/.test(extraer('schwabSincronizarImpl')), 'las dos sincronizaciones deciden con pasadaSyncAhora (completa · ligera · guardada)');
-    ['etradeSincronizarImpl', 'schwabSincronizarImpl'].forEach(fn => assert(!/ET_SYNC_TTL|syncTtlAhora\(\)/.test(extraer(fn)), fn + ': sin un tope propio aparte (el único criterio es el de pasadaSyncAhora, el mismo que usa Cuentas)'));
+    assert(/const P = pasadaSyncAhora\(ET_K\.sync, ET_K\.lig, forzar\);/.test(extraer('etradeSincronizarImpl')), 'la sincronización de E*TRADE decide con pasadaSyncAhora (completa · ligera · guardada)');
+    igual(['schwabSincronizar', 'schwabSincronizarImpl', 'schwabSincronizarLigera', 'schwabOrdenesHistoricas', 'schwabSaldo'].filter(n => new RegExp('\\n(async )?function ' + n + '\\(').test(FUENTE)), [], '(v83) ninguna sincronización ni saldo de Schwab');
+    ['etradeSincronizarImpl'].forEach(fn => assert(!/ET_SYNC_TTL|syncTtlAhora\(\)/.test(extraer(fn)), fn + ': sin un tope propio aparte (el único criterio es el de pasadaSyncAhora, el mismo que usa Cuentas)'));
     const vc = extraer('vistaCuentasSaldos');
-    assert(/pasadaSyncAhora\(ET_K\.sync, ET_K\.lig\)/.test(vc) && /pasadaSyncAhora\(SW_K_SYNC, SW_K_SYNC_LIG\)/.test(vc) && /const enCurso = [^;]*etP\.tipo === 'completa'/.test(vc) && /const enCursoSw = [^;]*swP\.tipo === 'completa'/.test(vc) && !/ET_SYNC_TTL|syncTtlAhora/.test(vc), 'Cuentas: «sincronizando…» solo si la MISMA decisión dice COMPLETA');
-    ['etradeSincronizarLigera', 'schwabSincronizarLigera'].forEach(fn => assert(!/broker_trades|emparejar/.test(extraer(fn)), fn + ': la ligera no empareja ni toca broker_trades'));
+    assert(/pasadaSyncAhora\(ET_K\.sync, ET_K\.lig\)/.test(vc) && !/SW_K_SYNC/.test(vc) && /const enCurso = [^;]*etP\.tipo === 'completa'/.test(vc) && !/ET_SYNC_TTL|syncTtlAhora/.test(vc), 'Cuentas: «sincronizando…» solo si la MISMA decisión dice COMPLETA');
+    ['etradeSincronizarLigera'].forEach(fn => assert(!/broker_trades|emparejar/.test(extraer(fn)), fn + ': la ligera no empareja ni toca broker_trades'));
     assert(/libroInvalidar\(true\);/.test(FUENTE.slice(FUENTE.indexOf('diarioSincronizar: async'), FUENTE.indexOf('diarioSincronizar: async') + 900)), '«Sincronizar ahora» del Diario: relectura COMPLETA del libro');
     assert(/^\$\('#loginForm'\)\.addEventListener\('submit', entrarLogin\);/m.test(FUENTE) && !/Sin conexión/.test(extraer('entrarLogin') + extraer('tokenLogin')), 'el formulario de login usa entrarLogin (y su «Sin conexión» a la primera ya no existe; el de cambiar contraseña es otra pantalla)');
     // doctrina: nada de esto manda órdenes, nadie borra del libro
     const v65 = ['syncBrokersFondo', 'syncFondoResultado', 'ultimaSyncBroker', 'cadenciaSyncLibro', 'leerFillsTodos', 'libroFillRT', 'fusionarLibro', 'repintarVistaLibro', 'libroRepintarPronto', 'entrarLogin', 'tokenLogin',
-      'etradeSincronizarLigera', 'schwabSincronizarLigera', 'pasadaSyncAhora', 'tipoPasadaSync', 'ultimaPasadaSync', 'resumenHistorialSync', 'lineaPasadaLigera', 'resumenSyncGuardado'].map(extraer).join('\n');
+      'etradeSincronizarLigera', 'pasadaSyncAhora', 'tipoPasadaSync', 'ultimaPasadaSync', 'resumenHistorialSync', 'lineaPasadaLigera', 'resumenSyncGuardado'].map(extraer).join('\n');
     ['ordenPlace(', 'ordenPreview(', 'etPost(', 'swPost(', '/etrade/place', '/etrade/preview', 'construirOrden(', 'abrirOrden(', 'unlock', 'place_order'].forEach(t => assert(!v65.includes(t), 'el código de la v65 no arma ni envía órdenes: no toca «' + t + '»'));
-    igual((v65.match(/\.(insert|update|upsert|delete)\(/g) || []), [], 'el código nuevo solo LEE de la base (las escrituras en fills/broker_trades siguen siendo las de etradeSincronizar/schwabSincronizar)');
+    igual((v65.match(/\.(insert|update|upsert|delete)\(/g) || []), [], 'el código nuevo solo LEE de la base (las escrituras en fills/broker_trades siguen siendo las de etradeSincronizar)');
     assert(!/sb\.from\('fills'\)[\s\S]{0,200}\.delete\(/.test(FUENTE), 'nadie borra del libro de fills');
     assert(!/console\.log\([^)]*(token|password|pass)/i.test(v65), 'nada imprime tokens ni contraseñas');
     assert(!/\bconfirm\(|\bprompt\(/.test(v65), 'sin confirm()/prompt()');
@@ -809,8 +799,8 @@ function armarLibro(canon, op) {
   {
     const raiz = path.join(path.dirname(process.argv[2]), '..');
     const html = fs.readFileSync(path.join(raiz, 'index.html'), 'utf8'), sw = fs.readFileSync(path.join(raiz, 'sw.js'), 'utf8');
-    assert(/config\.js\?v=82/.test(html) && /app\/main\.js\?v=82/.test(html), 'index.html carga config.js?v=82 y app/main.js?v=82');
-    assert(/const VER = 'mesa2-v71';/.test(sw), 'sw.js VER mesa2-v71');
+    assert(/config\.js\?v=83/.test(html) && /app\/main\.js\?v=83/.test(html), 'index.html carga config.js?v=83 y app/main.js?v=83');
+    assert(/const VER = 'mesa2-v72';/.test(sw), 'sw.js VER mesa2-v72');
   }
 
   C.resumen();

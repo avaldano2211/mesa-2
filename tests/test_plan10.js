@@ -265,7 +265,7 @@ const planMod = (sesion, almacen) => construir(['planActivo', 'planFilaCache', '
 // contestando la sincronización y la posición releída tras una ejecución.
 function armarCorte(E) {
   E = Object.assign({ posicion: { id: 5, estado: 'abierta', broker: 'etrade', symbol: 'SPY', direccion: 'CALL', strike: 769, expiracion: '2026-09-26', contratos: 2, prima_fill: 3.3, gtc_limite: 4.48, plan_pct: 10, stop_pct: 20 },
-    vivas: [], estados: [], relecturas: [], confirmaciones: [], operables: ['etrade', 'schwab'], bid: 2.5, modal: null, modales: null, tope: null }, E || {});
+    vivas: [], estados: [], relecturas: [], confirmaciones: [], operables: ['etrade'], bid: 2.5, modal: null, modales: null, tope: null }, E || {});
   const reg = { toasts: [], alerts: [], confirms: [], cancelados: [], sync: 0, abiertos: [], updates: [], marcados: [], rutas: 0, previews: 0, places: 0, timers: [] };
   let modalTurno = 0;
   const document = { querySelector: () => (E.modales ? E.modales[modalTurno++] || null : E.modal) };
@@ -281,7 +281,6 @@ function armarCorte(E) {
     confirm: (t) => { reg.confirms.push(t); return E.confirmaciones.length ? E.confirmaciones.shift() : true; },
     document, sb: sb, BROKER_NOMBRE, brokersOperables: () => E.operables, gtcAutoMarcar: (id) => reg.marcados.push(id),
     cancelarOrden: async (id, ext, br, op) => { reg.cancelados.push([br, id, ext, op]); return true; },
-    cancelarOrdenSchwab: async (id, ext, op) => { reg.cancelados.push(['schwab', id, ext, op]); return true; },
     ordenesActualizar: async () => { reg.sync++; }, bidDeContrato: async () => (E.bid == null ? null : { bid: E.bid, estado: E.bidEstado == null ? 'REALTIME' : E.bidEstado }),   // v80 (spec82 C6): { bid, estado }
     abrirOrden: (pre) => reg.abiertos.push(pre), ruta: () => reg.rutas++,
     ordenPreview: async () => reg.previews++, ordenPlace: async () => reg.places++, $: () => nodo(),
@@ -322,7 +321,7 @@ function armarCorte(E) {
   { const { M, reg } = armarCorte({ modal: {} }); igual(await M.cortarPosicion(5), 'modal_abierto', 'con otro cuadro abierto no se toca nada'); assert(/No se tocó nada/.test(reg.alerts[0]), 'y se avisa'); igual(M._corte.enCurso, false, 'el candado se suelta también al abortar'); }
   { const { M } = armarCorte({ posicion: { id: 5, estado: 'cerrada', broker: 'etrade' } }); igual(await M.cortarPosicion(5), 'cerrada', 'una posición que ya no está abierta no se corta'); }
   { const { M, reg } = armarCorte({ posicion: { id: 5, estado: 'abierta', broker: 'tasty', symbol: 'SPY', direccion: 'CALL' } }); igual(await M.cortarPosicion(5), 'sin_broker', 'una posición de tasty no se corta desde la app'); assert(/córtala en tu bróker/.test(reg.alerts[0]), 'se manda a cortarla en el bróker'); }
-  { const { M, reg } = armarCorte({ operables: ['schwab'] }); igual(await M.cortarPosicion(5), 'sin_broker', 'E*TRADE sin sesión en este equipo: no se corta'); assert(/Reconecta E\*TRADE/.test(reg.alerts[0]), 'y pide reconectar'); }
+  { const { M, reg } = armarCorte({ operables: [] }); igual(await M.cortarPosicion(5), 'sin_broker', 'E*TRADE sin sesión en este equipo: no se corta'); assert(/Reconecta E\*TRADE/.test(reg.alerts[0]), 'y pide reconectar'); }
   { const { M, reg, sb } = armarCorte({ confirmaciones: [false] }); igual(await M.cortarPosicion(5), 'cancelado', 'sin la confirmación de Andrés no pasa nada');
     assert(/Nada se envía sin tu toque y tu PIN/.test(reg.confirms[0]), 'la pregunta lo deja claro'); igual(reg.marcados, [], 'ni se marca la GTC automática'); igual(sb.llamadas.filter(l => l.tabla === 'ordenes').length, 0, 'ni se leen las órdenes'); }
   { const { M, reg } = armarCorte({ errorVivas: { message: 'boom' } }); igual(await M.cortarPosicion(5), 'error', 'si no se pueden leer las ventas se aborta'); assert(/No pude leer tus órdenes \(boom\)/.test(reg.alerts[0]), 'con el motivo'); }
@@ -352,9 +351,10 @@ function armarCorte(E) {
   // otro cuadro se abrió mientras se esperaba (p. ej. una GTC automática): jamás encima
   { const { M, reg } = armarCorte({ vivas: [{ id: 1, estado: 'enviada', orden_id_ext: '111', proposito: 'salida_gtc' }], estados: [[{ id: 1, estado: 'cancelada' }]], modales: [null, {}] });
     igual(await M.cortarPosicion(5), 'modal_abierto', 'si apareció otro cuadro durante la espera, no se abre la venta encima'); assert(/vuelve a tocar Cortar/.test(reg.alerts[0]), 'se pide volver a tocar Cortar'); }
-  // Schwab: la cancelación va por su camino, y una posición sin ventas vivas abre la venta directo
-  { const { M, reg } = armarCorte({ posicion: { id: 5, estado: 'abierta', broker: 'schwab', symbol: 'NVDA', direccion: 'CALL', strike: 180, expiracion: '2026-10-03', contratos: 3, prima_fill: 2.1 }, vivas: [{ id: 3, estado: 'enviada', orden_id_ext: '999', proposito: 'salida_gtc', broker: 'schwab' }], estados: [[{ id: 3, estado: 'cancelada' }]] });
-    igual(await M.cortarPosicion(5), 'abierta', 'una posición de Schwab se corta igual'); igual(reg.cancelados[0].slice(0, 3), ['schwab', 3, '999'], 'la cancelación va por Schwab'); igual(reg.abiertos[0].broker, 'schwab', 'y la venta al bid sale por Schwab'); }
+  // v83: Schwab salió de la app: una posición vieja de Schwab no se corta desde la Mesa (se corta en Schwab), sin cancelar ni abrir nada
+  { const { M, reg } = armarCorte({ posicion: { id: 5, estado: 'abierta', broker: 'schwab', symbol: 'NVDA', direccion: 'CALL', strike: 180, expiracion: '2026-10-03', contratos: 3, prima_fill: 2.1 }, vivas: [{ id: 3, estado: 'enviada', orden_id_ext: '999', proposito: 'salida_gtc', broker: 'schwab' }] });
+    igual(await M.cortarPosicion(5), 'sin_broker', '(v83) una posición de Schwab ya no se corta desde la Mesa'); igual([reg.cancelados.length, reg.abiertos.length], [0, 0], '(v83) …ni se cancela ni se abre nada');
+    assert(/Esta posición es de Charles Schwab: córtala en tu bróker y registra la salida\./.test(reg.alerts[0]), '(v83) y se dice dónde cortarla', reg.alerts[0]); }
   { const { M, reg } = armarCorte({ bid: null }); igual(await M.cortarPosicion(5), 'abierta', 'sin ventas vivas se abre la venta directo'); igual(reg.sync, 0, 'sin nada que cancelar no se sincroniza');
     assert(reg.abiertos[0].limitPrice === undefined && /no leí el bid/.test(reg.toasts[reg.toasts.length - 1]), 'sin bid: la venta se abre sin precio y se dice'); igual(reg.timers.length, 0, 'y sin bid no hay vista previa automática'); }
   // v80 (spec82 C6): un bid que no es en vivo NO se tira: la venta se abre al bid y el formulario recibe su estado (avisoBidCorte)
@@ -385,7 +385,7 @@ function armarCorte(E) {
   { const { M, reg } = armarGtc({ modal: {} }); M.abrirGtcAutomatico([pend()]); igual(reg.abiertos.length, 0, 'con otro cuadro abierto no se pisa'); }
   { const { M, reg } = armarGtc(); M.abrirGtcAutomatico([pend({ _gtcAutoVeto: true })]); igual(reg.abiertos.length, 0, 'una posición vetada en la base (ya tuvo GTC o corte) no recibe GTC automática'); }
   { const { M, reg } = armarGtc({ yaAbierto: true }); M.abrirGtcAutomatico([pend()]); igual(reg.abiertos.length, 0, 'una vez por posición y equipo: ya abierta, no se repite'); }
-  { const { M, reg } = armarGtc({ operables: ['schwab'] }); M.abrirGtcAutomatico([pend()]); igual(reg.abiertos.length, 0, 'nunca por otro bróker: E*TRADE sin sesión, nada'); }
+  { const { M, reg } = armarGtc({ operables: [] }); M.abrirGtcAutomatico([pend()]); igual(reg.abiertos.length, 0, 'nunca por otro bróker: E*TRADE sin sesión, nada'); }
   { const { M, reg } = armarGtc(); M.abrirGtcAutomatico([]); M.abrirGtcAutomatico(null); igual(reg.abiertos.length, 0, 'sin pendientes no pasa nada'); }
   {
     const { M, reg, E } = armarGtc();
@@ -454,7 +454,7 @@ function armarCorte(E) {
       return { data: [], error: null };
     });
     const deps = { $: (s) => nodos[s] || null, leerFormOrden: () => E.form, BROKER_NOMBRE, pintarAvisosOrden: () => {},
-      ordenPreviewSchwab: async (...a) => { reg.schwab.push(a); }, etCreds: () => E.creds, etDiaVencido: () => E.vencido,
+      etCreds: () => E.creds, etDiaVencido: () => E.vencido,
       sesionActiva: E.uid ? { user: { id: E.uid } } : null, pintarArmadoOrden: () => {}, planActivo: () => ({ id: 'PLAN_35', gtcPct: 35, stopPct: null }),
       etCuentaKey: async () => 'KEY', etPost: async (cr, p, body) => { reg.posts.push([p, body]); if (E.durantePost) E.durantePost(); return E.respuesta; },
       texto401Ordenes: (m) => '401: ' + m, sb, pintarPreviewOrden: (P) => reg.pintadas.push(P), bloquearFormOrden: (v) => reg.bloqueos.push(v) };
@@ -505,8 +505,8 @@ function armarCorte(E) {
   { const { M, reg, formulario } = armarPreview({ respuesta: { status: 401, data: { Error: { message: 'oauth_problem' } } } });
     M.__setOrd(formulario()); await M.ordenPreview(); igual([reg.inserts.length, reg.err.textContent], [0, '401: oauth_problem'], 'un 401 es problema de login, no de la orden: no se anota'); }
   { const { M, reg, formulario } = armarPreview(); M.__setOrd(formulario({ broker: 'schwab', pre: { proposito: 'salida_gtc', posicion_id: 5, broker: 'schwab' } })); await M.ordenPreview();
-    igual([reg.schwab.length, reg.posts.length], [1, 0], 'con Schwab elegido se bifurca a ordenPreviewSchwab y no se toca E*TRADE');
-    const a = reg.schwab[0]; assert(a.length === 4 && a[0].symbol === 'SPY' && Array.isArray(a[1]) && a[2] === reg.err && a[3] === reg.btn, 'ordenPreviewSchwab(f, av, err, btn) recibe el formulario, los avisos y los nodos'); }
+    igual([reg.schwab.length, reg.posts.length, reg.inserts.length], [0, 0, 0], '(v83) con un formulario de Schwab no se revisa nada: ni Schwab ni E*TRADE, nada anotado');
+    assert(/Schwab ya no se opera desde la Mesa/.test(reg.err.textContent), '(v83) y se dice'); }
   { const { M, reg, formulario } = armarPreview(); M.__setOrd(formulario({ pre: { proposito: 'salida_gtc', posicion_id: 5, broker: 'schwab' }, broker: 'etrade' })); await M.ordenPreview();
     assert(/Esta salida es de Charles Schwab; no puede ir por otro bróker/.test(reg.err.textContent) && reg.posts.length === 0, 'la salida de una posición de Schwab no puede ir por E*TRADE'); }
   { const { M, reg, formulario } = armarPreview({ avisos: ['Sería la 4ª operación de la semana (plan: 3)'] }); M.__setOrd(formulario()); await M.ordenPreview();
@@ -531,7 +531,7 @@ function armarCorte(E) {
     const sb = sbFalso((tabla, cadena) => { if (cadena[0][0] === 'update') { reg.updates.push([cadena[0][1][0].estado, cadena[1][1][1], cadena[0][1][0]]); return { error: E.errorUpdate || null }; } return { data: [], error: null }; });
     const deps = { $: (s) => nodos[s] || null, armadoHasta: () => (E.armado ? Date.now() + 60000 : 0), pedirPin: async () => { reg.pins++; if (E.durantePin) E.durantePin(); return E.pin; },
       etCreds: () => E.creds, sb, etPost: async (cr, p, body) => { reg.posts.push([p, body]); if (E.durantePost) E.durantePost(); if (E.excepcion) throw new Error(E.excepcion); return E.respuesta; },
-      toast: (t) => reg.toasts.push(t), cerrarOrden: () => reg.cerrados++, ruta: () => reg.rutas++, alert: (t) => reg.alerts.push(t), ordenPlaceSchwab: async (...a) => reg.schwab.push(a) };
+      toast: (t) => reg.toasts.push(t), cerrarOrden: () => reg.cerrados++, ruta: () => reg.rutas++, alert: (t) => reg.alerts.push(t) };
     const M = construir(['ordenPlace', 'mensajeError', 'etError', 'recortarJson'], deps, { prefijo: 'let _ord = null; let _escriturasBroker = 0; function __setOrd(v) { _ord = v; }', extras: ['__setOrd'] });
     const formulario = (x) => Object.assign({ pre: { proposito: 'salida_gtc' }, broker: 'etrade', orden: { orderType: 'OPTN' }, previewIds: [{ previewId: 77 }], filaId: 101, accountIdKey: 'KEY', caduca: Date.now() + 120000, timer: null, estadoFila: 'preview' }, x || {});
     return { M, reg, E, formulario };
@@ -577,8 +577,7 @@ function armarCorte(E) {
   { const { M, reg, formulario, E } = armarPlace({ respuesta: { status: 502, data: {} } }); const A = formulario(), B = formulario({ filaId: 202 }); M.__setOrd(A); E.durantePost = () => M.__setOrd(B); await M.ordenPlace();
     assert(reg.alerts.length === 1 && /ANTES de repetirla/.test(reg.alerts[0]) && reg.rutas === 1, 'indeterminada y el formulario ya es otro: se avisa con alert sin tocar el ajeno'); igual(reg.updates[0][1], 101, 'y la anotación va a la fila del viejo'); }
   { const { M, reg, formulario } = armarPlace(); const A = formulario({ broker: 'schwab' }); M.__setOrd(A); await M.ordenPlace();
-    igual([reg.schwab.length, reg.posts.length], [1, 0], 'con Schwab se bifurca a ordenPlaceSchwab sin tocar E*TRADE');
-    assert(reg.schwab[0][0] === reg.err && reg.schwab[0][1] === reg.btn && reg.schwab[0][2] === A, 'ordenPlaceSchwab(err, b, o0) recibe el MISMO formulario o0'); }
+    igual([reg.posts.length, reg.updates.length, reg.err.textContent], [0, 0, 'Schwab ya no se opera desde la Mesa: no se envió nada.'], '(v83) con un formulario de Schwab no se envía nada (ni se anota)'); }
   { const { M, reg, formulario } = armarPlace(); const A = formulario({ enviando: true }); M.__setOrd(A); await M.ordenPlace(); igual(reg.posts.length, 0, 'un envío ya en vuelo no se repite'); }
   { const { M, reg, formulario } = armarPlace(); M.__setOrd(formulario({ orden: null })); await M.ordenPlace(); igual(reg.posts.length, 0, 'sin orden previsualizada no hay nada que enviar'); }
   { const { M, reg, formulario } = armarPlace({ errorUpdate: { message: 'rls' } }); M.__setOrd(formulario()); await M.ordenPlace();
@@ -656,34 +655,34 @@ function armarCorte(E) {
   {
     const ls = localStorageFalso({});
     const P = construir(['plataformaOrden', 'filaPlataforma', 'botonOrden', 'brokerOrdenGuardado'], { esc, BROKER_NOMBRE, localStorage: ls }, { consts: ['PLATAFORMAS_ORDEN'] });
-    igual(P.plataformaOrden(['etrade', 'schwab'], 'schwab'), { elegida: 'schwab', ops: ['etrade', 'schwab'] }, 'la guardada manda si tiene sesión');
-    igual(P.plataformaOrden(['etrade'], 'schwab').elegida, 'etrade', 'la guardada sin sesión: manda la otra con sesión');
-    igual(P.plataformaOrden(['etrade', 'schwab'], 'tasty').elegida, 'etrade', 'tasty no es plataforma de órdenes: la primera con sesión');
+    igual(P.PLATAFORMAS_ORDEN, ['etrade'], '(v83) solo E*TRADE es plataforma de órdenes (Schwab salió de la app)');
+    igual(P.plataformaOrden(['etrade'], 'etrade'), { elegida: 'etrade', ops: ['etrade'] }, 'la guardada manda si tiene sesión');
+    igual(P.plataformaOrden(['etrade', 'schwab'], 'schwab'), { elegida: 'etrade', ops: ['etrade'] }, '(v83) un «schwab» guardado (mz_broker_orden) cae en E*TRADE; Schwab nunca entra en ops');
+    igual(P.plataformaOrden(['etrade'], 'tasty').elegida, 'etrade', 'tasty no es plataforma de órdenes: la primera con sesión');
     igual(P.plataformaOrden([], 'etrade'), { elegida: null, ops: [] }, 'sin ninguna con sesión: nada elegido');
     igual(P.plataformaOrden(['tasty', 'moomoo'], '').ops, [], 'tasty y moomoo nunca entran en ops');
-    const h = P.filaPlataforma({ elegida: 'etrade', ops: ['etrade', 'schwab'] });
+    const h = P.filaPlataforma({ elegida: 'etrade', ops: ['etrade'] });
     assert(/perbtn on"[^>]*>E\*TRADE<small[^>]*>elegida/.test(h), 'E*TRADE sale resaltada y «elegida»', h.slice(0, 400));
-    assert(/Charles Schwab<small[^>]*>con sesión/.test(h), 'Schwab con sesión pero no elegida: «con sesión»');
+    assert(!/Schwab/.test(h), '(v83) ni rastro de Schwab en la fila');
     assert(/tastytrade<small[^>]*>solo saldo e historial: órdenes no conectadas/.test(h) && /disabled/.test(h), 'tastytrade deshabilitada: solo saldo e historial');
     assert(/moomoo<small/.test(h), 'moomoo también sale (deshabilitada)');
-    assert(!/Ni E\*TRADE ni Schwab/.test(h), 'con una elegida no sale el aviso de conectar');
-    const h2 = P.filaPlataforma({ elegida: 'etrade', ops: ['etrade'] });
-    assert(/Charles Schwab<small[^>]*>sin sesión · toca para conectar/.test(h2), 'Schwab sin sesión: «toca para conectar»');
+    assert(!/no tiene sesión en este equipo/.test(h), 'con una elegida no sale el aviso de conectar');
     const h3 = P.filaPlataforma({ elegida: null, ops: [] });
-    assert(/Ni E\*TRADE ni Schwab tienen sesión en este equipo/.test(h3), 'sin sesiones: aviso para conectar una');
-    assert(/Ni E\*TRADE/.test(P.filaPlataforma(null)), 'filaPlataforma(null) no revienta');
-    const b = P.botonOrden({ elegida: 'schwab', ops: ['schwab'] }, { proposito: 'entrada', symbol: 'SPY' }, '+ Nueva orden');
-    assert(/\+ Nueva orden Charles Schwab/.test(b) && /MZ\.abrirOrden\(/.test(b) && /"broker":"schwab"/.test(b) && /"symbol":"SPY"/.test(b), 'el botón abre la orden con el bróker elegido y el prefill', b);
+    assert(/E\*TRADE no tiene sesión en este equipo: conéctalo para operar\./.test(h3) && !/Schwab/.test(h3), 'sin sesión: aviso para conectar E*TRADE');
+    assert(/E\*TRADE no tiene sesión/.test(P.filaPlataforma(null)), 'filaPlataforma(null) no revienta');
+    const b = P.botonOrden({ elegida: 'etrade', ops: ['etrade'] }, { proposito: 'entrada', symbol: 'SPY' }, '+ Nueva orden');
+    assert(/\+ Nueva orden E\*TRADE/.test(b) && /MZ\.abrirOrden\(/.test(b) && /"broker":"etrade"/.test(b) && /"symbol":"SPY"/.test(b), 'el botón abre la orden con el bróker elegido y el prefill', b);
     const b0 = P.botonOrden({ elegida: null, ops: [] }, {}, 'Operar en');
-    assert(/Conecta E\*TRADE o Schwab/.test(b0) && /#\/cuentas/.test(b0), 'sin plataforma el botón lleva a Cuentas');
+    assert(/>Conecta E\*TRADE</.test(b0) && /#\/cuentas/.test(b0), 'sin plataforma el botón lleva a Cuentas («Conecta E*TRADE»)');
     igual(P.brokerOrdenGuardado(), '', 'sin elección guardada: cadena vacía');
-    ls.setItem('mz_broker_orden', 'schwab'); igual(P.brokerOrdenGuardado(), 'schwab', 'la elección vive en mz_broker_orden');
+    ls.setItem('mz_broker_orden', 'schwab'); igual(P.brokerOrdenGuardado(), 'schwab', 'la elección vive en mz_broker_orden (una vieja «schwab» se lee tal cual y plataformaOrden la ignora)');
     const reg = { toasts: [], conectar: [], rutas: 0 };
     const E = construir(['elegirPlataforma'], { BROKER_NOMBRE, toast: (t) => reg.toasts.push(t), localStorage: ls, brokersOperables: () => ['etrade'], window: { MZ: { conectar: (k) => reg.conectar.push(k) } }, ruta: () => reg.rutas++ }, { consts: ['PLATAFORMAS_ORDEN'] });
     E.elegirPlataforma('tasty');
     assert(/tastytrade: solo saldo e historial/.test(reg.toasts[0]) && ls.almacen.mz_broker_orden === 'schwab', 'elegir tasty: solo avisa, no cambia la elección');
     E.elegirPlataforma('schwab');
-    igual([ls.almacen.mz_broker_orden, reg.conectar, reg.rutas], ['schwab', ['schwab'], 0], 'elegir Schwab sin sesión: se guarda y se manda a conectar (sin await antes: iOS)');
+    igual([ls.almacen.mz_broker_orden, reg.conectar, reg.toasts.length], ['schwab', [], 2], '(v83) «elegir Schwab» (un toque viejo): no se guarda ni se manda a conectar; solo avisa');
+    reg.toasts.pop();
     E.elegirPlataforma('etrade');
     igual([ls.almacen.mz_broker_orden, reg.toasts[1], reg.rutas], ['etrade', 'Operarás en E*TRADE', 1], 'elegir E*TRADE con sesión: se guarda, se avisa y se redibuja');
   }

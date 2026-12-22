@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* Pruebas de la v65 rev · las pasadas del historial de E*TRADE y Schwab al libro, en un MUNDO de juguete con reloj propio.
+/* Pruebas de la v65 rev · las pasadas del historial de E*TRADE al libro (v83: Schwab salió de la app; un login viejo de Schwab ya no lee nada), en un MUNDO de juguete con reloj propio.
    Revisión 2026-10-17 (hallazgos confirmados por los jueces, medidos con las funciones reales):
      [1] en sesión, cada 2 min se releían los 180 días ENTEROS (12 llamadas a E*TRADE, ~357 KB que bajan, el libro entero
          y los round-trips de broker_trades que suben) para escribir 0 a 20 fills → pasada LIGERA (4 días, solo al
@@ -298,30 +298,13 @@ function armarMundo(op) {
     igual([r.estado, (X.guardado('mz_et_sync_lig') || {}).estado], ['expirado', 'expirado'], 'un 401 en la ligera: «expirado» (lo que dirá Cuentas)');
   }
 
-  // ════════════════ 5. [1] Schwab: la ligera es UNA consulta de 4 días y solo al libro ════════════════
+  // ════════════════ 5. v83 · Schwab ya no se sincroniza: un login viejo de Schwab no lee nada ════════════════
   {
     const X = armarMundo({ et: false, sw: true });
-    let r = await X.M.schwabSincronizar();
-    igual([r.estado, X.W.reg.sw.length, X.W.reg.swCuenta], ['ok', 3, 1], 'Schwab sin nada guardado: la COMPLETA (3 tramos de 60 días)');
-    const bt0 = X.escriturasBT().length, sync0 = X.ls.getItem('mz_sw_sync');
-    assert(bt0 >= 2, 'la completa lee las vencidas y escribe round-trips en broker_trades (' + bt0 + ')');
-    X.W.ordenes.push(ordenSw(9001, X.W.T + 30000, true));
-    X.W.T += 2 * MIN + 5000; X.latir();
-    const t1 = X.W.T;
-    r = await X.M.schwabSincronizar();
-    const q = X.W.reg.sw.filter(x => x.t >= t1);
-    igual(q.length, 1, 'a los 2 min en sesión: UNA consulta (la ligera), no tres de 60 días con maxResults 3000');
-    const dias = q[0] ? (Date.parse(q[0].query.toEnteredTime) - Date.parse(q[0].query.fromEnteredTime)) / 86400000 : null;
-    igual(Math.round(dias), 4, 'de los últimos 4 días');
-    igual([X.escriturasBT(t1).length, X.W.reg.swCuenta], [0, 1], 'sin el select de vencidas, su limpieza ni el upsert de round-trips; y sin pedir la cuenta (la que ya hay)');
-    igual([r.cambio, X.W.reg.inval > 0, (X.guardado('mz_sw_sync_lig') || {}).fills, X.ls.getItem('mz_sw_sync') === sync0], [true, true, 1, true], 'la orden nueva entra al libro (cambio, invalida la caché) sin pisar el resumen de la completa');
-    // sin la cuenta guardada en este equipo, la ligera no pregunta nada (pedirla podría abrir el cuadro de elegir cuenta desde un timer)
-    const Y = armarMundo({ et: false, sw: true, swAcct: false });
-    await Y.M.schwabSincronizar();
-    const n0 = Y.W.reg.sw.length, c0 = Y.W.reg.swCuenta;
-    Y.W.T += 2 * MIN + 5000; Y.latir();
-    await Y.M.schwabSincronizar();
-    igual([Y.W.reg.sw.length - n0, Y.W.reg.swCuenta - c0], [0, 0], 'sin la cuenta guardada (mz_sw_acct), la ligera no llama a Schwab ni pide la cuenta: lo hará la completa');
+    igual(['schwabSincronizar', 'schwabSincronizarImpl', 'schwabSincronizarLigera', 'schwabOrdenesHistoricas', 'fillsDeOrdenesSchwab', 'fillsDeOrdenesSchwabLibro'].filter(n => X.fns.includes(n)), [], '(v83) ninguna sincronización de Schwab en el fuente');
+    const t0 = X.W.T;
+    for (let s = 0; s < 10 * 4; s++) { X.W.T += 15000; X.latir(); X.M.syncBrokersFondo(s === 0); if (s % 4 === 0) X.M.sincronizarLibroFondo(); await X.correr(); }
+    igual([X.W.reg.sw.length, X.W.reg.swCuenta, X.upsertsFills(t0).length, X.escriturasBT(t0).length], [0, 0, 0, 0], '(v83) 10 min con un login viejo de Schwab (y su cuenta elegida): ni una llamada a Schwab, nada escrito');
   }
 
   // ════════════════ 6. [1] el timer cuenta su cadencia desde la pasada más reciente (completa o ligera) ════════════════
@@ -367,17 +350,17 @@ function armarMundo(op) {
 
   // ════════════════ 7. [2] con la app OCULTA no se lee al bróker por NINGÚN camino ════════════════
   {
-    const X = armarMundo({ sw: true, hash: '#/cuentas', vista: 'diario' });
-    await X.M.etradeSincronizar(); await X.M.schwabSincronizar();   // la completa, con la app a la vista
+    const X = armarMundo({ sw: true, hash: '#/cuentas', vista: 'diario' });   // v83: con un login viejo de Schwab, que no debe leer nada
+    await X.M.etradeSincronizar();   // la completa, con la app a la vista
     const et0 = X.ls.getItem('mz_et_sync2'), sw0 = X.ls.getItem('mz_sw_sync');
     X.W.visible = 'hidden';
     const tOculta = X.W.T;
     // 30 min de sesión con la Mesa en una pestaña de fondo, el Diario abierto: el tic del timer (15 s), ruta() cada 60 s
-    // (→ vistaDiario → sincronizarLibroFondo) y Cuentas (→ etradeSincronizar/schwabSincronizar sin forzar)
+    // (→ vistaDiario → sincronizarLibroFondo) y Cuentas (→ etradeSincronizar sin forzar)
     for (let s = 0; s < 30 * 4; s++) {
       X.W.T += 15000; X.latir();
       X.M.syncBrokersFondo();
-      if (s % 4 === 0) { X.M.sincronizarLibroFondo(); X.M.etradeSincronizar(); X.M.schwabSincronizar(); }
+      if (s % 4 === 0) { X.M.sincronizarLibroFondo(); X.M.etradeSincronizar(); }
       await X.correr();
     }
     igual([X.W.reg.et.filter(x => x.t > tOculta).length, X.W.reg.sw.filter(x => x.t > tOculta).length], [0, 0], '30 min con la app oculta en el Diario (timer, ruta() cada 60 s y Cuentas): ni una llamada a E*TRADE ni a Schwab');
@@ -389,9 +372,9 @@ function armarMundo(op) {
     // al volver a la vista: syncBrokersFondo(true) pone el libro al día enseguida
     X.W.visible = 'visible'; X.W.T += 3 * MIN; X.latir();
     const tV = X.W.T;
-    igual(X.M.syncBrokersFondo(true).join(), 'etrade,schwab', 'al volver a la vista, el timer lanza los dos con «ya»');
+    igual(X.M.syncBrokersFondo(true).join(), 'etrade', 'al volver a la vista, el timer lanza E*TRADE con «ya» (v83: Schwab nunca)');
     await X.correr();
-    assert(X.lecturasTx(tV).length >= 1 && X.W.reg.sw.filter(x => x.t >= tV).length >= 1, 'y los dos leen (E*TRADE la ligera; Schwab la completa vencida)');
+    assert(X.lecturasTx(tV).length >= 1 && X.W.reg.sw.length === 0, 'y E*TRADE lee (la ligera); a Schwab ni una llamada en toda la prueba');
   }
 
   // ════════════════ 8. [2] tras un «expirado», 15 min de freno también en el camino de ruta()/Diario/Cuentas ════════════════
@@ -422,15 +405,15 @@ function armarMundo(op) {
     Y.W.T = t1 + 15 * MIN + 1000; Y.latir();
     await Y.M.etradeSincronizar();
     igual(Y.W.reg.et.filter(x => x.t > t1 + 15 * MIN && /list\.json/.test(x.path || '')).length >= 1, true, 'a los 15 min se vuelve a intentar (la completa)');
-    // Schwab, igual
+    // v83: Schwab ya no se intenta nunca (ni con un login viejo)
     const Z = armarMundo({ et: false, sw: true, hash: '#/cuentas', vista: 'diario' });
     Z.W.sw401 = true;
     for (let s = 0; s < 30 * 4; s++) {
       Z.latir(); Z.M.syncBrokersFondo();
-      if (s % 4 === 0) { Z.M.sincronizarLibroFondo(); Z.M.schwabSincronizar(); }
+      if (s % 4 === 0) Z.M.sincronizarLibroFondo();
       await Z.correr(); Z.W.T += 15000;
     }
-    igual(Z.W.reg.sw.length, 2, 'Schwab «sin sesión» (401) con el Diario abierto 30 min: 2 intentos, no 15');
+    igual(Z.W.reg.sw.length, 0, '(v83) un login viejo de Schwab con el Diario abierto 30 min: 0 intentos');
   }
 
   // ════════════════ 9. [4] el cierre: lo operado en el último minuto entra al libro en un par de minutos ════════════════
@@ -576,70 +559,17 @@ function armarMundo(op) {
     assert(r3.filas === r.filas, '(v65 rev2) dentro de los 60 s, el MISMO arreglo (la vista vigente se recuerda: nadie redibuja por nada)');
   }
 
-  // ════════════════ 11. (v65 rev2) Schwab sin cuenta elegida: el timer no abre el cuadro y ninguna llamada queda colgada ════════════════
-  // swCodigoEnviar BORRA la cuenta (SW_K.acct) y mz_sw_sync en cada login semanal. Con dos cuentas, la completa de Schwab
-  // que lanzaba el timer llamaba a swCuenta → «¿Qué cuenta de Schwab usa la Mesa?» desde el fondo, encima de la hoja de
-  // orden; y si otra llamada a swCuenta abría su cuadro, elegirCuentaSchwab quitaba el anterior SIN resolverlo: la
-  // sincronización quedaba colgada, _swSyncEnVuelo no se liberaba y Schwab no volvía a leer órdenes hasta recargar.
-  // Funciones REALES: syncBrokersFondo, schwabSincronizar/Impl, swCuenta, elegirCuentaSchwab (DOM de juguete).
+  // ════════════════ 11. v83 · Schwab salió: ni cuadro «¿Qué cuenta de Schwab…?» ni llamadas, con o sin cuenta elegida ════════════════
+  // (antes, v65 rev2: el timer no lanzaba Schwab sin la cuenta elegida y ninguna llamada a swCuenta quedaba colgada; ahora
+  // ni swCuenta ni elegirCuentaSchwab existen, y syncBrokersFondo solo conoce E*TRADE.)
   {
-    const W = { T: NY_11, sw: [] };
-    class FakeDate extends Date { constructor(...a) { if (a.length) super(...a); else super(W.T); } static now() { return W.T; } }
-    const cuerpo = [];
-    const nodoModal = (id) => { const n = { id, className: 'modal', innerHTML: '', style: {}, handlers: [], addEventListener(_t, h) { n.handlers.push(h); }, remove() { const i = cuerpo.indexOf(n); if (i >= 0) cuerpo.splice(i, 1); } }; return n; };
-    const elegir = (n, i) => n.handlers.forEach(h => h({ target: { closest: () => ({ getAttribute: () => String(i) }) } }));
-    const cuadros = () => cuerpo.filter(n => n.id === 'modalSwCta');
-    cuerpo.push(nodoModal('modalOrden'));   // Andrés está en la hoja de orden de Schwab
-    const document = { visibilityState: 'visible', createElement: () => nodoModal(''), body: { appendChild: (n) => cuerpo.push(n) },
-      querySelector: (q) => (q === '.modal' ? cuerpo.find(n => n.className === 'modal') || null : null) };
-    const $ = (sel) => cuerpo.find(n => '#' + n.id === sel) || null;
-    const ls = localStorageFalso({});   // tras el login semanal: sin SW_K.acct ni mz_sw_sync
-    const swRead = async (p) => { W.sw.push(p); return { status: 200, data: [{ accountNumber: '11111111', hashValue: 'HASH-A' }, { accountNumber: '22222222', hashValue: 'HASH-B' }] }; };
-    const swLlamar = async (ruta, body) => { W.sw.push(ruta + (body && body.hash ? '@' + body.hash : '')); return { status: 200, data: [] }; };
-    const ymdNY = (iso) => { try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date(iso || W.T)); } catch (_) { return ''; } };
-    const FN = ['syncBrokersFondo', 'cadenciaSyncLibro', 'ultimaSyncBroker', 'ultimaPasadaSync', 'syncFondoResultado', 'ritmoSyncLibro', 'sesionNYLibro', 'sesionNY',
-      'schwabSincronizar', 'schwabSincronizarImpl', 'schwabSincronizarLigera', 'pasadaSyncAhora', 'appOcultaSync', 'tipoPasadaSync', 'syncTtlAhora', 'ttlSyncLibro',
-      'resumenSyncGuardado', 'schwabOrdenesHistoricas', 'swMensajeError', 'fillsDeOrdenesSchwab', 'emparejarFillsSchwab', 'vencidasASobrar', 'fillsDeOrdenesSchwabLibro',
-      'desOsi', 'guardarFills', 'textoErrorFills', 'textoErrorTabla', 'swCuenta', 'elegirCuentaSchwab', 'instanteVencimiento'].filter(existe);
-    const M = construir(FN, { Date: FakeDate, document, $, esc: C.esc, localStorage: ls, sb: sbFalso(() => ({ data: [], error: null })), swRead, swLlamar, ymdNY,
-      hoyNY: () => ymdNY(new Date(W.T).toISOString()),
-      haceCuanto: (iso) => ({ min: (W.T - new Date(iso).getTime()) / 60000 }), sesionActiva: { user: { id: 'u' } },
-      etCreds: () => null, etDiaVencido: () => false, swCreds: () => ({ token: 't', refresh: 'r' }), swVencido: () => false,
-      etradeSincronizar: async () => ({}), etProxy: async () => ({ status: 200, data: {} }), libroInvalidar: () => {}, libroRepintarPronto: () => {},
-      mascaraCuenta: (n) => String(n).slice(0, 2) + '***' + String(n).slice(-3) },
-      { consts: ['ET_K', 'ET_SYNC_TTL', 'ET_SYNC_TTL_SESION', 'SW_DIAS_HIST', 'SW_TRAMO_DIAS', 'SW_K_SYNC', 'SW_K_SYNC_LIG', 'SW_DIAS_LIGERA', 'SW_K', 'ET_TOPE_MS',
-        'SYNC_EXPIRADO_MS', 'LIBRO_SYNC_SESION_MS', 'LIBRO_SYNC_FUERA_MS', 'LIBRO_TRAS_CIERRE_MS', '_syncFondo', '_swSyncEnVuelo', '_ultimaRegular'].filter(existeConst),
-        prefijo: 'let _hbUltimo = { sesion: "regular", latido_at: new Date(Date.now() - 20000).toISOString() };' });
-    const correr = async (n) => { for (let i = 0; i < (n || 30); i++) await respirar(); };
-    // el tic de 15 s con la hoja de orden abierta, y luego sin ella: sin cuenta elegida, el timer no toca Schwab
-    let l1 = M.syncBrokersFondo(true); await correr();
-    cuerpo.splice(0, cuerpo.length);   // cierra la hoja de orden
-    const l2 = M.syncBrokersFondo(true); await correr();
-    W.T += 3 * MIN; const l3 = M.syncBrokersFondo(); await correr();
-    igual([l1, l2, l3, cuadros().length, W.sw.length], [[], [], [], 0, 0], '(v65 rev2) sin la cuenta de Schwab elegida, el timer (con la hoja de orden abierta o sin ella) no lanza Schwab: ni cuadro «¿Qué cuenta…?» ni una llamada a Schwab');
-    // el Diario (sincronizarLibroFondo) SÍ la pide, como en la v64: abre el cuadro…
-    let termino = null;
-    M.schwabSincronizar().then(r => { termino = r; });
-    await correr();
-    igual(cuadros().length, 1, '(v65 rev2) el Diario sí pide la cuenta (como en la v64): abre el cuadro');
-    // …y mientras tanto Cuentas (schwabSaldo → swCuenta) abre el suyo; Andrés elige la cuenta B en el que ve
-    const otra = M.swCuenta();
-    await correr();
-    igual(cuadros().length, 1, '(v65 rev2) la segunda llamada a swCuenta deja UN solo cuadro (quita el anterior)');
-    elegir(cuadros()[0], 1);
-    igual(await otra, 'HASH-B', '(v65 rev2) la llamada de Cuentas recibe la cuenta elegida (B)');
-    await correr();
-    assert(termino && termino.estado === 'error' && /No elegiste cuenta/.test(termino.detalle || ''), '(v65 rev2) la sincronización cuyo cuadro se quitó TERMINA («no elegiste cuenta»): no se queda colgada', JSON.stringify(termino));
-    // «sincronizar» (un toque) ya no se une a una promesa colgada: lee las órdenes de la cuenta B
-    let fin2 = null;
-    M.schwabSincronizar(true).then(r => { fin2 = r; });
-    await correr(60);
-    igual([fin2 && fin2.estado, W.sw.filter(x => x === '/schwab/ordenes@HASH-B').length > 0, ls.getItem('mz_sw_acct')], ['ok', true, 'HASH-B'], '(v65 rev2) «sincronizar» de Schwab termina y lee /schwab/ordenes de la cuenta B');
-    // y con la cuenta ya elegida, el timer sigue solo
-    W.T += 11 * MIN;
-    igual(M.syncBrokersFondo(), ['schwab'], '(v65 rev2) con la cuenta elegida, el timer vuelve a lanzar Schwab');
-    await correr(60);
-    igual(cuadros().length, 0, '(v65 rev2) y sin abrir ningún cuadro');
+    igual(['swCuenta', 'elegirCuentaSchwab', 'swCodigoEnviar', 'schwabSincronizar'].filter(existe), [], '(v83) sin swCuenta, elegirCuentaSchwab, swCodigoEnviar ni schwabSincronizar');
+    for (const conCuenta of [false, true]) {
+      const X = armarMundo({ et: false, sw: true, swAcct: conCuenta });
+      const l1 = X.M.syncBrokersFondo(true); await X.correr();
+      X.W.T += 11 * MIN; X.latir(); const l2 = X.M.syncBrokersFondo(); await X.correr();
+      igual([l1, l2, X.W.reg.sw.length, X.W.reg.swCuenta], [[], [], 0, 0], '(v83) login viejo de Schwab ' + (conCuenta ? 'CON' : 'SIN') + ' cuenta elegida: el timer no lanza nada ni pide cuenta');
+    }
   }
 
   C.resumen();

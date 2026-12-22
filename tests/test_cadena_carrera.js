@@ -2,7 +2,7 @@
 /* Pruebas de la carrera de la cadena de opciones en vivo (cargarCadena): la guarda
    de identidad vigente() (= mismo formulario _ord y misma generación cadenaGen)
    hace que una carga vieja no pise la nueva ni un formulario ya cerrado. Las
-   respuestas de E*TRADE/Schwab se resuelven A MANO (promesas diferidas) para
+   respuestas de E*TRADE se resuelven A MANO (promesas diferidas) para
    cruzarlas con cambios de ticker, de vencimiento y cierres del formulario.
    Funciones REALES del fuente con dependencias falsas (casa_pruebas.js).
    Uso: node test_cadena_carrera.js mesa-2-app/app/main.js */
@@ -28,7 +28,7 @@ function armar(E) {
   const reg = { lecturas: [], swLecturas: [], pintadas: 0, avisos: 0, timers: [], box: nodo(), exp: nodo() };
   const nodos = { '#oCadena': reg.box, '#oExp': reg.exp, '#modalOrden': E.modal ? nodo() : null };
   const M = construir(['cargarCadena', 'parsearCotizacion', 'parsearVencimientos', 'parsearCadena', 'etError', 'errorCadena401', 'textoErrorCadena',
-    'swMensajeError', 'parsearCotizacionSchwab', 'parsearVencimientosSchwab', 'parsearCadenaSchwab', 'rangoDeCtx', 'normSimboloSenal'].concat(V79_F), {   // v76: rangoDeCtx (SPXW = SPX)
+    'rangoDeCtx', 'normSimboloSenal'].concat(V79_F), {   // v83: sin los helpers de Schwab (salió de la app)   // v76: rangoDeCtx (SPXW = SPX)
     $: (s) => nodos[s] || null, leerFormOrden: () => Object.assign({}, form), swCreds: () => E.sw, etCreds: () => E.creds, swVencido: () => E.swVencido, etDiaVencido: () => E.vencido,
     BROKER_NOMBRE, esc, hoyNY: () => HOY, pintarCadena: () => reg.pintadas++, pintarAvisosOrden: () => reg.avisos++,
     setInterval: (fn, ms) => { reg.timers.push({ fn, ms }); return reg.timers.length; },
@@ -193,33 +193,18 @@ const simbolos = (reg) => reg.lecturas.map(l => (/quote\/(\w+)\.json/.exec(l.pat
     await c2(2); await p2;
   }
 
-  // ════════════════ 7. Schwab: mismo contrato de datos, misma guarda ════════════════
+  // ════════════════ 7. v83 · Schwab salió de la app: la cadena nunca lee de Schwab ════════════════
   {
-    const { M, reg, form, nuevoOrd } = armar({ sw: { token: 't' }, creds: null });
-    const o = nuevoOrd({ broker: 'schwab' }); M.__setOrd(o);
-    const p = M.cargarCadena(false);
-    igual(reg.swLecturas.map(l => l.path), ['/marketdata/v1/quotes', '/marketdata/v1/expirationchain'], 'Schwab: cotización y vencimientos por sus rutas de marketdata');
-    form.symbol = 'TSLA'; o.cadenaSym = null; o.cadenaGen++; M.cargarCadena(true);
-    reg.swLecturas[0].d.resolver({ status: 200, data: { AAPL: { quote: { lastPrice: 230.5, bidPrice: 230.4, askPrice: 230.6 }, realtime: true } } });
-    reg.swLecturas[1].d.resolver({ status: 200, data: { expirationList: [{ expirationDate: '2026-09-26', expirationType: 'W', daysToExpiration: 2 }] } });
-    await respirar(); await respirar(); await p;
-    igual([o.cotiz, reg.swLecturas.length, reg.swLecturas[2].query.symbols], [null, 4, 'TSLA'], 'la guarda es la misma en Schwab: la respuesta vieja de AAPL se descarta y se relanza con TSLA');
-    reg.swLecturas[2].d.resolver({ status: 200, data: { TSLA: { quote: { lastPrice: 400, bidPrice: 399.9, askPrice: 400.1 }, realtime: true } } });
-    reg.swLecturas[3].d.resolver({ status: 200, data: { expirationList: [{ expirationDate: '2026-09-26', expirationType: 'W' }] } });
-    await respirar(); await respirar();
-    igual([reg.swLecturas[4].path, reg.swLecturas[4].query.symbol, reg.swLecturas[4].query.fromDate], ['/marketdata/v1/chains', 'TSLA', '2026-09-26'], 'y la cadena de Schwab del vencimiento elegido');
-    reg.swLecturas[4].d.resolver({ status: 200, data: { status: 'SUCCESS', underlyingPrice: 400, callExpDateMap: { '2026-09-26:2': { '400.0': [{ symbol: 'TSLA  260926C00400000', bid: 3.2, ask: 3.4, delta: 0.3 }] } }, putExpDateMap: { '2026-09-26:2': { '400.0': [{ symbol: 'TSLA  260926P00400000', bid: 2.9, ask: 3.1, delta: -0.3 }] } } } });
-    await respirar(); await respirar();
-    igual([o.cadenaSym, o.cadena.filas.length, o.cadena.filas[0].call.delta, o.cadena.estado, o.cotiz.last, reg.pintadas], ['TSLA', 1, 0.3, 'REALTIME', 400, 1], 'la cadena de Schwab llega con la MISMA forma que la de E*TRADE');
-    const { M: M2, reg: r2, nuevoOrd: n2 } = armar({ sw: { token: 't' }, creds: null, swVencido: true });
-    M2.__setOrd(n2({ broker: 'schwab' })); await M2.cargarCadena(false);
-    assert(/Charles Schwab caducó/.test(r2.box.innerHTML) && r2.swLecturas.length === 0, 'login semanal de Schwab caducado: se dice sin leer nada');
-    const { M: M3, reg: r3, nuevoOrd: n3 } = armar({ sw: { token: 't' }, creds: null });
-    const o3 = n3({ broker: 'schwab' }); M3.__setOrd(o3);
-    const p3 = M3.cargarCadena(false);
-    r3.swLecturas[0].d.resolver({ status: 401, data: { error: 'Schwab sin sesión' } }); r3.swLecturas[1].d.resolver({ status: 200, data: { expirationList: [] } });
-    await p3;
-    assert(/Schwab rechazó la lectura \(401\): Schwab sin sesión/.test(o3.cadenaErr), 'un 401 de Schwab con el login aún vivo muestra su motivo', o3.cadenaErr);
+    // con un token viejo de Schwab y sin E*TRADE: no se lee nada de nadie (y se pide conectar)
+    const { M, reg, nuevoOrd } = armar({ sw: { token: 't' }, creds: null });
+    M.__setOrd(nuevoOrd({ broker: 'etrade' })); await M.cargarCadena(false);
+    igual([reg.swLecturas.length, reg.lecturas.length], [0, 0], '(v83) sin E*TRADE: ni una lectura (tampoco de Schwab, aunque quede su token)');
+    assert(/conecta E\*TRADE/.test(reg.box.innerHTML), '(v83) …y se pide conectar E*TRADE');
+    // con E*TRADE: solo E*TRADE (la ruta /v1/market), nunca /marketdata de Schwab
+    const { M: M2, reg: r2, nuevoOrd: n2, contestar: c2 } = armar({ sw: { token: 't' } });
+    M2.__setOrd(n2()); const p2 = M2.cargarCadena(false); await c2(0); await c2(1); await respirar(); await c2(2); await p2;
+    igual([r2.swLecturas.length, r2.lecturas.length, r2.lecturas.every(l => /^\/v1\/market\//.test(l.path))], [0, 3, true], '(v83) con E*TRADE: sus tres lecturas y ninguna de Schwab');
+    assert(!/swRead|swCreds|swVencido|marketdata/.test(C.extraer('cargarCadena')), '(v83) cargarCadena no llama a nada de Schwab');
   }
 
   // ════════════════ 8. el cableado en el fuente: quién sube la generación ════════════════
@@ -231,7 +216,7 @@ const simbolos = (reg) => reg.lecturas.map(l => (/quote\/(\w+)\.json/.exec(l.pat
   assert(/_ord\.cadenaGen\+\+;\s*\n\s*_ord\.qtyManual = false; autoCantidad\(\);/.test(C.extraer('cambiarBrokerOrden')), 'cambiar de bróker en el formulario vacía la cadena y sube la generación');
   assert(/if \(typeof _ord !== 'undefined' && _ord && \$\('#modalOrden'\)\) cargarCadena\(true\);/.test(FUENTE), 'al volver del fondo con el formulario abierto se recarga la cadena');
   const cc = C.extraer('cargarCadena');
-  igual((cc.match(/if \(!vigente\(\)\) return descartar\(\);/g) || []).length, 6, 'tras CADA await de red (2 caminos × 3 lecturas) se comprueba vigente(): seis puertas');
+  igual((cc.match(/if \(!vigente\(\)\) return descartar\(\);/g) || []).length, 3, 'tras CADA await de red (3 lecturas de E*TRADE; v83: el camino de Schwab salió) se comprueba vigente(): tres puertas');
   assert(/const vigente = \(\) => _ord === o && o\.cadenaGen === gen;/.test(cc), 'vigente() = mismo formulario Y misma generación');
   assert(/const descartar = \(\) => \{ o\.cadenaCargando = false; if \(_ord === o\) cargarCadena\(true\); \};/.test(cc), 'descartar suelta la marca y relanza SOLO si el formulario sigue siendo este');
   assert(/if \(!vigente\(\)\) \{ if \(_ord === o\) cargarCadena\(true\); return; \}\s*\n\s*pintarCadena\(\); pintarAvisosOrden\(\);/.test(cc), 'y antes de pintar se vuelve a comprobar (también cubre el camino del error)');

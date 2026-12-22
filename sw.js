@@ -2,7 +2,7 @@
    de la mesa privada: JAMÁS cachear datos de mercado. Toda petición a
    *.supabase.co se deja pasar a la red SIEMPRE — una foto vieja no puede
    disfrazarse del mercado de ahora. Offline: abre el shell y falla honesto. */
-const VER = 'mesa2-v71';   // v71: app v82 (aviso «Hay una versión nueva · Actualizar»; fuera la espera de las 10:30; pestaña Motor en PAPEL solo para el dueño)
+const VER = 'mesa2-v72';   // v72: app v83 (fuera la plataforma que Andrés no usa: se opera con E*TRADE y moomoo; la historia se queda)
 const SHELL = [
   './', './index.html', './app/main.js',
   './vendor/supabase.js', './manifest.webmanifest',
@@ -25,8 +25,6 @@ self.addEventListener('fetch', (e) => {
   // v82 (21-dic): el motor de la Mac (127.0.0.1:8790) NUNCA pasa por aquí: si fallaba, el respaldo de abajo devolvía
   // index.html (200) y la app creía que el motor «no responde». Lo de otro origen que no sea Supabase/fuentes, tampoco.
   if (url.hostname === '127.0.0.1' || url.hostname === 'localhost' || url.hostname === '[::1]') return;
-  // la página de retorno del OAuth de Schwab va SIEMPRE a la red: nunca cachear ?code=
-  if (url.pathname.endsWith('/oauth-schwab.html')) return;
   // Shell: network-first con respaldo a caché (offline abre la app).
   // v55 (app v66, A1 «no lo veo publicado»): la navegación, index.html, app/main.js y config.js van a la red con cache
   // 'no-cache' (se revalidan con el servidor: un 304 si no cambiaron). La caché HTTP del navegador (max-age 10 min en GitHub

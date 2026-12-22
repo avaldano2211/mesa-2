@@ -352,7 +352,7 @@ function armarPref(op) {
     const i1 = vc.indexOf('marcarComisionMoomooCuentas(todas'), i2 = vc.indexOf('cuentasSinPerdidas(todas, ocMapa, ocFundidas)'), i3 = vc.indexOf('const tramosCobrados');
     assert(i1 > 0 && i2 > i1 && i3 > i2, 'Cuentas: cuentasSinPerdidas va DESPUÉS de las marcas (un lote abierto no es plano) y ANTES del historial y los tiles');
     assert(/marcarLotesAbiertosCuentas\(base, /.test(vc) && /let todas = base;/.test(vc) && /base = unidas/.test(vc), 'Cuentas: apagado, todo sale de `unidas` como en la v72');
-    assert(/const total = saldos\.reduce/.test(vc) && /const saldos = \[\.\.\.\(csR\.data \|\| \[\]\)\];/.test(vc), 'Cuentas: los saldos siguen saliendo de cuenta_snapshots (los del bróker, con todo)');
+    assert(/const total = saldos\.reduce/.test(vc) && /const saldos = \(csR\.data \|\| \[\]\)\.filter\(x => x && x\.broker !== 'schwab'\);/.test(vc), 'Cuentas: los saldos siguen saliendo de cuenta_snapshots (los del bróker, con todo; v83: sin la foto vieja de Schwab)');
     assert(/selectorCuentas\('cuentas'\) \+ lineaOcultarPerdidas\(ocOn, ocInfo, 'cuentas'\)/.test(vc), 'Cuentas: la línea del interruptor bajo el selector');
     assert(/const R0 = resumenPeriodo\(previas, '0000-00-00'\), R1 = resumenPeriodo\(todas, '0000-00-00'\);[\s\S]{0,400}ocInfo = \{ n: null, pnl: Math\.round\(\(\(R0\.util \|\| 0\) - \(R1\.util \|\| 0\)\) \* 100\) \/ 100 \};/.test(vc), 'v73 rev: la tarjeta de Cuentas dice el dinero que oculta ESTA vista (con la misma cuenta que los tiles)');
     assert(/ks\.length > 0 && ks\.every\(k => mapa\.get\(k\) === true\)/.test(vc), 'v73 rev2: una fila se va solo si TODAS sus ejecuciones conocidas son de viajes con pérdida');

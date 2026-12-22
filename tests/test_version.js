@@ -453,7 +453,7 @@ function armarBusqueda(E) {
   // motivoNoRecargar solo miraba _ord, así que se recargaba con la orden en el aire: la fila se quedaba en «preview» y no
   // salía el «Verifica en E*TRADE». Igual al cancelar desde la lista del Copiloto (sin cuadro). v82: lo frena en «Actualizar».
   {
-    const NOMB = ['ordenPlace', 'ordenPlaceSchwab', 'cerrarOrden', 'expirarPreviewHuerfana', 'cancelarOrden', 'cancelarOrdenSchwab', 'motivoNoRecargar', 'campoConTexto',
+    const NOMB = ['ordenPlace', 'cerrarOrden', 'expirarPreviewHuerfana', 'cancelarOrden', 'motivoNoRecargar', 'campoConTexto',   // v83: sin las de Schwab
       'actualizarAhora', 'porQueNoActualizar', 'recargaYaIntentada', 'anotarRecarga', 'pedirActualizarSW'].filter(tiene);
     const hayContador = C.existeConst('_escriturasBroker');
     const armarEnvio = (op) => {
@@ -463,7 +463,7 @@ function armarBusqueda(E) {
       const err = nodo(), btn = nodo();
       const doc = { activeElement: null, querySelector: (s) => (s === '.modal' && modal) ? nodo() : null };
       const $ = (s) => s === '#oErr' ? err : s === '#oBtnPlace' ? btn : s === '#modalOrden' ? (modal ? { remove() { modal = false; } } : null) : null;
-      const pend = { '/etrade/orden/place': C.diferido(), '/etrade/orden/cancel': C.diferido(), '/schwab/orden/place': C.diferido(), '/schwab/orden/cancel': C.diferido() };
+      const pend = { '/etrade/orden/place': C.diferido(), '/etrade/orden/cancel': C.diferido() };
       const sb = { from: () => ({ update: (o) => ({ eq: async () => { reg.anotado.push(o.estado); return { error: null }; } }) }) };
       const post = async (ruta) => { reg.posts.push(ruta); if (op.falla) throw new Error('No pude contactar el proxy (¿Funnel activo?).'); return pend[ruta].promesa; };
       const M = construir(NOMB, {
@@ -483,8 +483,8 @@ function armarBusqueda(E) {
       const form = (broker) => ({ orden: { x: 1 }, previewIds: [1], caduca: Date.now() + 120000, filaId: 9, estadoFila: 'preview', accountIdKey: 'k1', timer: null, broker });
       return { M, reg, pend, form };
     };
-    for (const broker of ['etrade', 'schwab']) {
-      const nombre = broker === 'etrade' ? 'E*TRADE' : 'Schwab';
+    for (const broker of ['etrade']) {   // v83: Schwab salió de la app (abajo: un formulario de Schwab no envía nada)
+      const nombre = 'E*TRADE';
       const { M, reg, pend, form } = armarEnvio();
       M.__set(form(broker));
       igual(M.motivoNoRecargar(), 'cuadro', `(rev68) ${nombre}: con el formulario de orden abierto, el motivo es «cuadro»`);
@@ -502,9 +502,20 @@ function armarBusqueda(E) {
       M.actualizarAhora(); await C.respirar(); await C.respirar(); await C.respirar();
       igual(reg.reloads, 1, `(v82) ${nombre}: y «Actualizar» actualiza con la orden ya anotada`);
     }
-    for (const [broker, fn] of [['etrade', 'cancelarOrden'], ['schwab', 'cancelarOrdenSchwab']]) {
+    {
+      // v83: un formulario de Schwab (abierto antes de actualizar) no envía nada ni frena «Actualizar»; cancelar una de Schwab, tampoco
+      const { M, reg, form } = armarEnvio();
+      M.__set(form('schwab'));
+      await M.ordenPlace();
+      igual([reg.posts, reg.anotado], [[], []], '(v83) Schwab: «Enviar» no hace ningún POST ni anota nada');
+      M.cerrarOrden();
+      igual(M.motivoNoRecargar(), '', '(v83) …y no deja frenada la actualización');
+      const r = await M.cancelarOrden(7, '123', 'schwab');
+      igual([r, reg.posts, M.motivoNoRecargar()], [false, [], ''], '(v83) cancelar una de Schwab: nada sale, nada se frena');
+    }
+    for (const [broker, fn] of [['etrade', 'cancelarOrden']]) {
       const { M, reg, pend } = armarEnvio({ modal: false });   // la lista de órdenes del Copiloto: sin cuadro
-      const c = broker === 'etrade' ? M.cancelarOrden(7, '123', 'etrade') : M.cancelarOrdenSchwab(7, '123');
+      const c = M.cancelarOrden(7, '123', 'etrade');
       await C.respirar(); await C.respirar();
       igual([reg.posts, M.motivoNoRecargar()], [[`/${broker}/orden/cancel`], 'orden'], `(rev68) ${fn} desde la lista del Copiloto (sin cuadro): con la cancelación en vuelo el motivo es «orden»`);
       M.actualizarAhora(); await C.respirar();
@@ -642,7 +653,7 @@ function armarBusqueda(E) {
       caches: { open: () => Promise.resolve({ put: (req) => { guardadas.push(req.url); }, addAll: () => Promise.resolve() }), match: () => Promise.resolve(null), keys: () => Promise.resolve([]), delete: () => Promise.resolve(true) } };
     vm.createContext(ctx);
     vm.runInContext(swTxt, ctx, { filename: 'sw.js' });
-    igual(/const VER = '(mesa2-v\d+)'/.exec(swTxt)[1], 'mesa2-v71', '(v81) sw.js VER mesa2-v71 (la caché vieja se borra al activarse)');
+    igual(/const VER = '(mesa2-v\d+)'/.exec(swTxt)[1], 'mesa2-v72', '(v81) sw.js VER mesa2-v72 (la caché vieja se borra al activarse)');
     const pedir = async (req) => { let resp = null; pedidas.length = 0; oyentes.fetch({ request: req, respondWith: (p) => { resp = p; } }); if (resp) await resp; await C.respirar(); return resp; };
     const B = 'https://avaldano2211.github.io/mesa-2/';
     guardadas.length = 0;

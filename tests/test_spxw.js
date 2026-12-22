@@ -10,7 +10,7 @@
      2. tarjeta del ticker (textoRangoTarjeta)
      3. formulario de orden: #oRango (pintarRangoOrden → textoRangoOrden) sin «no está en la tabla»
      4. avisos de doctrina (pintarAvisosOrden → avisosOrden): «FUERA del rango óptimo $400–$600»
-     5. semáforo del preview (ordenPreview de E*TRADE y ordenPreviewSchwab → _mz), y la orden sigue siendo SPXW
+     5. semáforo del preview (ordenPreview de E*TRADE → _mz), y la orden sigue siendo SPXW (v83: Schwab salió de la app)
      6. la cadena: leyenda y marcas (pintarCadena) y el vencimiento por el rango (cargarCadena), pedida con «SPXW»
      7. registro del fill (abrirFill → cargarRango → evaluar → guardarFill): ticker_estado se consulta con «SPX», la posición
         se guarda con «SPXW» y el veredicto del rango con la tabla de SPX. v76 (rev jueces): SIN fila del worker sigue «sin
@@ -132,7 +132,7 @@ const RANGOS = RC.rangosContextoOrden(EST);   // _ord.ctx.rangos tal como lo arm
     assert(!(V.o.avisos || []).some(a => /FUERA del rango/.test(a)), 'una VENTA no se juzga contra el rango (como siempre)');
   }
 
-  // ════════════════ 5. semáforo del preview: ordenPreview (E*TRADE) y ordenPreviewSchwab ════════════════
+  // ════════════════ 5. semáforo del preview: ordenPreview (E*TRADE) ════════════════
   const FORM = (x) => Object.assign({ symbol: 'SPXW', tipo: 'CALL', accion: 'compra', strike: '5800', expiracion: '2026-12-18', cantidad: '1', priceType: 'LIMIT', limitPrice: '7.00', stopPrice: '', offsetValue: '', orderTerm: 'DAY' }, x || {});
   function armarPreview(form) {
     const reg = { err: nodo(), btn: nodo({ tagName: 'BUTTON' }), inserts: [], posts: [] };
@@ -143,7 +143,7 @@ const RANGOS = RC.rangosContextoOrden(EST);   // _ord.ctx.rangos tal como lo arm
     });
     const M = construir(['ordenPreview', 'validarOrden', 'requiereOverride', 'propositoDe', 'construirOrden', 'clientOrderIdNuevo', 'semaforoRango', 'mensajeError', 'etError',
       'filaOrdenDe', 'recortarJson', 'textoBotonPreview'].concat(BASE, V76),
-    { $: (s) => nodos[s] || null, leerFormOrden: () => form, BROKER_NOMBRE, pintarAvisosOrden: () => {}, ordenPreviewSchwab: async () => {}, etCreds: () => ({ token: 't', token_secret: 's' }),
+    { $: (s) => nodos[s] || null, leerFormOrden: () => form, BROKER_NOMBRE, pintarAvisosOrden: () => {}, etCreds: () => ({ token: 't', token_secret: 's' }),
       etDiaVencido: () => false, sesionActiva: { user: { id: 'u1' } }, pintarArmadoOrden: () => {}, planActivo: () => ({ id: 'PLAN_35', gtcPct: 35, stopPct: null }),
       etCuentaKey: async () => 'KEY', etPost: async (cr, p, body) => { reg.posts.push([p, body]); return { status: 200, data: { PreviewOrderResponse: { PreviewIds: [{ previewId: 77 }] } } }; },
       texto401Ordenes: (m) => m, sb, pintarPreviewOrden: () => {}, bloquearFormOrden: () => {} },
@@ -166,32 +166,8 @@ const RANGOS = RC.rangosContextoOrden(EST);   // _ord.ctx.rangos tal como lo arm
     await M.ordenPreview();
     igual(reg.inserts[0] && reg.inserts[0].preview._mz.semaforo, 'ok', 'SPXW a 5.00 ($500): semáforo «ok»');
   }
-  function armarSchwab(form) {
-    const reg = { err: nodo(), btn: nodo({ tagName: 'BUTTON' }), posts: [], inserts: [] };
-    const nodos = { '#oErr': reg.err, '#oBtnPrev': reg.btn, '#oGtcAuto': { checked: false } };
-    const sb = sbFalso((tabla, cadena) => {
-      if (cadena[0][0] === 'insert') { reg.inserts.push(cadena[0][1][0]); return { data: { id: 300 + reg.inserts.length }, error: null }; }
-      return { data: [], error: null };
-    });
-    const M = construir(['ordenPreviewSchwab', 'propositoDe', 'construirOrdenSchwab', 'osiDe', 'semaforoRango', 'filaOrdenSchwab', 'clientOrderIdNuevo', 'swMensajeError',
-      'resumenPreviewSchwab', 'totalOrden', 'recortarJson', 'textoBotonPreview'].concat(BASE, V76),
-    { $: (s) => nodos[s] || null, swCreds: () => ({ token: 't' }), swVencido: () => false, sesionActiva: { user: { id: 'u1' } }, pintarArmadoOrden: () => {},
-      planActivo: () => ({ id: 'PLAN_10', gtcPct: 10, stopPct: 20 }), swCuenta: async () => 'HASH1', localStorage: C.localStorageFalso({ mz_sw_num: '12345678' }),
-      swPost: async (p, body) => { reg.posts.push([p, body]); return { status: 200, data: { orderStrategy: { orderBalance: { orderValue: 700, projectedCommission: 1.3 }, orderValidationResult: {} } } }; },
-      sb, pintarPreviewOrden: () => {}, bloquearFormOrden: () => {} },
-    { consts: ['PREVIEW_SEG', 'SW_K', 'mascaraCuenta', 'num2'], prefijo: 'let _ord = null; let _escriturasBroker = 0; function __setOrd(v) { _ord = v; }', extras: ['__setOrd'] });
-    M.__setOrd({ pre: { proposito: 'entrada' }, broker: 'schwab', ctx: { rangos: RANGOS, plan: null }, avisos: [], orden: null, previewIds: null, filaId: null, caduca: 0 });
-    return { M, reg, form };
-  }
-  {
-    const { M, reg, form } = armarSchwab(FORM());
-    await M.ordenPreviewSchwab(form, [], reg.err, reg.btn);
-    const mz = (reg.inserts[0] && reg.inserts[0].preview && reg.inserts[0].preview._mz) || {};
-    igual([mz.semaforo, mz.rango], ['alto', { lo: 400, hi: 600 }], 'revisión de Schwab con SPXW a 7.00: semáforo «alto» contra $400–$600');
-    const ins = reg.posts[0] && reg.posts[0][1].orden.orderLegCollection[0].instrument;
-    igual([ins && ins.symbol, ins && ins.assetType, reg.inserts[0] && reg.inserts[0].symbol], ['SPXW  261218C05800000', 'OPTION', 'SPXW'],
-      'y el contrato que va a SCHWAB sigue siendo el OSI de SPXW («SPXW  261218C05800000»), y la bitácora dice SPXW');
-  }
+  // v83: la revisión de Schwab (ordenPreviewSchwab / construirOrdenSchwab) salió de la app
+  igual(['ordenPreviewSchwab', 'construirOrdenSchwab', 'filaOrdenSchwab', 'resumenPreviewSchwab'].filter(tiene), [], '(v83) sin revisión ni constructor de órdenes de Schwab');
 
   // ════════════════ 6. la cadena: leyenda y marcas (pintarCadena) y el vencimiento (cargarCadena) ════════════════
   {
@@ -211,8 +187,7 @@ const RANGOS = RC.rangosContextoOrden(EST);   // _ord.ctx.rangos tal como lo arm
     const reg = { lecturas: [], box: nodo(), exp: nodo() };
     const nodos = { '#oCadena': reg.box, '#oExp': reg.exp, '#modalOrden': nodo() };
     const form = { symbol: 'SPXW', tipo: 'CALL', accion: 'compra', strike: '', expiracion: '' };
-    const M = construir(['cargarCadena', 'parsearCotizacion', 'parsearVencimientos', 'parsearCadena', 'etError', 'errorCadena401', 'textoErrorCadena',
-      'swMensajeError', 'parsearCotizacionSchwab', 'parsearVencimientosSchwab', 'parsearCadenaSchwab'].concat(BASE, V76, V79_F), {
+    const M = construir(['cargarCadena', 'parsearCotizacion', 'parsearVencimientos', 'parsearCadena', 'etError', 'errorCadena401', 'textoErrorCadena'].concat(BASE, V76, V79_F), {
       $: (s) => nodos[s] || null, leerFormOrden: () => Object.assign({}, form), swCreds: () => null, etCreds: () => ({ token: 't', token_secret: 's' }), swVencido: () => false, etDiaVencido: () => false,
       BROKER_NOMBRE, esc, hoyNY: () => HOY, pintarCadena: () => {}, pintarAvisosOrden: () => {}, setInterval: () => 1,
       etRead: (cr, p, query) => { const d = diferido(); reg.lecturas.push({ path: p, query, d }); return d.promesa; },
@@ -309,14 +284,14 @@ const RANGOS = RC.rangosContextoOrden(EST);   // _ord.ctx.rangos tal como lo arm
     const ctx = [...new Set([...FUENTE.matchAll(/\brangos\[([^\]]+)\]/g)].map(m => m[1]))].sort();
     igual(ctx, ['e.symbol', 'k'], 'rangos[...] solo al ARMAR el mapa (rangosContextoOrden) y dentro de rangoDeCtx: nadie lo lee con el símbolo crudo');
     assert(!/\.rangos\[/.test(FUENTE), 'ningún «ctx.rangos[símbolo]» suelto');
-    const usos = ['textoRangoTarjeta', 'pintarRangoOrden', 'cargarCadena', 'pintarCadena', 'pintarAvisosOrden', 'ordenPreview', 'ordenPreviewSchwab', 'rangosContextoOrden', 'abrirFill', 'olContexto']
+    const usos = ['textoRangoTarjeta', 'pintarRangoOrden', 'cargarCadena', 'pintarCadena', 'pintarAvisosOrden', 'ordenPreview', 'rangosContextoOrden', 'abrirFill', 'olContexto']
       .filter(nm => !/filaTablaRango\(|rangoDeCtx\(/.test(extraer(nm)));
     igual(usos, [], 'cada sitio que busca un rango o una fila de la tabla por símbolo usa filaTablaRango / rangoDeCtx');
     assert(/sb\.from\('ticker_estado'\)\.select\('payload'\)\.eq\('symbol', normSimboloSenal\(sym\.value\)\)/.test(extraer('abrirFill')), 'el registro del fill consulta ticker_estado con el símbolo normalizado');
     // lo que NO debe cambiar: el símbolo de la orden, de la cadena y del contrato
     assert(/symbol: g\('fSym'\)/.test(extraer('guardarFill')) && /const sym = String\(f\.symbol \|\| ''\)\.trim\(\)\.toUpperCase\(\);/.test(extraer('construirOrden'))
-      && /symbol: osiDe\(sym, f\.expiracion, f\.strike, f\.tipo\)/.test(extraer('construirOrdenSchwab')) && /const sym = f\.symbol;/.test(extraer('cargarCadena')),
-    'guardarFill, construirOrden, construirOrdenSchwab y cargarCadena siguen usando el símbolo tal cual (sin normalizar)');
+      && /const sym = f\.symbol;/.test(extraer('cargarCadena')),
+    'guardarFill, construirOrden y cargarCadena siguen usando el símbolo tal cual (sin normalizar)');
   }
 
   // ════════════════ 10. (spec78 7) SPXW tampoco es «regla rota» por ser SPXW ════════════════
@@ -373,7 +348,7 @@ const RANGOS = RC.rangosContextoOrden(EST);   // _ord.ctx.rangos tal como lo arm
   // ---- de punta a punta: el formulario (pintarAvisosOrden) y la vista previa (ordenPreview → ordenes.overrides) ----
   function armarAvisosPreview(E) {
     E = Object.assign({ sym: 'SPXW', precio: '5.00', foco: 'SPX', broker: 'etrade', override: false, plan: 'PLAN_10', tickers: CAT }, E || {});
-    const reg = { posts: [], inserts: [], schwab: [] };
+    const reg = { posts: [], inserts: [] };
     const campos = { oSym: E.sym, oTipo: 'CALL', oAcc: 'compra', oStrike: '5800', oExp: '2026-12-18', oQty: '1', oTerm: 'DAY', oPt: 'LIMIT', oPrecio: E.precio };
     const nodos = { '#oAvisos': nodo(), '#oContra': nodo(), '#oErr': nodo(), '#oBtnPrev': nodo({ tagName: 'BUTTON' }), '#oOverride': { checked: E.override }, '#oGtcAuto': { checked: true } };
     Object.keys(campos).forEach(k => { nodos['#' + k] = nodo({ value: campos[k] }); });
@@ -384,7 +359,7 @@ const RANGOS = RC.rangosContextoOrden(EST);   // _ord.ctx.rangos tal como lo arm
     const M = construir(['spreadAlto', 'ordenPreview', 'pintarAvisosOrden', 'avisosOrden', 'leerFormOrden', 'validarOrden', 'requiereOverride', 'propositoDe', 'construirOrden', 'clientOrderIdNuevo',
       'semaforoRango', 'mensajeError', 'etError', 'filaOrdenDe', 'recortarJson', 'textoBotonPreview'].concat(BASE, V76, V76S, V80),
     { $: (q) => nodos[q] || null, esc, usd: C.usd, BROKER_NOMBRE, TICKERS: E.tickers, pintarContraOrden: () => {}, spreadDeForm: () => null, fueraVentanaNY: () => false,
-      ordenPreviewSchwab: async (f, av) => { reg.schwab.push({ symbol: f.symbol, av }); }, etCreds: () => ({ token: 't', token_secret: 's' }), etDiaVencido: () => false,
+      etCreds: () => ({ token: 't', token_secret: 's' }), etDiaVencido: () => false,
       sesionActiva: { user: { id: 'u1' } }, pintarArmadoOrden: () => {}, planActivo: () => ({ id: E.plan }), etCuentaKey: async () => 'KEY',
       etPost: async (cr, p, body) => { reg.posts.push([p, body]); return { status: 200, data: { PreviewOrderResponse: { PreviewIds: [{ previewId: 88 }] } } }; },
       texto401Ordenes: (m) => m, sb, pintarPreviewOrden: () => {}, bloquearFormOrden: () => {} },
@@ -409,7 +384,7 @@ const RANGOS = RC.rangosContextoOrden(EST);   // _ord.ctx.rangos tal como lo arm
   {
     const { M, reg, nodos, o } = armarAvisosPreview({ broker: 'schwab' });
     await M.ordenPreview();
-    igual([nodos['#oErr'].textContent, reg.schwab.map(x => [x.symbol, x.av])], ['', [['SPXW', []]]], 'por Schwab: ordenPreviewSchwab recibe SPXW con avisos vacíos (overrides: av = [])');
+    igual([nodos['#oErr'].textContent, reg.posts.length, reg.inserts.length], ['Schwab ya no se opera desde la Mesa: esta orden no se envía a ningún bróker.', 0, 0], '(v83) un formulario de Schwab: no se revisa ni se anota nada, y se dice');
     igual(o.avisos, [], 'sin avisos');
   }
   {
@@ -448,7 +423,7 @@ const RANGOS = RC.rangosContextoOrden(EST);   // _ord.ctx.rangos tal como lo arm
       'y son la tarjeta de la orden (pinta «override: …») y la posición de una compra ejecutada (solo «FUERA del rango» → alto)', JSON.stringify(lectores));
     // spec78 7.3: los overrides ya guardados no se reescriben (solo se escriben al insertar la orden: append-only de hecho)
     const escrituras = [...CODIGO.matchAll(/\boverrides:\s*([^,}\s]+)/g)].map(m => m[1]);
-    igual([escrituras.length, [...new Set(escrituras)]], [3, ['av']], 'overrides solo se escribe como «overrides: av» al INSERTAR la orden (E*TRADE preview/rechazada y Schwab): nunca se actualiza');
+    igual([escrituras.length, [...new Set(escrituras)]], [2, ['av']], 'overrides solo se escribe como «overrides: av» al INSERTAR la orden (E*TRADE preview/rechazada; v83: la de Schwab salió): nunca se actualiza');
     assert(!/\.update\(\{[^)]*overrides/.test(CODIGO), 'ningún .update({… overrides …}): lo ya guardado no se toca');
   }
 
@@ -631,7 +606,7 @@ const RANGOS = RC.rangosContextoOrden(EST);   // _ord.ctx.rangos tal como lo arm
         return { data: [], error: null };
       });
       const canal = (nombre) => { const c = { nombre, on() { return c; }, subscribe() { return c; } }; return c; };
-      const mod = C.cargarModuloEntero({ src: './app/main.js?v=82', supabase: { createClient: () => ({ from: sbM.from, channel: canal, auth: { onAuthStateChange() {}, getSession: () => Promise.resolve({ data: { session: null } }) } }) } });
+      const mod = C.cargarModuloEntero({ src: './app/main.js?v=83', supabase: { createClient: () => ({ from: sbM.from, channel: canal, auth: { onAuthStateChange() {}, getSession: () => Promise.resolve({ data: { session: null } }) } }) } });
       assert(mod.cargo, 'main.js carga con el supabase de juguete', mod.error);
       if (mod.cargo) {
         mod.ev("sesionActiva = { user: { id: 'u' } }; _hbUltimo = null;");
@@ -656,245 +631,37 @@ const RANGOS = RC.rangosContextoOrden(EST);   // _ord.ctx.rangos tal como lo arm
     }
   }
 
-  // ════════════════ 12. (v79, spec81) la CADENA de Schwab: «$SPX» y el contrato de la raíz del formulario ════════════════
+  // ════════════════ 12. (v79, spec81 → v83) la cadena del índice: Schwab salió; queda E*TRADE ════════════════
   {
-    // la forma de /marketdata/v1/chains del índice: el tercer viernes, SPX (AM) y SPXW (PM) en el MISMO strike
-    const cto = (raiz, lado, k, bid, ask, conRaiz) => Object.assign({ symbol: `${raiz.padEnd(6, ' ')}261218${lado}${String(k * 1000).padStart(8, '0')}`, bid, ask, delta: lado === 'C' ? 0.3 : -0.3 },
-      conRaiz === false ? {} : { optionRoot: raiz });
-    const cadena3V = (conRaiz) => ({ status: 200, data: { status: 'SUCCESS', underlyingPrice: 6052, isDelayed: false,
-      callExpDateMap: { '2026-12-18:4': { '6060.0': [cto('SPX', 'C', 6060, 11.1, 11.5, conRaiz), cto('SPXW', 'C', 6060, 20.1, 20.5, conRaiz)] } },
-      putExpDateMap: { '2026-12-18:4': { '6060.0': [cto('SPXW', 'P', 6060, 30.1, 30.5, conRaiz), cto('SPX', 'P', 6060, 25.1, 25.5, conRaiz)] } } } });
-    const vencsSPX = { status: 200, data: { expirationList: [
-      { expirationDate: '2026-12-14', expirationType: 'W', daysToExpiration: 0, optionRoots: 'SPXW' },
-      { expirationDate: '2026-12-15', expirationType: 'W', daysToExpiration: 1, optionRoots: 'SPXW' },
-      { expirationDate: '2026-12-18', expirationType: 'S', daysToExpiration: 4, settlementType: 'A', optionRoots: 'SPX' },
-      { expirationDate: '2026-12-18', expirationType: 'W', daysToExpiration: 4, settlementType: 'P', optionRoots: 'SPXW' }] } };
-    const vencs2 = { status: 200, data: { expirationList: [
-      { expirationDate: '2026-12-14', expirationType: 'W', optionRoots: 'SPXW' }, { expirationDate: '2026-12-16', expirationType: 'W', optionRoots: 'SPXW' },
-      { expirationDate: '2026-12-18', expirationType: 'S', settlementType: 'A', optionRoots: 'SPX' }, { expirationDate: '2026-12-18', expirationType: 'W', settlementType: 'P', optionRoots: 'SPXW' }] } };
-    const M = construir(['parsearCadenaSchwab', 'parsearVencimientosSchwab', 'parsearCotizacionSchwab'].concat(BASE, V79_F), {}, { consts: ['num2'].concat(V79_C) });
-
-    // ---- 12a. puras ----
-    if (M.subyacenteSchwab) {
-      igual(['SPXW', 'spxw', 'SPX', ' spx ', 'TSLA', 'NOW', ''].map(M.subyacenteSchwab), ['$SPX', '$SPX', '$SPX', '$SPX', 'TSLA', 'NOW', ''], 'subyacenteSchwab: SPX y SPXW → «$SPX»; el resto igual (NOW no pierde la W)');
-      igual([M.raizContratoSchwab({ optionRoot: 'spxw', symbol: 'SPX   261218C06060000' }), M.raizContratoSchwab({ symbol: 'SPXW  261218C06060000' }), M.raizContratoSchwab({ symbol: 'raro' }), M.raizContratoSchwab(null)],
-        ['SPXW', 'SPXW', '', ''], 'raizContratoSchwab: optionRoot manda; sin él, la raíz del OSI; sin nada, vacío');
-    } else C.falla('subyacenteSchwab / raizContratoSchwab no existen', 'falta el arreglo v79');
-    const v = (raiz) => M.parsearVencimientosSchwab(vencsSPX, raiz).map(x => x.ymd);
-    igual([v('SPXW'), v('spxw'), v('SPX')], [['2026-12-14', '2026-12-15', '2026-12-18'], ['2026-12-14', '2026-12-15', '2026-12-18'], ['2026-12-18']],
-      'vencimientos de «$SPX»: SPXW ve diarias/semanales (y el 12-18 PM); SPX solo el mensual AM');
-    igual(v().length, 4, 'sin raíz, la lista entera (como antes)');
-    igual(M.parsearVencimientosSchwab({ status: 200, data: { expirationList: vencsSPX.data.expirationList.map(e => Object.assign({}, e, { optionRoots: undefined })) } }, 'SPX').length, 4,
-      'si Schwab no trae optionRoots, no se filtra nada');
-    igual(M.parsearVencimientosSchwab({ status: 200, data: { expirationList: [{ expirationDate: '2026-12-18', expirationType: 'W', optionRoots: 'TSLA1' }] } }, 'TSLA').length, 1,
-      'control: otro ticker no se filtra por raíz');
-    const c3 = (raiz, conRaiz) => { const c = M.parsearCadenaSchwab(cadena3V(conRaiz), raiz); const f = c.filas[0] || {}; return [c.filas.length, f.call && f.call.bid, f.put && f.put.bid]; };
-    igual(c3('SPXW'), [1, 20.1, 30.1], 'tercer viernes, formulario SPXW: el strike 6060 toma los precios de la SPXW (PM), en cualquier orden del arreglo');
-    igual(c3('SPX'), [1, 11.1, 25.1], 'formulario SPX: los del SPX mensual (AM)');
-    igual(c3('SPXW', false), [1, 20.1, 30.1], 'sin optionRoot, la raíz sale del OSI');
-    igual(c3(), [1, 11.1, 30.1], 'sin raíz, el primero del arreglo (como antes)');
-    const diaria = { status: 200, data: { status: 'SUCCESS', callExpDateMap: { '2026-12-14:0': { '6060.0': [cto('SPXW', 'C', 6060, 2.1, 2.3)] } }, putExpDateMap: {} } };
-    igual(M.parsearCadenaSchwab(diaria, 'SPX').filas.length, 0, 'formulario SPX en un día que solo tiene SPXW: el strike queda vacío (no se muestran precios de otro contrato)');
-    igual(M.parsearCadenaSchwab({ status: 200, data: { callExpDateMap: { '2026-12-18:4': { '400.0': [{ symbol: 'TSLA1 261218C00400000', optionRoot: 'TSLA1', bid: 1, ask: 2 }] } } } }, 'TSLA').filas[0].call.bid, 1,
-      'control: otro ticker sin contrato de su raíz toma el primero (como antes)');
-    igual(M.parsearCadenaSchwab({ status: 200, data: { callExpDateMap: { '2026-12-16:2': { '6060.0': [cto('SPXW', 'C', 6060, 4.1, 4.2), { symbol: 'SPXPM 261216C06060000', optionRoot: 'SPXPM', bid: 1, ask: 2 }, { symbol: 'SPXW1 261216C06060000', optionRoot: 'SPXW1', bid: 1, ask: 2 }] } } } }, 'SPX').otraRaiz, ['SPXW'],
-      'otraRaiz: solo raíces del mismo subyacente y de letras (SPXW sí; SPXPM y SPXW1 no)');
-    igual(M.parsearCotizacionSchwab({ status: 200, data: { TSLA: { quote: { lastPrice: 400 } }, $SPX: { quote: { lastPrice: 6052, bidPrice: 6051.5, askPrice: 6052.5 }, realtime: true } } }, '$SPX').last, 6052,
-      'la cotización del índice se lee por su clave «$SPX»');
-
-    // ---- 12b. cargarCadena por Schwab, de punta a punta ----
-    const armarSw = (sym, formExtra, ordExtra) => {
-      const reg = { sw: [], et: [], box: nodo(), exp: nodo() };
-      const nodos = { '#oCadena': reg.box, '#oExp': reg.exp, '#modalOrden': nodo() };
-      const form = Object.assign({ symbol: sym, tipo: 'CALL', accion: 'compra', strike: '', expiracion: '' }, formExtra || {});
-      const K = construir(['cargarCadena', 'parsearCotizacion', 'parsearVencimientos', 'parsearCadena', 'etError', 'errorCadena401', 'textoErrorCadena',
-        'swMensajeError', 'parsearCotizacionSchwab', 'parsearVencimientosSchwab', 'parsearCadenaSchwab'].concat(BASE, V76, V79_F), {
-        $: (s) => nodos[s] || null, leerFormOrden: () => Object.assign({}, form), swCreds: () => ({ token: 't' }), etCreds: () => ({ token: 't', token_secret: 's' }), swVencido: () => false, etDiaVencido: () => false,
-        BROKER_NOMBRE, esc, hoyNY: () => '2026-12-14', pintarCadena: () => {}, pintarAvisosOrden: () => {}, setInterval: () => 1,
-        etRead: (cr, p, query) => { const d = diferido(); reg.et.push({ path: p, query, d }); return d.promesa; },
-        swRead: (p, query) => { const d = diferido(); reg.sw.push({ path: p, query, d }); return d.promesa; },
-      }, { consts: ['CADENA_STRIKES', 'num2'].concat(V79_C), prefijo: 'let _ord = null; function __setOrd(v) { _ord = v; }', extras: ['__setOrd'] });
-      const o = Object.assign({ pre: {}, broker: 'schwab', ctx: { rangos: RANGOS }, orden: null, cadena: null, cadenaSym: null, cadenaExp: null, cadenaClave: '', cadenaTs: 0, cadenaTimer: null, cadenaErr: null, cadenaCargando: false, cadenaGen: 0, cotiz: null, cotizTs: 0, vencs: [] }, ordExtra || {});
-      K.__setOrd(o);
-      return { K, reg, o, contestar: async (i, resp) => { reg.sw[i].d.resolver(resp); await respirar(); await respirar(); }, contestarEt: async (i, resp) => { reg.et[i].d.resolver(resp); await respirar(); await respirar(); } };
-    };
-    const quoteSPX = { status: 200, data: { $SPX: { quote: { lastPrice: 6052, bidPrice: 6051.5, askPrice: 6052.5 }, realtime: true } } };
-    {
-      const { K, reg, o, contestar } = armarSw('SPXW');
-      const p = K.cargarCadena(false);
-      igual(reg.sw.map(l => [l.path, l.query.symbols || l.query.symbol]), [['/marketdata/v1/quotes', '$SPX'], ['/marketdata/v1/expirationchain', '$SPX']],
-        'SPXW por Schwab: la cotización y los vencimientos se piden como «$SPX» (antes «SPXW», que Schwab no tiene como subyacente)');
-      assert(/consultando Charles Schwab…/.test(reg.box.innerHTML), 'y mientras tanto dice «consultando Charles Schwab…» (no «E*TRADE»)', reg.box.innerHTML);
-      await contestar(0, quoteSPX); await contestar(1, vencsSPX);
-      const ch = reg.sw[2] && reg.sw[2].query;
-      igual(ch && [reg.sw[2].path, ch.symbol, ch.fromDate], ['/marketdata/v1/chains', '$SPX', '2026-12-14'], 'la cadena también se pide con «$SPX» (el 12-16 del rango no está en la lista de Schwab → el primero desde hoy)');
-      if (reg.sw[2]) await contestar(2, cadena3V());
-      await p;
-      igual([o.cotiz && o.cotiz.last, o.vencs.map(x => x.ymd), o.vencsOtraRaiz], [6052, ['2026-12-14', '2026-12-15', '2026-12-18'], 1], 'cotización de «$SPX» y los vencimientos de SPXW (el mensual AM fuera)');
-      igual(o.cadena && o.cadena.filas.map(f => [f.strike, f.call && f.call.simbolo, f.call && f.call.bid]), [[6060, 'SPXW  261218C06060000', 20.1]], 'el strike 6060 es el contrato SPXW (el que arma el OSI de la orden)');
-      igual(o.cadenaClave, 'SPXW|2026-12-14', 'la cadena sigue rotulada con el símbolo del formulario');
-    }
-    {
-      // rev 3: SIN fecha, «SPX» por Schwab elige como antes de v79 (entre las fechas de las DOS raíces), nunca el mensual AM solo
-      // por ser de la raíz SPX: la primera desde hoy es la diaria 12-14 (SPXW) → cadena vacía con «es de SPXW» y el enlace
-      const { K, reg, o, contestar } = armarSw('SPX', { strike: '6060' });
-      const p = K.cargarCadena(false);
-      await contestar(0, quoteSPX); await contestar(1, vencsSPX);
-      igual(reg.sw[2] && [reg.sw[2].query.symbol, reg.sw[2].query.fromDate], ['$SPX', '2026-12-14'], 'formulario SPX sin fecha: «$SPX» y la primera fecha desde hoy de CUALQUIER raíz (12-14), no el mensual 12-18');
-      if (reg.sw[2]) await contestar(2, { status: 200, data: { status: 'SUCCESS', callExpDateMap: { '2026-12-14:0': { '6060.0': [cto('SPXW', 'C', 6060, 2.1, 2.3)] } }, putExpDateMap: {} } });
-      await p;
-      igual([reg.exp.value, o.vencs.map(x => x.ymd), o.vencsOtraRaiz, o.cadena && o.cadena.filas.length, o.cadena && o.cadena.otraRaiz], ['2026-12-14', ['2026-12-18'], 3, 0, ['SPXW']],
-        'la cadena del 12-14 sale vacía diciendo que es de SPXW; el selector sigue ofreciendo el mensual 12-18');
-    }
-    {
-      // el mensual elegido a propósito: «SPX» con fecha 12-18 ve los precios del SPX AM
-      const { K, reg, o, contestar } = armarSw('SPX', { expiracion: '2026-12-18' });
-      const p = K.cargarCadena(false);
-      await contestar(0, quoteSPX); await contestar(1, vencsSPX);
-      igual(reg.sw[2] && reg.sw[2].query.fromDate, '2026-12-18', '«SPX» con el mensual 12-18 en el formulario: la cadena de ese día');
-      if (reg.sw[2]) await contestar(2, cadena3V());
-      await p;
-      igual(o.cadena && o.cadena.filas[0].call.bid, 11.1, 'con los precios del SPX AM');
-    }
-    {
-      // contexto tarde (o sin fila del worker): sin fecha tampoco cae al mensual
-      const { K, reg, contestar } = armarSw('SPX', { strike: '6060' }, { ctx: null });
-      const p = K.cargarCadena(false);
-      await contestar(0, quoteSPX); await contestar(1, vencs2);
-      igual(reg.sw[2] && reg.sw[2].query.fromDate, '2026-12-14', '«SPX» sin fecha y sin contexto del worker todavía: la primera fecha de cualquier raíz (12-14), no el mensual');
-      if (reg.sw[2]) await contestar(2, { status: 200, data: {} }); await p;
-    }
-    {
-      // M1: SPXW también es el índice: su fecha vencida se respeta (no salta a otra diaria con el strike y el límite de la vieja)
-      const { K, reg, contestar } = armarSw('SPXW', { expiracion: '2026-12-11', strike: '6060' });
-      const p = K.cargarCadena(false);
-      await contestar(0, quoteSPX); await contestar(1, vencs2);
-      igual(reg.sw[2] && reg.sw[2].query.fromDate, '2026-12-11', '«SPXW» por Schwab con fecha vencida: se respeta');
-      if (reg.sw[2]) await contestar(2, { status: 200, data: {} }); await p;
-    }
-    {
-      // M13: Schwab SIN optionRoots (lista entera): el índice igual respeta su fecha
-      const sinRaices = { status: 200, data: { expirationList: vencs2.data.expirationList.map(e => ({ expirationDate: e.expirationDate, expirationType: e.expirationType })) } };
-      const { K, reg, o, contestar } = armarSw('SPX', { expiracion: '2026-12-11', strike: '6060' });
-      const p = K.cargarCadena(false);
-      await contestar(0, quoteSPX); await contestar(1, sinRaices);
-      igual([reg.sw[2] && reg.sw[2].query.fromDate, o.vencsOtraRaiz], ['2026-12-11', 0], 'Schwab sin optionRoots: «SPX» con fecha vencida se respeta igual (nada filtrado)');
-      if (reg.sw[2]) await contestar(2, { status: 200, data: {} }); await p;
-    }
-    {
-      const { K, reg, contestar } = armarSw('TSLA');
-      const p = K.cargarCadena(false);
-      igual(reg.sw.map(l => l.query.symbols || l.query.symbol), ['TSLA', 'TSLA'], 'control: TSLA se pide como «TSLA»');
-      await contestar(0, { status: 200, data: { TSLA: { quote: { lastPrice: 400 } } } }); await contestar(1, { status: 200, data: { expirationList: [{ expirationDate: '2026-12-18', expirationType: 'W' }] } });
-      igual(reg.sw[2] && reg.sw[2].query.symbol, 'TSLA', 'y su cadena también'); if (reg.sw[2]) await contestar(2, { status: 200, data: {} }); await p;
-    }
-
-    // ---- 12b'. (rev v79) la fecha del formulario que en Schwab es de la OTRA raíz se RESPETA (nunca se cambia en silencio a otro contrato) ----
-    const diaria16 = { status: 200, data: { status: 'SUCCESS', underlyingPrice: 6052, callExpDateMap: { '2026-12-16:2': { '6060.0': [cto('SPXW', 'C', 6060, 4.1, 4.2)] } }, putExpDateMap: { '2026-12-16:2': { '6060.0': [cto('SPXW', 'P', 6060, 9.1, 9.3)] } } } };
-    {
-      // la señal «SPX» del worker trae la diaria 12-16 (SPXW), strike 6060 y límite 4.20: Andrés la abre en Schwab
-      const { K, reg, o, contestar } = armarSw('SPX', { expiracion: '2026-12-16', strike: '6060' });
-      const p = K.cargarCadena(false);
-      await contestar(0, quoteSPX); await contestar(1, vencs2);
-      igual(reg.sw[2] && [reg.sw[2].query.symbol, reg.sw[2].query.fromDate], ['$SPX', '2026-12-16'], 'señal SPX con la diaria 12-16 en Schwab: la cadena se pide para el 12-16 (NO para el mensual 12-18)');
-      if (reg.sw[2]) await contestar(2, diaria16);
-      await p;
-      igual([reg.exp.value, o.cadenaExp, o.cadena && o.cadena.filas.length, o.cadena && o.cadena.otraRaiz], ['2026-12-16', '2026-12-16', 0, ['SPXW']],
-        '#oExp sigue en 12-16 (antes saltaba al 12-18 y dejaba el límite de la diaria sobre el SPX AM); la cadena sale vacía y dice que esa fecha es SPXW');
-    }
-    {
-      // riesgo de forma: si Schwab mandara el tercer viernes solo como «SPX», una SPXW de ese día conserva su fecha y ve su contrato
-      const solo = { status: 200, data: { expirationList: [{ expirationDate: '2026-12-14', expirationType: 'W', optionRoots: 'SPXW' }, { expirationDate: '2026-12-18', expirationType: 'S', optionRoots: 'SPX' }] } };
-      const { K, reg, o, contestar } = armarSw('SPXW', { expiracion: '2026-12-18', strike: '6060' });
-      const p = K.cargarCadena(false);
-      await contestar(0, quoteSPX); await contestar(1, solo);
-      igual(reg.sw[2] && reg.sw[2].query.fromDate, '2026-12-18', 'SPXW con fecha 12-18 que la lista atribuye solo a SPX: se respeta');
-      if (reg.sw[2]) await contestar(2, cadena3V());
-      await p;
-      igual(o.cadena && o.cadena.filas.map(f => f.call && f.call.bid), [20.1], 'y la cadena muestra el contrato SPXW de ese día');
-    }
-    {
-      // cambiar de Schwab a E*TRADE en el formulario: la lista sin filtrar de Schwab no sobrevive
-      const { K, reg, o, contestarEt } = armarSw('SPX', { expiracion: '2026-12-18' }, { broker: 'etrade', vencsTodos: [{ ymd: '2026-12-16' }], vencsOtraRaiz: 3 });
-      const p = K.cargarCadena(false);
-      await contestarEt(0, { status: 200, data: { QuoteResponse: { QuoteData: [{ All: { lastTrade: 6052 }, quoteStatus: 'REALTIME' }] } } });
-      await contestarEt(1, { status: 200, data: { OptionExpireDateResponse: { ExpirationDate: [{ year: 2026, month: 12, day: 18, expiryType: 'MONTHLY' }] } } });
-      if (reg.et[2]) await contestarEt(2, { status: 200, data: { OptionChainResponse: { OptionPair: [], SelectedED: { year: 2026, month: 12, day: 18 } } } });
-      await p;
-      igual([o.vencsTodos, o.vencsOtraRaiz], [null, 0], 'E*TRADE deja vencsTodos y vencsOtraRaiz a cero (el filtro por raíz es solo de Schwab)');
-    }
-    // rev 2: con el índice por Schwab la fecha del formulario NUNCA se cambia (ni vencida/no listada), y sin fecha manda el rango del worker
-    for (const [fecha, txt] of [['2026-12-11', 'vencida'], ['2026-12-19', 'que no existe (sábado)']]) {
-      const { K, reg, contestar } = armarSw('SPX', { expiracion: fecha, strike: '6060' });
-      const p = K.cargarCadena(false);
-      await contestar(0, quoteSPX); await contestar(1, vencs2);
-      igual([reg.exp.value, reg.sw[2] && reg.sw[2].query.fromDate], [fecha, fecha], `«SPX» por Schwab con una fecha ${txt}: se respeta (antes saltaba al SPX AM 12-18 con el strike y el límite de la diaria)`);
-      if (reg.sw[2]) await contestar(2, { status: 200, data: { status: 'SUCCESS', callExpDateMap: {}, putExpDateMap: {} } });
-      await p;
-    }
-    {
-      const { K, reg, contestar } = armarSw('SPX', { expiracion: '', strike: '6060' });
-      const p = K.cargarCadena(false);
-      await contestar(0, quoteSPX); await contestar(1, vencs2);
-      igual(reg.sw[2] && reg.sw[2].query.fromDate, '2026-12-16', '«SPX» por Schwab sin fecha: el vencimiento del rango del worker (la diaria 12-16, de SPXW) antes que el mensual AM');
-      if (reg.sw[2]) await contestar(2, diaria16); await p;
-    }
-    {
-      // el orden de las reglas: la fecha de la señal manda aunque el rango apunte al mensual
-      const { K, reg, contestar } = armarSw('SPX', { expiracion: '2026-12-16', strike: '6060' }, { ctx: { rangos: { SPX: { lo: 350, hi: 520, exp: '2026-12-18', fuente: 'tabla' } } } });
-      const p = K.cargarCadena(false);
-      await contestar(0, quoteSPX); await contestar(1, vencs2);
-      igual([reg.exp.value, reg.sw[2] && reg.sw[2].query.fromDate], ['2026-12-16', '2026-12-16'], 'señal «SPX» en la diaria 12-16 con un rango que apunta al mensual 12-18: manda la fecha de la señal');
-      if (reg.sw[2]) await contestar(2, diaria16); await p;
-    }
-    {
-      // control: un ticker normal por Schwab con fecha vencida sigue pasando al primero desde hoy (como siempre)
-      const { K, reg, contestar } = armarSw('TSLA', { expiracion: '2026-12-11' });
-      const p = K.cargarCadena(false);
-      await contestar(0, { status: 200, data: { TSLA: { quote: { lastPrice: 400 } } } }); await contestar(1, { status: 200, data: { expirationList: [{ expirationDate: '2026-12-18', expirationType: 'W' }] } });
-      igual(reg.sw[2] && reg.sw[2].query.fromDate, '2026-12-18', 'control: TSLA con fecha vencida pasa al primero desde hoy (sin cambios)');
-      if (reg.sw[2]) await contestar(2, { status: 200, data: {} }); await p;
-    }
-
-    // ---- 12c. pintarCadena: el aviso «SPX = mensuales» solo en Schwab con «SPX» y vencimientos de SPXW ocultos ----
+    igual(['parsearCadenaSchwab', 'parsearVencimientosSchwab', 'parsearCotizacionSchwab', 'subyacenteSchwab', 'raizContratoSchwab'].filter(tiene), [], '(v83) sin la cadena, los vencimientos ni la cotización de Schwab');
+    assert(!/\/marketdata\/v1\//.test(extraer('cargarCadena')) && !/swRead|swCreds/.test(extraer('cargarCadena')), '(v83) cargarCadena no pide nada a Schwab');
+    // ---- 12c. pintarCadena (E*TRADE): la fecha que es de la otra raíz, el selector y la orden revisada ----
     const pint = (sym, broker, extra) => {
       const F = armarForm({ oSym: sym });
       Object.assign(F.o, { broker, cadenaClave: sym + '|2026-12-18', cadenaSym: sym, cadenaExp: '2026-12-18', cadenaTs: Date.now(), cadenaErr: null, vencs: [{ ymd: '2026-12-18', tipo: 'S' }], vencsOtraRaiz: 3,
         cotiz: { last: 6052, estado: 'REALTIME' }, cadena: { estado: 'REALTIME', filas: [{ strike: 6060, call: { bid: 11.1, ask: 11.5 }, put: null }] } }, extra || {});
       F.M.pintarCadena(); return F.nodos['#oCadena'].innerHTML;
     };
-    const AV = /«SPX» en Schwab: solo vencimientos mensuales \(AM\)\. Las diarias y semanales son «SPXW»/;
-    assert(AV.test(pint('SPX', 'schwab')), 'Schwab + «SPX» con diarias ocultas: avisa que las diarias y semanales son «SPXW»', pint('SPX', 'schwab'));
-    assert(!AV.test(pint('SPXW', 'schwab')) && !AV.test(pint('SPX', 'etrade')) && !AV.test(pint('SPX', 'schwab', { vencsOtraRaiz: 0 })), 'sin aviso con SPXW, con E*TRADE o si no se ocultó nada');
-    assert(/Charles Schwab no devolvió strikes de SPX para ese vencimiento/.test(pint('SPX', 'schwab', { cadena: { estado: 'REALTIME', filas: [] } })), 'cadena vacía por Schwab con SPX: «Charles Schwab no devolvió strikes de SPX…»');
-    assert(/E\*TRADE no devolvió strikes para ese vencimiento/.test(pint('TSLA', 'etrade', { cadena: { estado: 'REALTIME', filas: [] } })), 'control: E*TRADE dice lo de siempre');
+    assert(!/«SPX» en Schwab/.test(pint('SPX', 'schwab')) && !/«SPX» en Schwab/.test(pint('SPX', 'etrade')), '(v83) sin el aviso «SPX en Schwab: solo mensuales»');
+    assert(/E\*TRADE no devolvió strikes para ese vencimiento/.test(pint('TSLA', 'etrade', { cadena: { estado: 'REALTIME', filas: [] } })), 'E*TRADE dice lo de siempre');
     {
-      const h = pint('SPX', 'schwab', { cadenaExp: '2026-12-16', cadena: { estado: 'REALTIME', filas: [], otraRaiz: ['SPXW'] } });
-      assert(/En Charles Schwab el vencimiento 2026-12-16 es de «SPXW», no de «SPX» \(otro contrato\)\. <a href="#" onclick="MZ\.cadenaRaiz\('SPXW'\);return false">Cambiar el símbolo a SPXW<\/a>/.test(h),
+      const h = pint('SPX', 'etrade', { cadenaExp: '2026-12-16', cadena: { estado: 'REALTIME', filas: [], otraRaiz: ['SPXW'] } });
+      assert(/En E\*TRADE el vencimiento 2026-12-16 es de «SPXW», no de «SPX» \(otro contrato\)\. <a href="#" onclick="MZ\.cadenaRaiz\('SPXW'\);return false">Cambiar el símbolo a SPXW<\/a>/.test(h),
         'cadena vacía porque la fecha es de SPXW: lo dice y ofrece «Cambiar el símbolo a SPXW»', h);
-      assert(/MZ\.cadenaRaiz\('SPXW'\)/.test(pint('SPX', 'etrade', { cadena: { estado: 'REALTIME', filas: [], otraRaiz: ['SPXW'] } })), 'v80 (spec82): el cambio de símbolo también con E*TRADE');
-      assert(!/cadenaRaiz/.test(pint('SPX', 'schwab', { cadena: { estado: 'REALTIME', filas: [], otraRaiz: [] } })), 'sin el cambio si no hubo otra raíz');
-      assert(/retrasado — activa cotizaciones en tiempo real en Charles Schwab/.test(pint('SPXW', 'schwab', { cotiz: { last: 6052, estado: 'DELAYED' }, cadena: { estado: 'DELAYED', filas: [{ strike: 6060, call: { bid: 1, ask: 2 }, put: null }] } })),
-        '«retrasado» con Schwab manda a activar el tiempo real en Charles Schwab (no en E*TRADE)');
+      assert(!/cadenaRaiz/.test(pint('SPX', 'schwab', { cadena: { estado: 'REALTIME', filas: [], otraRaiz: ['SPXW'] } })), '(v83) en un formulario viejo de Schwab no se ofrece cambiar la raíz');
+      assert(!/cadenaRaiz/.test(pint('SPX', 'etrade', { cadena: { estado: 'REALTIME', filas: [], otraRaiz: [] } })), 'sin el cambio si no hubo otra raíz');
       assert(/retrasado — activa cotizaciones en tiempo real en E\*TRADE/.test(pint('TSLA', 'etrade', { cotiz: { last: 400, estado: 'DELAYED' }, cadena: { estado: 'DELAYED', filas: [{ strike: 400, call: { bid: 1, ask: 2 }, put: null }] } })),
-        'control: «retrasado» por E*TRADE nombra a E*TRADE');
-      assert(/consultando Charles Schwab…/.test(pint('SPXW', 'schwab', { cadenaClave: '', cadena: null })), 'pintarCadena por Schwab sin cadena aún: «consultando Charles Schwab…»');
-      // una cadena con filas de SPX y además strikes solo de SPXW (tercer viernes): se ve la tabla, sin decir que la fecha es de SPXW
-      const hm = pint('SPX', 'schwab', { cadena: { estado: 'REALTIME', filas: [{ strike: 6060, call: { bid: 11.1, ask: 11.5 }, put: null }], otraRaiz: ['SPXW'] } });
-      assert(/MZ\.cadenaElegir\('CALL',6060/.test(hm) && !/es de «SPXW»/.test(hm) && !/cadenaRaiz/.test(hm), 'cadena mixta con filas de SPX: la tabla se ve y no se dice que la fecha es de SPXW', hm);
-      // rev 2: el selector marca la fecha de la cadena aunque no esté en la lista de la raíz (la diaria SPXW de una señal «SPX»)
-      const hs = pint('SPX', 'schwab', { cadenaExp: '2026-12-16', vencs: [{ ymd: '2026-12-18', tipo: 'S' }], cadena: { estado: 'REALTIME', filas: [], otraRaiz: ['SPXW'] } });
+        '«retrasado» por E*TRADE nombra a E*TRADE');
+      assert(/consultando E\*TRADE…/.test(pint('SPXW', 'etrade', { cadenaClave: '', cadena: null })), 'pintarCadena sin cadena aún: «consultando E*TRADE…»');
+      const hs = pint('SPX', 'etrade', { cadenaExp: '2026-12-16', vencs: [{ ymd: '2026-12-18', tipo: 'S' }], cadena: { estado: 'REALTIME', filas: [], otraRaiz: ['SPXW'] } });
       assert(/<select id="oCadExp"[^>]*><option value="2026-12-16" selected>12-16 · SPXW<\/option><option value="2026-12-18" >12-18<\/option><\/select>/.test(hs), 'el selector pone la fecha de la cadena (12-16 · SPXW) primera y marcada; el mensual 12-18 se puede elegir', hs);
-      // como queda _ord en la app (cargarCadena deja vencsTodos): el selector usa la lista de la RAÍZ, no la entera
-      const hs2 = pint('SPX', 'schwab', { cadenaExp: '2026-12-16', vencs: [{ ymd: '2026-12-18', tipo: 'S' }], vencsTodos: [{ ymd: '2026-12-14', tipo: 'WEEKLY' }, { ymd: '2026-12-16', tipo: 'WEEKLY' }, { ymd: '2026-12-18', tipo: 'S' }], cadena: { estado: 'REALTIME', filas: [], otraRaiz: ['SPXW'] } });
-      assert(/<select id="oCadExp"[^>]*><option value="2026-12-16" selected>12-16 · SPXW<\/option><option value="2026-12-18" >12-18<\/option><\/select>/.test(hs2), 'con vencsTodos puesto el selector sigue siendo el de la raíz SPX (no ofrece las diarias de SPXW)', hs2);
-      const hv = pint('SPX', 'schwab', { cadenaExp: '2026-12-11', vencs: [{ ymd: '2026-12-18', tipo: 'S' }], cadena: { estado: 'REALTIME', filas: [], otraRaiz: [] } });
+      const hv = pint('SPX', 'etrade', { cadenaExp: '2026-12-11', vencs: [{ ymd: '2026-12-18', tipo: 'S' }], cadena: { estado: 'REALTIME', filas: [], otraRaiz: [] } });
       assert(/<select id="oCadExp"[^>]*><option value="2026-12-11" selected>12-11 · sin lista<\/option><option value="2026-12-18" >12-18<\/option>/.test(hv), 'una fecha respetada que no existe (vencida): «12-11 · sin lista» primera y marcada', hv);
       const h0 = pint('SPXW', 'etrade', { cadenaExp: '2026-12-16', vencs: [], cadena: null, cadenaErr: 'The symbol SPXW is invalid' });
-      assert(!/<select id="oCadExp"/.test(h0), 'sin lista de vencimientos (p. ej. tras cambiar de bróker) no hay selector, como antes', h0);
-      const hr = pint('SPX', 'schwab', { orden: { x: 1 }, cadenaExp: '2026-12-16', cadena: { estado: 'REALTIME', filas: [], otraRaiz: ['SPXW'] } });
+      assert(!/<select id="oCadExp"/.test(h0), 'sin lista de vencimientos no hay selector, como antes', h0);
+      const hr = pint('SPX', 'etrade', { orden: { x: 1 }, cadenaExp: '2026-12-16', cadena: { estado: 'REALTIME', filas: [], otraRaiz: ['SPXW'] } });
       assert(/es de «SPXW», no de «SPX» \(otro contrato\)\. Para cambiar el símbolo a SPXW, edita la orden\./.test(hr) && !/cadenaRaiz/.test(hr), 'con la orden ya revisada no se ofrece el enlace: dice que hay que editar la orden', hr);
-      const hl = pint('TSLA', 'schwab', { cadenaExp: '2026-12-18', vencs: [{ ymd: '2026-12-18', tipo: 'WEEKLY' }] });
+      const hl = pint('TSLA', 'etrade', { cadenaExp: '2026-12-18', vencs: [{ ymd: '2026-12-18', tipo: 'WEEKLY' }] });
       assert(/<option value="2026-12-18" selected>12-18 s<\/option><\/select>/.test(hl) && !/sin lista/.test(hl), 'control: con la fecha en la lista, el selector como siempre', hl);
     }
 
@@ -906,7 +673,7 @@ const RANGOS = RC.rangosContextoOrden(EST);   // _ord.ctx.rangos tal como lo arm
         $: (s) => s === '#oSym' ? oSym : null, leerFormOrden: () => ({ symbol: String(oSym.value).trim().toUpperCase(), expiracion: formExp == null ? '2026-12-16' : formExp }), toast: (t) => toasts.push(t),
         pintarCadena: () => { repintes++; }, Event: class { constructor(t, o) { this.type = t; this.bubbles = !!(o && o.bubbles); } },
       }, { prefijo: 'let _ord = null; function __setOrd(v) { _ord = v; }', extras: ['__setOrd'] });
-      R.__setOrd(Object.assign({ broker: 'schwab', orden: null, cadenaClave: clave == null ? sym + '|2026-12-16' : clave, cadenaExp: '2026-12-16', cadena: { filas: [], otraRaiz: ['SPXW'] } }, ordExtra || {}));
+      R.__setOrd(Object.assign({ broker: 'etrade', orden: null, cadenaClave: clave == null ? sym + '|2026-12-16' : clave, cadenaExp: '2026-12-16', cadena: { filas: [], otraRaiz: ['SPXW'] } }, ordExtra || {}));
       return { R, oSym, ev, toasts, repintes: () => repintes };
     };
     if (tiene('cadenaRaiz')) {
@@ -921,7 +688,7 @@ const RANGOS = RC.rangosContextoOrden(EST);   // _ord.ctx.rangos tal como lo arm
       // rev 2: un enlace VIEJO que siguiera en pantalla (refresco en vuelo) no cambia nada tras cambiar de bróker, de vencimiento,
       // con la revisión de la orden hecha, sin cadena, o si esa cadena no dijo que la fecha es de SPXW; solo repinta
       const casos = {
-        'cambio a E*TRADE': armarRaiz('SPX', null, { broker: 'etrade', cadena: null }),
+        'una orden vieja de Schwab (v83)': armarRaiz('SPX', null, { broker: 'schwab' }),
         'revisión hecha (_ord.orden)': armarRaiz('SPX', null, { orden: { x: 1 } }),
         'sin cadena': armarRaiz('SPX', null, { cadena: null }),
         'cadena sin otraRaiz': armarRaiz('SPX', null, { cadena: { filas: [], otraRaiz: [] } }),
@@ -933,32 +700,24 @@ const RANGOS = RC.rangosContextoOrden(EST);   // _ord.ctx.rangos tal como lo arm
       assert(/\bcadenaElegir, cadenaRaiz, cadenaRefrescar: /.test(FUENTE), 'MZ.cadenaRaiz está expuesto para el enlace de la cadena');
     } else C.falla('cadenaRaiz no existe', 'falta el arreglo de la revisión v79');
 
-    // ---- 12d. bidDeContrato (el bid del corte) por Schwab ----
-    const armarBid = (resp) => {
-      const reg = { sw: [] };
-      const B = construir(['bidDeContrato', 'bidDeCadena', 'parsearCadenaSchwab', 'parsearCadena', 'swMensajeError', 'etError'].concat(BASE, V79_F), {
-        swRead: (p, query) => { reg.sw.push({ path: p, query }); return Promise.resolve(resp); }, conTope: (pr) => pr, etCreds: () => null, etRead: () => Promise.reject(new Error('no')),
-      }, { consts: ['num2'].concat(V79_C) });
-      return { B, reg };
-    };
+    // ---- 12d. v83: bidDeContrato de una posición vieja de Schwab: null, sin leer nada ----
     {
-      const { B, reg } = armarBid(cadena3V());
-      // v80 (spec82 C6): bidDeContrato devuelve { bid, estado } (antes el número): mismo bid, y el estado de la cadena de Schwab
-      const bid = await B.bidDeContrato({ broker: 'schwab', symbol: 'SPXW', direccion: 'CALL', strike: 6060, expiracion: '2026-12-18' });
-      igual([reg.sw[0] && reg.sw[0].query.symbol, bid], ['$SPX', { bid: 20.1, estado: 'REALTIME' }], 'el bid del corte de una SPXW por Schwab: pide «$SPX» y usa el bid de la SPXW (20.10), no el del SPX AM (11.10)');
-      const { B: B2 } = armarBid(cadena3V());
-      igual(await B2.bidDeContrato({ broker: 'schwab', symbol: 'SPX', direccion: 'PUT', strike: 6060, expiracion: '2026-12-18' }), { bid: 25.1, estado: 'REALTIME' }, 'y el de un SPX AM, el suyo (PUT 25.10)');
+      const reg = { lecturas: 0 };
+      const B = construir(['bidDeContrato', 'bidDeCadena', 'parsearCadena', 'etError'].concat(BASE, V79_F), {
+        conTope: (pr) => pr, etCreds: () => ({ token: 't', token_secret: 's' }), etRead: () => { reg.lecturas++; return Promise.reject(new Error('no')); },
+      }, { consts: ['num2'].concat(V79_C) });
+      igual([await B.bidDeContrato({ broker: 'schwab', symbol: 'SPXW', direccion: 'CALL', strike: 6060, expiracion: '2026-12-18' }), reg.lecturas], [null, 0], '(v83) el bid del corte de una posición de Schwab: null y ninguna lectura (Schwab ya no se opera desde la Mesa)');
     }
   }
 
   // ════════════════ 9. el módulo entero carga · la versión v80 ════════════════
   {
-    const W = C.cargarModuloEntero({ src: './app/main.js?v=82' });
+    const W = C.cargarModuloEntero({ src: './app/main.js?v=83' });
     assert(W.cargo, 'app/main.js entero se evalúa en el DOM de juguete', W.error);
     const fs = require('fs'), raiz = path.join(path.dirname(process.argv[2]), '..');
     let INDEX = '', SW = '';
     try { INDEX = fs.readFileSync(path.join(raiz, 'index.html'), 'utf8'); SW = fs.readFileSync(path.join(raiz, 'sw.js'), 'utf8'); } catch (_) {}
-    assert(/config\.js\?v=82"/.test(INDEX) && /app\/main\.js\?v=82"/.test(INDEX) && /const VER = 'mesa2-v71';/.test(SW), 'la versión es la v81 (index ?v=82 en config.js y app/main.js, sw mesa2-v71)');
+    assert(/config\.js\?v=83"/.test(INDEX) && /app\/main\.js\?v=83"/.test(INDEX) && /const VER = 'mesa2-v72';/.test(SW), 'la versión es la v81 (index ?v=83 en config.js y app/main.js, sw mesa2-v72)');
   }
   C.resumen();
 })().catch(e => { C.falla('excepción inesperada', String(e && e.stack || e)); C.resumen(); });

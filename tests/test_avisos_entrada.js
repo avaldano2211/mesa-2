@@ -323,7 +323,7 @@ const P = construir(PURAS, { esc }, { consts: ['VALIDEZ_SENAL_MIN', 'ESTRATEGIAS
       clients: { matchAll: () => Promise.resolve(clientes), openWindow: (u) => { abiertas.push(u); return Promise.resolve(null); } } },
       location: { origin: 'https://avaldano2211.github.io' }, URL, Promise, console, caches: {}, fetch: () => Promise.reject(new Error('x')) };
     vm.createContext(ctx); vm.runInContext(SW, ctx, { filename: 'sw.js' });
-    igual(/const VER = '(mesa2-v\d+)'/.exec(SW)[1], 'mesa2-v71', 'sw.js VER mesa2-v71 (la caché vieja se borra al activarse)');
+    igual(/const VER = '(mesa2-v\d+)'/.exec(SW)[1], 'mesa2-v72', 'sw.js VER mesa2-v72 (la caché vieja se borra al activarse)');
     const push = async (d) => { let p = null; oy.push({ data: { json: () => d, text: () => JSON.stringify(d) }, waitUntil: (x) => { p = x; } }); await p; return mostradas[mostradas.length - 1]; };
     const CL = '2026-12-14|TSLA|E8';
     const a = await push({ titulo: '🐟 CT15A · COMPRAR CALL · TSLA', cuerpo: 'TSLA 355C 12-dic · ask 1.85 · vale hasta 9:47 ET · tu plan: GTC +10 %', tag: 'senal-' + CL, url: '#/copiloto', tipo: 'senal', senal: CL, vale_hasta: '2026-12-14T09:47:10-05:00' });
@@ -517,7 +517,7 @@ const P = construir(PURAS, { esc }, { consts: ['VALIDEZ_SENAL_MIN', 'ESTRATEGIAS
     assert(/\.avsen\{[^}]*width:min\(440px,calc\(100vw - 24px\)\)/.test(css) && /\.avsent\{[^}]*overflow-wrap:anywhere/.test(css) && /\.senrow\{[^}]*overflow-wrap:anywhere/.test(css), 'a 375 px nada desborda de lado');
     assert(/body\.con-vernueva \.avsen\{/.test(css), 'con la franja de versión nueva, las tarjetas bajan');
     assert(/\.card\.sencad\{opacity:\.72\}/.test(css) && /\.senval\.cad\{/.test(css), 'la caducada, atenuada');
-    assert(/config\.js\?v=82"/.test(INDEX) && /app\/main\.js\?v=82"/.test(INDEX), 'index.html carga config.js?v=82 y app/main.js?v=82');
+    assert(/config\.js\?v=83"/.test(INDEX) && /app\/main\.js\?v=83"/.test(INDEX), 'index.html carga config.js?v=83 y app/main.js?v=83');
     const M = C.cargarModuloEntero({ src: './app/main.js?v=74' });
     assert(M.cargo, 'el módulo entero carga en el DOM de juguete de la casa', M.error);
     if (M.cargo) {
@@ -538,7 +538,10 @@ const P = construir(PURAS, { esc }, { consts: ['VALIDEZ_SENAL_MIN', 'ESTRATEGIAS
       // v76 (spec78 7, rev jueces): unirOperaciones sale de esta lista: casa en una 2ª pasada la SPX a mano con la SPXW del
       // bróker (abajo: idéntica a la v73 salvo ese bloque, y con el mismo resultado que la v73 cuando todo casa por el símbolo exacto)
       const IGUALES = ['seccionSenales', 'cabeceraSenal', 'motivoSenal', 'lineasGtcSenal', 'requiereOverride',
-        'tarjetaTicker', 'seccionPosiciones', 'vistaTickers', 'pintarAvisoBrokers', 'avisoBrokersHtml', 'leerFillsTodos', 'leerSenalesCuentas', 'pintarAvisos', 'avisosDesactivar', 'emparejarFillsFIFO'];
+        'tarjetaTicker', 'vistaTickers', 'leerFillsTodos', 'leerSenalesCuentas', 'pintarAvisos', 'avisosDesactivar', 'emparejarFillsFIFO'];
+      // v83 (Schwab fuera de la app): seccionPosiciones (su texto vacío ya no dice «o Schwab»), pintarAvisoBrokers y avisoBrokersHtml
+      // (la franja es solo de E*TRADE) cambian A PROPÓSITO: salen de la lista y se comprueba que no nombran a Schwab
+      igual(['seccionPosiciones', 'pintarAvisoBrokers', 'avisoBrokersHtml'].filter(n => /schwab|swCreds|SW_K/i.test(extraer(n))), [], '(v83) seccionPosiciones y la franja de brókeres sin Schwab');
       const distintas = IGUALES.filter(n => extraer(n) !== C73.extraer(n));
       igual(distintas, [], 'byte a byte como en la v73: secciones de señales, avisos de doctrina, unirOperaciones, el gestor, la franja de brókeres, el libro…');
       // v75 (rev jueces, spec77 A1): detalleSenalInforme (Informe) y textoTicket (Copiloto) cambian A PROPÓSITO solo el RÓTULO del rango
