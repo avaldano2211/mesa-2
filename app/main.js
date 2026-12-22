@@ -250,12 +250,12 @@ function campoConTexto(el) {
 // vuelo o con respuesta indeterminada), 'cuadro' (.modal abierto), 'texto' (campo enfocado con algo escrito) o ''.
 // Los dos primeros no los salta «Actualizar»: la recarga mataría la espera de la cancelación o de la respuesta. Los otros dos
 // sí (es el toque de Andrés).
-// v66 rev68 · Las escrituras al bróker EN VUELO (enviar una orden o cancelarla, en E*TRADE o Schwab), hasta que su respuesta
+// v66 rev68 · Las escrituras al bróker EN VUELO (enviar una orden o cancelarla en E*TRADE), hasta que su respuesta
 // queda anotada en `ordenes`. El revisor de A1: motivoNoRecargar solo miraba el formulario global (_ord), pero «Cancelar»
 // sigue activo mientras el POST de la orden está en vuelo (el POST no tiene tope) y cerrarOrden pone _ord = null: una
 // recarga entonces dejaba la fila en «preview» (ni «enviada» ni «error») y no salía el «Verifica en E*TRADE si esa orden
 // entró». Igual al cancelar una orden desde la lista del Copiloto, que no abre cuadro. Este contador no depende de ningún
-// formulario: lo suben ordenPlace, ordenPlaceSchwab, cancelarOrden y cancelarOrdenSchwab al salir hacia el bróker y lo bajan
+// formulario: lo suben ordenPlace y cancelarOrden al salir hacia el bróker y lo bajan
 // al terminar (finally), con la anotación ya hecha.
 let _escriturasBroker = 0;
 function motivoNoRecargar() {
@@ -441,7 +441,7 @@ document.addEventListener('visibilitychange', () => {
   versionAlVolver();                                      // al volver: ¿versión nueva? (v82: y el aviso)
   try { if (typeof sonidoReanudar === 'function') sonidoReanudar(); } catch (_) {}   // v74 rev: el audio, si iOS lo dejó suspendido
   setTimeout(() => { try { tickVivo(); } catch (_) {} }, 300);   // v56: y una cotización en vivo ya, sin esperar el tic de 5 s
-  // v65: y el libro (E*TRADE/Schwab) al volver, sin esperar al tic: iOS congela los timers con la PWA en el fondo. 800 ms
+  // v65: y el libro (E*TRADE) al volver, sin esperar al tic: iOS congela los timers con la PWA en el fondo. 800 ms
   // para que la red del iPhone despierte (iOS corta los fetch en vuelo al congelar); el tope de pasadaSyncAhora sigue mandando.
   setTimeout(() => { try { syncBrokersFondo(true); } catch (_) {} }, 800);
   // v74 (B3/B1): al volver, las señales de hoy que no viste («Te perdiste…») y si este aparato sigue recibiendo avisos (con
@@ -524,7 +524,7 @@ function suscribir() {
     .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'fills' }, libroFillCambiado)
     .subscribe();
   // v70: las idas y vueltas de broker_trades (el worker las rehace a los 5 s de cada ejecución de moomoo —0.1.12b— y con la
-  // foto de tasty; E*TRADE y Schwab las escribe este equipo) llegan al instante y Cuentas no espera al minuto del respaldo
+  // foto de tasty; E*TRADE las escribe este equipo; v83: Schwab salió de la app) llegan al instante y Cuentas no espera al minuto del respaldo
   // (Andrés, 6-nov: «la mesa no me está actualizando»). En su PROPIO canal, como los demás: si broker_trades faltara en la
   // publicación, solo cae este. Solo INSERT y UPDATE (pasan por RLS: user_id = auth.uid()); nunca '*' ni DELETE: los DELETE
   // no pasan por RLS y viajarían con la clave a cualquier suscriptor, y la app no los necesita (tras el delete de una
@@ -562,7 +562,7 @@ const hoyNY = () => ymdNY();
 // v65 rev6 · El INSTANTE de un VENCIMIENTO: las 16:30 de Nueva York del día `exp` (AAAA-MM-DD) con el horario de NY de ESE
 // día (EDT → …T20:30:00.000Z, EST → …T21:30:00.000Z); null si exp no es una fecha AAAA-MM-DD. Es la ÚNICA regla del
 // instante de un vencimiento (el real de E*TRADE y el deducido en emparejarFillsFIFO, el «Option Expired» de
-// emparejarEtrade y su fecha al leer en filasEtradeVigentes, el deducido de Schwab en emparejarFillsSchwab).
+// emparejarEtrade y su fecha al leer en filasEtradeVigentes, y el de las filas históricas de Schwab en filasSchwabVencimiento).
 // Por qué: antes era exp + T20:00Z, que son las 16:00 ET en verano pero las 15:00 ET en invierno (desde el 1-nov), y
 // SPY/QQQ/SPXW cotizan hasta las 16:15 ET: el FIFO ponía el vencimiento ANTES de una venta 0DTE de la última hora del día
 // (pérdida total falsa y venta huérfana en el Diario; Cuentas con otra cuenta). A las 16:30 ET ya no queda nada que
@@ -929,7 +929,7 @@ function tarjetaPlanHoy(plan, r, hoy, fila) {
 // Tarjeta de una señal en el Informe: «hace X h» + motivo (como siempre), el detalle de la señal (detalleSenalInforme) y
 // las líneas del plan (lineasGtcSenal, las mismas del Copiloto).
 // v74 (B4): + «vale hasta 9:47 ET» / «caducada hace N min» (atenuada) y la clave de la señal (B2: el aviso tocado la busca).
-// v74 parte 2 (E2): + la «Orden lista» para la plataforma del día (con «Operar en…» si es E*TRADE o Schwab).
+// v74 parte 2 (E2): + la «Orden lista» para la plataforma del día (con «Operar en…» si es E*TRADE).
 function tarjetaSenalInforme(s, plan) {
   const v = validezSenal(s);
   return `<div class="card${v && v.caducada ? ' sencad' : ''}"${attrSenal(s)}>
@@ -2563,7 +2563,7 @@ function diarioSinPerdidas(F, fills) {
 }
 // PURA (v73): las EJECUCIONES de una fila de broker_trades ('broker|clave_ext' de su compra y de su venta), para casarla con
 // el Diario. moomoo: los deals de su clave_ext 'osi|ts_lote|ts_venta|n|dealCompra>dealVenta' (cada deal es la clave_ext de su
-// fill); E*TRADE: raw {abre, cierra} = transactionId (= clave_ext de sus fills). Schwab, tasty y las fichas a mano: [].
+// fill); E*TRADE: raw {abre, cierra} = transactionId (= clave_ext de sus fills). Schwab (histórico), tasty y las fichas a mano: [].
 // v73 rev (juez de dinero): se casa por EJECUCIÓN y no por la pareja abre>cierra. El worker desempata las ventas del mismo
 // segundo por deal_id NUMÉRICO y el Diario por texto: la pareja puede no existir en el Diario aunque cada ejecución sí.
 function idsTramoCuentas(t) {
@@ -2788,7 +2788,7 @@ function gtcPendientes(abiertas, ordenesGtc) {
   };
   const con = new Set((ordenesGtc || []).filter(o => o && o.posicion_id != null && cuenta(o)).map(o => String(o.posicion_id)));
   return (abiertas || []).filter(p => p && p.estado === 'abierta' && Number(p.prima_fill) > 0 && p.strike != null && p.expiracion
-    && ['etrade', 'schwab'].includes(p.broker || 'etrade') && !con.has(String(p.id)));
+    && (p.broker || 'etrade') === 'etrade' && !con.has(String(p.id)));   // v83: solo E*TRADE (Schwab salió de la app)
 }
 // Veto de la GTC automática EN LA BASE (el mismo en todos los equipos): una posición
 // que ya tuvo alguna venta GTC o de corte anotada, en CUALQUIER estado (cancelada
@@ -2866,7 +2866,7 @@ function abrirGtcAutomatico(pendientes) {
 // Ticket armado por el worker en la señal (payload.ticket: strike/exp/ask del
 // rango vivo): el botón «Operar en <plataforma elegida>» abre la orden ya llena;
 // la cadena en vivo permite ajustar con un toque.
-// v80 (spec82 O5): la señal del índice (el worker la guarda como «SPX») abre el formulario como «SPXW», en E*TRADE y en Schwab: las
+// v80 (spec82 O5): la señal del índice (el worker la guarda como «SPX») abre el formulario como «SPXW» en E*TRADE: las
 // señales son la diaria PM; con «SPX» el formulario sería el mensual AM (otro contrato). Rango, catálogo, compañía de hoy y cupo ya
 // tratan SPXW = SPX (v76). La línea de moomoo de la «Orden lista» no pasa por aquí y no cambia. Los demás tickers, tal cual.
 function preOrdenDeSenal(s) {
@@ -2895,7 +2895,7 @@ function textoTicket(s) {
 // v74 (B4): + la validez de la señal (atenuada al caducar) y, caducada, «Operar en…» sigue con la advertencia «la señal caducó
 // a las 9:47 ET»; la clave de la señal en data-senal (B2).
 // v74 parte 2 (E2): + la «Orden lista» debajo (sin fill registrado). «Operar en…» va a la plataforma que arma esa orden lista
-// (la del día o la alternada en pantalla) si es E*TRADE o Schwab con sesión aquí, y abre la orden con su límite y sus contratos.
+// (la del día o la alternada en pantalla) si es E*TRADE con sesión aquí, y abre la orden con su límite y sus contratos.
 function tarjetaSenal(s, posic, pl) {
   const yaReg = posic.some(p => p.senal_id === s.id);
   const plan = planActivo();   // la señal dice el 35% doctrinal (C2); la línea del plan propio va aparte
@@ -3165,13 +3165,14 @@ function restaurarSenal(v, el) {
 function verQuitadas(v, el) { marcarToque(el); _ocultas.ver = !!v; ruta(); }
 
 // ---- Plataforma para operar (pedido de Andrés 2026-09-14) ----
-// Las órdenes salen por E*TRADE o Charles Schwab; tastytrade y moomoo solo dan saldo
-// e historial. La elección vive en ESTE equipo, en mz_broker_orden (la misma clave que
-// usan abrirOrden y el selector del formulario), y solo vale con sesión viva: si la
-// elegida no la tiene manda la otra con sesión; si ninguna, «Conecta E*TRADE o Schwab».
-const PLATAFORMAS_ORDEN = ['etrade', 'schwab'];
+// Las órdenes salen por E*TRADE; tastytrade y moomoo solo dan saldo e historial aquí
+// (la «Orden lista» de moomoo se ejecuta en moomoo). La elección vive en ESTE equipo, en
+// mz_broker_orden (la misma clave que usan abrirOrden y el selector del formulario), y solo
+// vale con sesión viva; si no hay, «Conecta E*TRADE». v83: Schwab salió de la app (Andrés:
+// «saca a thinkorswim»); un mz_broker_orden = 'schwab' guardado cae en E*TRADE (ops[0]).
+const PLATAFORMAS_ORDEN = ['etrade'];
 function brokerOrdenGuardado() { try { return localStorage.getItem('mz_broker_orden') || ''; } catch (_) { return ''; } }
-// {elegida: 'etrade'|'schwab'|null, ops: plataformas con sesión viva en este equipo}
+// {elegida: 'etrade'|null, ops: plataformas con sesión viva en este equipo}
 function plataformaOrden(operables, guardada) {
   const ops = PLATAFORMAS_ORDEN.filter(b => (operables || []).includes(b));
   return { elegida: ops.includes(guardada) ? guardada : (ops[0] || null), ops };
@@ -3188,13 +3189,13 @@ function filaPlataforma(pl) {
     return `<button class="perbtn${on ? ' on' : ''}" onclick="MZ.elegirPlataforma('${k}')">${nombre}${sub(on ? 'elegida' : viva ? 'con sesión' : 'sin sesión · toca para conectar')}</button>`;
   };
   return `<div class="card"><div class="fila"><h3>Plataforma para operar</h3><span class="fresco">en este equipo</span></div>
-    <div class="periodos" style="display:grid;grid-template-columns:1fr 1fr;margin-top:8px">${['etrade', 'schwab', 'tasty', 'moomoo'].map(btn).join('')}</div>
-    ${pl.elegida ? '' : `<div class="mut" style="margin-top:6px;color:var(--oro)">Ni E*TRADE ni Schwab tienen sesión en este equipo: conecta una para operar.</div>`}</div>`;
+    <div class="periodos" style="display:grid;grid-template-columns:1fr 1fr 1fr;margin-top:8px">${['etrade', 'tasty', 'moomoo'].map(btn).join('')}</div>
+    ${pl.elegida ? '' : `<div class="mut" style="margin-top:6px;color:var(--oro)">E*TRADE no tiene sesión en este equipo: conéctalo para operar.</div>`}</div>`;
 }
 // Botón de orden con la plataforma elegida («Operar en …», «+ Nueva orden …»); sin
 // ninguna con sesión, lleva a Cuentas.
 function botonOrden(pl, pre, prefijo) {
-  if (!pl || !pl.elegida) return `<button class="pri" onclick="location.hash='#/cuentas'">Conecta E*TRADE o Schwab</button>`;
+  if (!pl || !pl.elegida) return `<button class="pri" onclick="location.hash='#/cuentas'">Conecta E*TRADE</button>`;
   const p = Object.assign({}, pre || {}, { broker: pl.elegida });
   return `<button class="pri" onclick='MZ.abrirOrden(${JSON.stringify(p).replace(/'/g, "&#39;")})'>${esc(prefijo)} ${esc(BROKER_NOMBRE[pl.elegida] || pl.elegida)}</button>`;
 }
@@ -3254,7 +3255,7 @@ function tarjetaPosicion(p, br, hoy, grupo) {
   const pct = Number(p.plan_pct) > 0 ? Number(p.plan_pct) : 35;            // plan CONGELADO de esta posición
   const corte = corteDe(p.prima_fill, p.stop_pct);
   const tocado = corteTocado(p);
-  const operable = ['etrade', 'schwab'].includes(p.broker || 'etrade');
+  const operable = (p.broker || 'etrade') === 'etrade';   // v83: Schwab salió; una ficha de Schwab se vende allá (copiar ticket)
   const dormida = p.activo === false;                                     // v55: sin vigilancia (gestor)
   return `<div class="card${dormida ? ' dormida' : ''}"${tocado ? ' style="border-color:rgba(242,109,95,.6)"' : ''}>
     <div class="fila"><h3>${dormida ? '🔕 ' : ''}${esc(p.symbol)} ${esc(p.direccion)}${p.strike ? ' ' + esc(p.strike) : ''}</h3>
@@ -3316,7 +3317,7 @@ function abrirFill(pre) {
     <div class="dos">
       <div><label>Contratos</label><input id="fQty" type="number" inputmode="numeric" value="1" min="1"></div>
       <div><label>Bróker</label><select id="fBr"><option value="etrade">E*TRADE</option>
-        <option value="schwab">Schwab</option><option value="tasty">tastytrade</option></select></div></div>
+        <option value="tasty">tastytrade</option></select></div></div>
     <label>Prima de tu fill (por contrato)</label>
     <input id="fPrima" type="number" inputmode="decimal" step="0.01" placeholder="ej. 0.98" autofocus>
     <div id="fRango" class="rangohint">Rango óptimo: —</div>
@@ -3679,7 +3680,7 @@ function avisosToggle() {
 //   B3 · el modelo de avisos de la Mesa original: tarjeta flotante que no se cierra sola y doble tono (660/440 Hz) con cada
 //        señal nueva por Realtime, la campana 🔔 con las de hoy sin ver y su panel de 10 días, y «Te perdiste…» al volver
 //   B4 · cada señal vale VALIDEZ_SENAL_MIN minutos: «vale hasta 9:47 ET» y, pasada, «caducada hace N min»
-//   B5 · la compra (E*TRADE/Schwab) dice si va contra la CT15 de hoy; NO bloquea ni pide override
+//   B5 · la compra (E*TRADE) dice si va contra la CT15 de hoy; NO bloquea ni pide override
 // Solo HECHOS: nada recomienda comprar, vender ni mantener. Nada aquí escribe en la base (lee senales, senales_ocultas y
 // push_suscripciones; activar los avisos es el flujo de siempre de ⚙) ni manda órdenes.
 const VALIDEZ_SENAL_MIN = 15;                    // una sola fuente de verdad: la misma del worker (config)
@@ -4379,19 +4380,22 @@ window.MZ = Object.assign(window.MZ || {}, { avisoPushActivar, avisoPushOcultar,
 //        en el Informe y el Copiloto, y la sección «PLATAFORMA DEL DÍA» de ⚙.
 //   E2 · ORDEN LISTA en la tarjeta de cada señal (Informe, Copiloto —también la que abre el aviso tocado— y la tarjeta flotante):
 //        moomoo = la orden con su Attached Order «Bracket» (Profit Taker + Stop Loss) para copiar valor a valor en la app de
-//        moomoo (v81, spec83: la app no coloca órdenes de moomoo; solo el motor de la Mac, detrás de MOTOR_ACTIVO); E*TRADE / Schwab = «Operar en…» de siempre (vista previa y
+//        moomoo (v81, spec83: la app no coloca órdenes de moomoo; solo el motor de la Mac, detrás de MOTOR_ACTIVO); E*TRADE = «Operar en…» de siempre (vista previa y
 //        PIN) y la salida que pondrá la Mesa. Los contratos, por el presupuesto del plan sobre el saldo de esa plataforma.
 //   E3 · los cálculos, PUROS y probados (tests/test_plataforma.js): los precios con la fórmula de la calculadora
 //        (calcLimitStop: fee 0.02, tick 0.01, % y stop del plan), con los MISMOS casos fijos que el worker 0.1.18
 //        (orden_lista.py): 1.85 → TP 2.06 · SL 1.48; 0.52 → TP 0.60 · SL 0.42; Plan 35% 1.85 → TP 2.52 sin SL.
-// Solo HECHOS y la orden armada: nada recomienda comprar, vender ni mantener, y nada de aquí envía una orden (E*TRADE y Schwab
-// siguen con su vista previa y su PIN). Lo único que escribe es la elección de la plataforma (guardarPlanUsuario: upsert
+// Solo HECHOS y la orden armada: nada recomienda comprar, vender ni mantener, y nada de aquí envía una orden (E*TRADE
+// sigue con su vista previa y su PIN). Lo único que escribe es la elección de la plataforma (guardarPlanUsuario: upsert
 // PARCIAL de la fila PERSONAL, RLS pu_mia), optimista como «Ocultar pérdidas».
-const PLATAFORMAS_DIA = ['moomoo', 'etrade', 'schwab'];   // el check de sql 0027 (el orden es el de «armar para otra plataforma»)
+// v83 (Andrés: «saca a thinkorswim porque no lo uso para nada»): Schwab salió. El check de sql 0027 aún admite 'schwab'; un
+// 'schwab' guardado (plan_usuario o su caché) se lee como moomoo (plataformaNorm), que es también la de por defecto.
+const PLATAFORMAS_DIA = ['moomoo', 'etrade'];   // el orden es el de «armar para otra plataforma»
+const PLATAFORMA_POR_DEFECTO = 'moomoo';
 const CUENTAS_MOOMOO = ['CASH', 'MARGIN'];                // plataforma_cuenta: solo moomoo (sus dos cuentas: efectivo y margen)
 const OPCIONES_PLATAFORMA = [{ plataforma: 'moomoo', cuenta: 'MARGIN' }, { plataforma: 'moomoo', cuenta: 'CASH' },
-  { plataforma: 'etrade', cuenta: null }, { plataforma: 'schwab', cuenta: null }];   // los cuatro botones del cuadro
-const PLAT_NOMBRE = { moomoo: 'moomoo', etrade: 'E*TRADE', schwab: 'Schwab' };
+  { plataforma: 'etrade', cuenta: null }];   // los tres botones del cuadro
+const PLAT_NOMBRE = { moomoo: 'moomoo', etrade: 'E*TRADE' };
 const CUENTA_TXT = { CASH: 'efectivo', MARGIN: 'margen' };
 const OL_FEE = 0.02;                   // la doctrina «+$0.02» (el FEE_ORDEN del worker, orden_lista.py)
 const OL_TICK = 0.01;                  // el centavo (TICK_ORDEN del worker)
@@ -4425,8 +4429,12 @@ function minutoNY(fecha) {
   const v = (t) => Number((p.find(x => x.type === t) || {}).value);
   return v('hour') * 60 + v('minute');
 }
-// PURA: 'moomoo' | 'etrade' | 'schwab' o null.
-function plataformaNorm(p) { const t = String(p == null ? '' : p).trim().toLowerCase(); return PLATAFORMAS_DIA.includes(t) ? t : null; }
+// PURA: 'moomoo' | 'etrade' o null. v83: 'schwab' (Schwab salió de la app) se lee como 'moomoo'.
+function plataformaNorm(p) {
+  const t = String(p == null ? '' : p).trim().toLowerCase();
+  if (t === 'schwab') return 'moomoo';
+  return PLATAFORMAS_DIA.includes(t) ? t : null;
+}
 // PURA: 'CASH' | 'MARGIN' solo con moomoo; null en el resto.
 function cuentaNorm(p, c) {
   if (plataformaNorm(p) !== 'moomoo') return null;
@@ -4440,7 +4448,7 @@ function plataformaDeFila(f) {
   const p = plataformaNorm(f.plataforma), fe = String(f.plataforma_fecha == null ? '' : f.plataforma_fecha).slice(0, 10);
   return { plataforma: p, cuenta: cuentaNorm(p, f.plataforma_cuenta), fecha: /^\d{4}-\d{2}-\d{2}$/.test(fe) ? fe : null, columna: 'plataforma_fecha' in f };
 }
-// PURA: «moomoo · margen» / «moomoo · efectivo» / «moomoo» / «E*TRADE» / «Schwab» ('' sin plataforma).
+// PURA: «moomoo · margen» / «moomoo · efectivo» / «moomoo» / «E*TRADE» ('' sin plataforma).
 function nombrePlataforma(p, c) {
   const pl = plataformaNorm(p); if (!pl) return '';
   const cu = cuentaNorm(pl, c);
@@ -4471,8 +4479,8 @@ function etiquetaPlataformaHtml(est, hoy) {
   if (n) return `<div class="platdia" data-plat="ultima">Última: <b>${esc(n)}</b> · ${btn('¿hoy?')}</div>`;
   return `<div class="platdia" data-plat="sin">Plataforma del día: <b>sin elegir</b> · ${btn('Elegir')}</div>`;
 }
-// PURA (E1): los cuatro botones grandes (el cuadro y ⚙). La última elegida va marcada («la de hoy» / «la última»); E*TRADE y
-// Schwab sin sesión en ESTE equipo dicen «sin conexión» y se pueden elegir igual. con = { etrade: bool, schwab: bool }.
+// PURA (E1): los tres botones grandes (el cuadro y ⚙). La última elegida va marcada («la de hoy» / «la última»); E*TRADE
+// sin sesión en ESTE equipo dice «sin conexión» y se puede elegir igual. con = { etrade: bool }.
 function plataformaBotonesHtml(est, con, hoy) {
   est = est || {}; con = con || {};
   const deHoy = plataformaDeHoy(est, hoy);
@@ -4526,7 +4534,7 @@ function contratosPorSaldo(pct, saldo, limite) {
   return costoC > 0 ? Math.max(1, Math.floor(presupC / costoC)) : null;
 }
 // PURA (E2): el saldo de una plataforma → { saldo, at } o null. filas: cuenta_snapshots (broker, saldo_neto, capturado_at; el de
-// moomoo es la SUMA de las dos cuentas: no hay saldo por cuenta). locales: { etrade|schwab: { saldo, at } }, la lectura viva de
+// moomoo es la SUMA de las dos cuentas: no hay saldo por cuenta). locales: { etrade: { saldo, at } }, la lectura viva de
 // ESTE equipo (la que usa el formulario de la orden). Manda la más nueva.
 function saldoPlataforma(filas, plataforma, locales) {
   const p = plataformaNorm(plataforma); if (!p) return null;
@@ -4629,9 +4637,9 @@ function textoCopiarTodo(contrato, n, pr) {
   else partes.push('Attached Order → Profit Taker', `Profit Taker ${fmtPrima(pr.tp)}`, 'sin Stop Loss');
   return partes.join(' · ');
 }
-// PURA (E2): la salida que pondrá la Mesa en E*TRADE / Schwab (no cambia cómo funciona: la GTC al llenarse y el AVISO de corte):
+// PURA (E2): la salida que pondrá la Mesa en E*TRADE (no cambia cómo funciona: la GTC al llenarse y el AVISO de corte):
 // «al llenarse: GTC a 2.06 (+10 %) · si baja a 1.48 (−20 %) te aviso con Cortar»; Plan 35%: «… · sin corte».
-// v74 rev (orquestador): en E*TRADE / Schwab los precios son los que la Mesa PONE de verdad (gtcLimite y corteDe, los mismos
+// v74 rev (orquestador): en E*TRADE los precios son los que la Mesa PONE de verdad (gtcLimite y corteDe, los mismos
 // de la GTC automática y del aviso de corte), no los de la calculadora (calcLimitStop redondea hacia arriba; el Bracket de
 // moomoo lo teclea Andrés y sí usa la calculadora). Con 1.85 dan lo mismo (2.06 · 1.48); con 0.52, 0.59 · 0.416.
 function salidaMesa(pr) {
@@ -4650,7 +4658,7 @@ function ordenListaCortaTxt(plataforma, cuenta, n, pr) {
   const nom = nombrePlataforma(plataforma, cuenta); if (!nom || !pr) return '';
   const cab = `Orden lista · ${nom}: ${n} × límite ${fmtPrima(pr.limite)}`;
   if (plataformaNorm(plataforma) === 'moomoo') return cab + (pr.sl != null ? ` · Bracket TP ${fmtPrima(pr.tp)} · SL ${fmtPrima(pr.sl)}` : ` · TP ${fmtPrima(pr.tp)} · sin stop`);
-  const s = salidaMesa(pr);   // v74 rev: lo que la Mesa pone de verdad en E*TRADE / Schwab
+  const s = salidaMesa(pr);   // v74 rev: lo que la Mesa pone de verdad en E*TRADE
   if (!s || s.gtc == null) return '';
   return cab + ` · al llenarse GTC ${fmtPrima(s.gtc)}` + (s.corte != null ? ` · corte ${fmtPrima(s.corte)}` : ' · sin corte');
 }
@@ -4680,25 +4688,25 @@ function ordenListaResHtml(o) {
   h += `<div class="olorig">${esc(textoOrigenContratos({ pct: o.pct, saldo: o.saldo, plataforma: o.plataforma, ahoraMs: o.ahoraMs, manual: k.manual, auto: k.auto }))}</div>`;
   // v75: spec77 A3 · la prima del límite frente al rango de la academia y a la parte del día (sin tabla del símbolo, nada)
   if (k.rango) h += `<div class="olorig olrango">${esc(textoRangoOrdenLista(k.rango))}</div>`;
-  if (!moo) return h;   // E*TRADE / Schwab: la salida va DEBAJO del botón de compra (ordenListaSalidaHtml)
+  if (!moo) return h;   // E*TRADE: la salida va DEBAJO del botón de compra (ordenListaSalidaHtml)
   if (!k.pr) return h + '<div class="olorig">pon un límite para calcular la salida</div>';
   h += fila('Profit Taker', `<b class="mono">${esc(fmtPrima(k.pr.tp))}</b> <small>+${esc(k.pr.pct)} %</small>`, cp('tp', 'el Profit Taker'));
   h += k.pr.sl != null ? fila('Stop Loss', `<b class="mono">${esc(fmtPrima(k.pr.sl))}</b> <small>−${esc(k.pr.stopPct)} %</small>`, cp('sl', 'el Stop Loss'))
     : fila('Stop Loss', '<span class="olorig">sin stop: tu plan no lleva corte</span>');
   return h + `<button type="button" class="olcptodo" onclick="MZ.olCopiar('${c}', 'todo')">Copiar todo</button>`;
 }
-// PURA (E2): E*TRADE / Schwab: la salida que pondrá la Mesa, con el límite de ahora (también se repinta en sitio, #ols_…).
+// PURA (E2): E*TRADE: la salida que pondrá la Mesa, con el límite de ahora (también se repinta en sitio, #ols_…).
 function ordenListaSalidaHtml(o) {
   const k = ordenListaCalc(o);
   return k.pr ? esc(textoSalidaMesa(k.pr)) : 'pon un límite para calcular la salida';
 }
 // PURA (E2): la «Orden lista» de una tarjeta de señal. o = { clave, s, plataforma (null = sin elegir), cuenta, alt (se ve otra
 // que la del día: solo en pantalla), plan, pct, saldo, ahoraMs, limiteTxt, n, donde ('informe' | 'copiloto'), boton (el
-// «Operar en…» del Informe para E*TRADE/Schwab), operable (E*TRADE/Schwab: false = sin sesión en este equipo) }. '' si la señal
+// «Operar en…» del Informe para E*TRADE), operable (E*TRADE: false = sin sesión en este equipo) }. '' si la señal
 // no trae un contrato completo.
 //   moomoo: contrato, límite (editable), contratos con − / +, Profit Taker y Stop Loss, un «Copiar» por valor, «Copiar todo» y
 //           la nota del Bracket (se envía con la compra llena; el stop, solo en sesión regular y a mercado).
-//   E*TRADE / Schwab: contrato, límite, contratos, «Operar en…» (el de siempre: en el Copiloto es el de la fila de arriba, que
+//   E*TRADE: contrato, límite, contratos, «Operar en…» (el de siempre: en el Copiloto es el de la fila de arriba, que
 //           abre la orden con estos contratos y este límite) y la salida que pondrá la Mesa.
 //   Caducada (> VALIDEZ_SENAL_MIN): sigue a la vista, atenuada y con «la señal caducó a las 9:47 ET» (en el Copiloto esa línea
 //           ya va justo encima, junto a «Operar en…»).
@@ -4712,7 +4720,7 @@ function ordenListaPuraHtml(o) {
     return `<div class="ordlista vacia" id="ol_${id}"><span>Orden lista: <a href="#" class="lnk" onclick="MZ.plataformaCambiar();return false">elige con qué plataforma operas hoy</a></span>${alterna}</div>`;
   }
   const v = validezSenal(s, o.ahoraMs), cad = !!(v && v.caducada), moo = o.plataforma === 'moomoo';
-  // v80 (spec82 O5, jueces): en E*TRADE y Schwab la fila «Contrato» dice el símbolo que abrirá «Operar en…» (preOrdenDeSenal: el índice
+  // v80 (spec82 O5, jueces): en E*TRADE la fila «Contrato» dice el símbolo que abrirá «Operar en…» (preOrdenDeSenal: el índice
   // es «SPXW»); la de moomoo (la que se copia en su app) queda como estaba.
   const contratoVer = (!moo && /^SPX /.test(contrato)) ? 'SPXW' + contrato.slice(3) : contrato;
   const k = ordenListaCalc(o);
@@ -4767,10 +4775,10 @@ function plataformaDiaActual() {
   if (_platDia.pend) return Object.assign({ columna: true }, _platDia.pend);
   return plataformaDeFila(planFilaCache());
 }
-// ¿Con sesión en ESTE equipo? (E*TRADE / Schwab; moomoo no se conecta desde aquí: la orden la pones tú en su app).
+// ¿Con sesión en ESTE equipo? (E*TRADE; moomoo no se conecta desde aquí: la orden la pones tú en su app).
 function plataformasConectadas() {
   let ops = []; try { ops = brokersOperables(); } catch (_) { ops = []; }
-  return { moomoo: true, etrade: ops.includes('etrade'), schwab: ops.includes('schwab') };
+  return { moomoo: true, etrade: ops.includes('etrade') };
 }
 // La etiqueta #platDia, encima de #vista (como la franja de avisos): solo en el Informe y el Copiloto, con sesión y con el plan
 // ya leído (nada de un «sin elegir» que solo es «aún no leí»). Solo toca el DOM si el HTML cambió. Con ⚙ abierto, su sección
@@ -4841,7 +4849,7 @@ function olRuta() { try { const r = ruta(); if (r && typeof r.catch === 'functio
 // Elegir (el cuadro o ⚙): cambia AL INSTANTE (optimista), escribe detrás en cola {plataforma, plataforma_cuenta,
 // plataforma_fecha: hoy NY} (upsert PARCIAL: no pisa el plan, el presupuesto ni «Ocultar pérdidas») y, si falla, vuelve a lo de
 // la base y lo avisa (sin la 0027: «falta aplicar la migración 0027»; y no se vuelve a preguntar hasta la próxima apertura).
-// E*TRADE o Schwab quedan además como la plataforma de las órdenes de ESTE equipo (mz_broker_orden, la de «Operar en…»).
+// E*TRADE queda además como la plataforma de las órdenes de ESTE equipo (mz_broker_orden, la de «Operar en…»).
 function plataformaElegir(p, c, el) {
   const plataforma = plataformaNorm(p);
   if (!plataforma) return Promise.resolve(false);
@@ -4912,10 +4920,10 @@ async function cargarSaldosOL(forzar) {
   S.vuelo = p;
   try { return await p; } finally { if (S.vuelo === p) S.vuelo = null; }
 }
-// La lectura viva de E*TRADE / Schwab en ESTE equipo (la de la caché de 5 min que usa el formulario de la orden).
+// La lectura viva de E*TRADE en ESTE equipo (la de la caché de 5 min que usa el formulario de la orden).
 function olSaldosLocales() {
   const out = {};
-  [['etrade', ET_K.cache], ['schwab', SW_K.cache]].forEach(([b, k]) => {
+  [['etrade', ET_K.cache]].forEach(([b, k]) => {
     try {
       const c = JSON.parse(localStorage.getItem(k) || 'null');
       if (c && c.snap && Number(c.snap.saldo_neto) > 0) out[b] = { saldo: Number(c.snap.saldo_neto), at: c.snap.capturado_at || (c._ts ? new Date(c._ts).toISOString() : null) };
@@ -4924,12 +4932,17 @@ function olSaldosLocales() {
   return out;
 }
 // Qué plataforma se ve en la orden lista de la señal `c`: la alternada en pantalla o la del día. → { ver, alt, dia }
+// v83: sin ninguna elegida, la de por defecto (moomoo, las dos cuentas): la pregunta del día y la etiqueta siguen igual.
+function plataformaDiaOPorDefecto() {
+  const d = plataformaDiaActual();
+  return d && d.plataforma ? d : Object.assign({}, d, { plataforma: PLATAFORMA_POR_DEFECTO, cuenta: null, porDefecto: true });
+}
 function olVer(c) {
-  const dia = plataformaDiaActual(), a = _ol.alt.get(c) || null;
+  const dia = plataformaDiaOPorDefecto(), a = _ol.alt.get(c) || null;
   const ver = a || (dia.plataforma ? { plataforma: dia.plataforma, cuenta: dia.cuenta } : null);
   return { ver, alt: !!a && !(a.plataforma === dia.plataforma && a.cuenta === dia.cuenta), dia };
 }
-// El «Operar en…» del Informe para E*TRADE / Schwab: el de siempre si tiene sesión en ESTE equipo; si no, conectarla.
+// El «Operar en…» del Informe para E*TRADE: el de siempre si tiene sesión en ESTE equipo; si no, conectarla.
 function olBoton(plat, s) {
   let ops = []; try { ops = brokersOperables(); } catch (_) { ops = []; }
   if (ops.includes(plat)) return botonOrden({ elegida: plat, ops }, preOrdenDeSenal(s), 'Operar en');
@@ -4967,7 +4980,7 @@ function olCortaDeSenal(s) {
   try {
     if (typeof motorSenalDelMotor === 'function' && motorSenalDelMotor(s)) return '';   // v81: ese contrato lo lleva el motor
     const c = claveSenal(s); if (!c || !contratoOrdenTxt(s)) return '';
-    const dia = plataformaDiaActual(); if (!dia.plataforma) return '';
+    const dia = plataformaDiaOPorDefecto(); if (!dia.plataforma) return '';   // v83: sin elegir, moomoo
     olUsuario(planUid());
     if (!_ol.saldos.vuelo && (!_ol.saldos.ts || Date.now() - _ol.saldos.ts > OL_SALDOS_TTL_MS)) cargarSaldosOL(false).catch(() => {});
     // la del día (su saldo y lo tecleado PARA ELLA), aunque en la tarjeta se vea otra
@@ -5012,7 +5025,7 @@ function olMas(clave, d) {
   _ol.est.set(ek, e);
   olRepintarRes(c);
 }
-// «armar para otra plataforma»: la siguiente (moomoo → E*TRADE → Schwab → moomoo), SOLO en pantalla (no se guarda nada).
+// «armar para otra plataforma»: la siguiente (moomoo → E*TRADE → moomoo), SOLO en pantalla (no se guarda nada).
 function olAlternar(clave) {
   const c = claveSenalValida(clave); if (!c) return;
   const { ver, dia } = olVer(c);
@@ -5060,7 +5073,7 @@ function ordenListaPre(pre) {
   } catch (_) { return pre; }
 }
 // La plataforma del «Operar en…» de la tarjeta del Copiloto: la que arma su orden lista (la del día o la alternada en pantalla)
-// si es E*TRADE o Schwab y tiene sesión en ESTE equipo; si no, la de siempre (pl).
+// si es E*TRADE y tiene sesión en ESTE equipo; si no, la de siempre (pl).
 function plOrdenLista(pl, s) {
   try {
     const c = claveSenal(s); if (!c) return pl;
@@ -5195,10 +5208,11 @@ function durTxt(a, b) {
 const usd = (n) => (n == null ? '—' : (n < 0 ? '-$' : '$') + Math.abs(n).toLocaleString('en-US', { maximumFractionDigits: 0 }));
 const colUtil = (n) => n == null ? 'var(--tx2)' : n > 0 ? 'var(--verde)' : n < 0 ? 'var(--rojo)' : 'var(--tx2)';
 
+// v83: Schwab salió de la app, pero su NOMBRE se queda: lo usan las operaciones históricas (Diario, Cuentas, filtros).
 const BROKER_NOMBRE = { etrade: 'E*TRADE', schwab: 'Charles Schwab', tasty: 'tastytrade', moomoo: 'moomoo' };
+// Las tarjetas de saldo de Cuentas (v83: sin Schwab).
 const BROKERS = [
   { k: 'etrade', n: 'E*TRADE' }, { k: 'tasty', n: 'tastytrade' },
-  { k: 'schwab', n: 'Charles Schwab' },
   { k: 'moomoo', n: 'moomoo' },   // vuelve 2026-09-13 «por si acaso»: OpenD headless en el VPS; el worker publica saldo y trades cada 30 min
 ];
 
@@ -5438,7 +5452,7 @@ async function etradePinEnviar(rt) {
 const ET_SYNC_TTL = 10 * 60 * 1000;   // v65 rev: el tope de la pasada COMPLETA (180 días) SIEMPRE, como en la v64; y el de cualquier pasada fuera de sesión
 const ET_DIAS_HIST = 180;
 // v65 (diagnóstico 2026-10-14: E*TRADE llegaba al libro con mediana 503 min de retraso y p90 de 55 h): en la sesión
-// regular el tope entre dos lecturas del historial de E*TRADE/Schwab baja a 2 min — es lo que tarda un fill en verse en el
+// regular el tope entre dos lecturas del historial de E*TRADE baja a 2 min — es lo que tarda un fill en verse en el
 // Diario. Fuera de la sesión no se opera y se queda en 10 min: el proxy y el bróker no se martillean por nada.
 // v65 rev (revisión 2026-10-17, medido con las funciones reales): cada 2 min se releían los 180 días ENTEROS (12 llamadas
 // a E*TRADE y ~357 KB que bajan; 5 escrituras y ~283 KB que suben a Supabase, con el delete y el upsert de broker_trades)
@@ -5448,7 +5462,7 @@ const ET_DIAS_HIST = 180;
 // los últimos ET_DIAS_LIGERA días (una página) y solo escribe en el libro (fills): es lo que el Diario necesita al
 // minuto. Un FIFO de 4 días emparejaría ventas con el lote equivocado o las dejaría huérfanas (y con ignoreDuplicates esas
 // filas quedarían para siempre): los round-trips los sigue haciendo solo la completa. La ligera guarda su hora y su
-// resultado en SU clave (ET_K.lig / SW_K_SYNC_LIG) y no pisa el resumen de la completa, que es lo que enseña Cuentas.
+// resultado en SU clave (ET_K.lig) y no pisa el resumen de la completa, que es lo que enseña Cuentas.
 const ET_SYNC_TTL_SESION = 2 * 60 * 1000;
 const ET_DIAS_LIGERA = 4;   // un fin de semana largo cabe; en 4 días caben de sobra los fills de un día en 1 página de 50
 // v65 rev: con la sesión del bróker muerta (último resultado «expirado»: 401 y el renew no pudo decidir) no se insiste
@@ -5540,8 +5554,8 @@ function pasadaSyncAhora(clave, claveLig, forzar) {
 // PURA: el resultado de una sincronización que no pregunta al bróker: el resumen de la última completa, sin cambio.
 function resumenSyncGuardado(prev) { return { ...((prev && prev.resumen) || {}), cambio: false }; }
 // PURA (v65 rev): lo que enseña Cuentas de un bróker: el resumen de la COMPLETA (los 180 días: transacciones, round-trips,
-// su hora) y, si DESPUÉS hubo una ligera, su hora y su resultado en `lig` (etradeLineaHistorial/schwabLineaHistorial lo
-// dicen aparte): sin eso, el «hace 8 min» de la completa se leería como la última vez que se miró al bróker.
+// su hora) y, si DESPUÉS hubo una ligera, su hora y su resultado en `lig` (etradeLineaHistorial lo
+// dice aparte): sin eso, el «hace 8 min» de la completa se leería como la última vez que se miró al bróker.
 function resumenHistorialSync(prev, lig) {
   if (!prev || typeof prev !== 'object' || !prev.resumen) return null;
   const r = { ...prev.resumen };
@@ -5988,336 +6002,28 @@ async function etradeGuardarSnapshot(snap) {
 }
 
 
-// ═══════════════ Charles Schwab (OAuth 2.0 · token en ESTE dispositivo) ═══════════════
-// Login SEMANAL: el refresh token vive 7 días; el access token 30 min y se
-// renueva solo vía proxy (que solo aporta el app secret). Tras autorizar en la
-// web de Schwab, la página oauth-schwab.html canjea el código y muestra un
-// código de 6 dígitos que se pega aquí (la PWA del iPhone no comparte
-// almacenamiento con Safari). Schwab NO tiene vista previa: la orden entra al enviar.
-const SW_K = { tok: 'mz_sw_tok', ref: 'mz_sw_ref', exp: 'mz_sw_exp', refts: 'mz_sw_ref_ts', acct: 'mz_sw_acct', num: 'mz_sw_num', cache: 'mz_sw_cache', muerto: 'mz_sw_muerto', login: 'mz_sw_login', ok: 'mz_sw_ultok' };   // v68 A: ok = como ET_K.ok
-const SW_REFRESH_DIAS = 7;
-function swCreds() {
-  try {
-    const t = localStorage.getItem(SW_K.tok), r = localStorage.getItem(SW_K.ref);
-    return (t && r) ? { token: t, refresh: r, exp: Number(localStorage.getItem(SW_K.exp)) || 0, refts: Number(localStorage.getItem(SW_K.refts)) || 0 } : null;
-  } catch (_) { return null; }
-}
-function swGuardar(d) {
-  try {
-    localStorage.setItem(SW_K.tok, d.token);
-    if (d.refresh_token) localStorage.setItem(SW_K.ref, d.refresh_token);
-    localStorage.setItem(SW_K.exp, String(Date.now() + (Number(d.expires_in) || 1800) * 1000 - 60000));
-    if (d.nuevo_login) localStorage.setItem(SW_K.refts, String(Date.now()));
-    localStorage.removeItem(SW_K.muerto); localStorage.removeItem(SW_K.cache);
-  } catch (_) {}
-}
-function swOlvidar() { try { Object.values(SW_K).forEach(k => localStorage.removeItem(k)); localStorage.removeItem('mz_sw_sync'); localStorage.removeItem('mz_sw_sync_lig'); } catch (_) {} }
-// Mismo caso que en E*TRADE: un hash de cuenta caducado (o de una cuenta cerrada) da
-// el mismo error para siempre; se borra para volver a pedirlo en la próxima lectura.
-function swOlvidarCuenta() { try { localStorage.removeItem(SW_K.acct); localStorage.removeItem(SW_K.cache); } catch (_) {} }
-// vencido: refresh token de más de 7 días, o Schwab rechazó la renovación
-function swVencido() {
-  try {
-    if (localStorage.getItem(SW_K.muerto)) return true;
-    const c = swCreds(); return !!c && c.refts > 0 && Date.now() - c.refts > SW_REFRESH_DIAS * 86400000;
-  } catch (_) { return false; }
-}
-function swMarcarMuerto() { try { localStorage.setItem(SW_K.muerto, '1'); } catch (_) {} }
-let _swRenovando = null;
-// true: renovado · false: Schwab rechazó el refresh (login semanal caducado) · null: no se sabe
-function swRenovar(cr) {
-  if (!_swRenovando) {
-    _swRenovando = etProxy('/schwab/refresh', { refresh_token: cr.refresh }, ET_TOPE_MS)
-      .then(r => {
-        const d = r && r.status === 200 && r.data;
-        if (!d || typeof d.ok !== 'boolean') return null;
-        if (d.ok && d.token) { swGuardar(d); return true; }
-        return [400, 401, 403].includes(Number(d.status)) ? false : null;
-      }, () => null)
-      .finally(() => { _swRenovando = null; });
-  }
-  return _swRenovando;
-}
-async function swAccess() {
-  const c = swCreds(); if (!c) return null;
-  if (Date.now() < c.exp) return c.token;
-  const ok = await swRenovar(c);
-  if (ok === false) { swMarcarMuerto(); return null; }
-  const c2 = swCreds(); return c2 ? c2.token : null;
-}
-async function swLlamar(path, body, topeMs) {
-  const tok = await swAccess();
-  if (!tok) return { status: 401, data: { error: swVencido() ? 'login semanal de Schwab caducado' : 'Schwab sin sesión' } };
-  const llamar = (t) => etProxy(path, Object.assign({ token: t }, body || {}), topeMs);
-  let r = await llamar(tok);
-  if (r.status === 401) {
-    const c = swCreds(); const renovado = c ? await swRenovar(c) : false;
-    if (renovado === false) swMarcarMuerto();
-    const c2 = swCreds(); if (c2 && renovado) r = await llamar(c2.token);
-  }
-  return r;
-}
-function swRead(path, query) { return swLlamar('/schwab/read', { path, query: query || {} }, ET_TOPE_MS); }
-async function swPost(path, body) {                    // órdenes: sin tope (abortar un place = indeterminado)
-  try { return await swLlamar(path, body); }
-  catch (_) { throw new Error('No pude contactar el proxy (¿Funnel activo?).'); }
-}
-function swMensajeError(r) {
-  const d = r && r.data; if (!d || typeof d !== 'object') return null;
-  if (d.error) return String(d.error);
-  if (d.message) return String(d.message);
-  if (Array.isArray(d.errors) && d.errors.length) return d.errors.map(e => (e && (e.message || e.title || e.detail)) || JSON.stringify(e)).join(' · ');
-  return null;
-}
-// hash de la cuenta (las órdenes y saldos de Schwab usan el hash, no el número)
-async function swCuenta() {
-  try { const k = localStorage.getItem(SW_K.acct); if (k) return k; } catch (_) {}
-  const r = await swRead('/trader/v1/accounts/accountNumbers');
-  if (r.status === 401) throw new Error('La sesión de Schwab caducó. Reconecta en Cuentas → Schwab.');
-  const em = swMensajeError(r); if (em) throw new Error('Schwab: ' + em);
-  const arr = Array.isArray(r.data) ? r.data : [];
-  if (!arr.length || !arr[0].hashValue) throw new Error('Schwab no devolvió ninguna cuenta.');
-  const elegida = arr.length > 1 ? await elegirCuentaSchwab(arr) : arr[0];   // varias cuentas: el usuario elige (no la primera a ciegas)
-  if (!elegida) throw new Error('No elegiste cuenta de Schwab.');
-  try { localStorage.setItem(SW_K.acct, elegida.hashValue); localStorage.setItem(SW_K.num, String(elegida.accountNumber || '')); localStorage.removeItem(SW_K.cache); } catch (_) {}
-  return elegida.hashValue;
-}
-const mascaraCuenta = (num) => { num = String(num || ''); return num ? num.slice(0, 2) + '***' + num.slice(-3) : ''; };
-function elegirCuentaSchwab(cuentas) {
-  return new Promise((resolve) => {
-    // v65 rev2: el cuadro de OTRA llamada a swCuenta (Cuentas, la orden de Schwab, el Diario) se quita RESOLVIENDO su
-    // promesa con null («no elegiste»). Quitarlo sin más dejaba esa llamada esperando para siempre y, si era una
-    // sincronización, _swSyncEnVuelo no se liberaba: Schwab no volvía a sincronizar (timer, Diario, Cuentas ni
-    // «sincronizar») hasta recargar la app. La cuenta que se elija en el cuadro nuevo queda guardada para todos.
-    const prev = $('#modalSwCta');
-    if (prev) { const r = prev._resolver; prev.remove(); if (typeof r === 'function') r(null); }
-    const m = document.createElement('div'); m.className = 'modal'; m.id = 'modalSwCta'; m.style.zIndex = 60;
-    m._resolver = resolve;
-    m.innerHTML = `<div class="hoja">
-      <h3 style="margin:0 0 4px">¿Qué cuenta de Schwab usa la Mesa?</h3>
-      <div class="mut" style="margin-bottom:8px">Saldos, presupuesto y órdenes irán a la cuenta que elijas (puedes cambiarla en Cuentas).</div>
-      ${cuentas.map((c, i) => `<button class="btnsec" style="margin-top:6px;padding:12px" data-i="${i}">Cuenta ${esc(mascaraCuenta(c.accountNumber))}</button>`).join('')}
-      <button class="btnsec" style="margin-top:10px" data-i="-1">Cancelar</button>
-    </div>`;
-    m.addEventListener('click', (e) => {
-      const b = e.target.closest('button[data-i]'); if (!b) return;
-      const i = Number(b.getAttribute('data-i')); m.remove(); resolve(i >= 0 ? cuentas[i] : null);
-    });
-    document.body.appendChild(m);
-  });
-}
-async function swCambiarCuenta() {
-  try { localStorage.removeItem(SW_K.acct); localStorage.removeItem(SW_K.num); localStorage.removeItem(SW_K.cache); } catch (_) {}
-  try { await swCuenta(); toast('Cuenta de Schwab elegida'); } catch (e) { toast(String((e && e.message) || e)); }
-  ruta();
-}
-// Saldo en vivo de Schwab (caché 5 min). snapshot | {_expirado} | {_sinRed} | null
-async function schwabSaldo(forzar) {
-  const cr = swCreds(); if (!cr) return null;
-  if (swVencido()) return { _expirado: true };
-  if (!forzar) { try { const c = JSON.parse(localStorage.getItem(SW_K.cache) || 'null'); if (c && Date.now() - c._ts < 300000) return c.snap; } catch (_) {} }
-  try {
-    const hash = await swCuenta();
-    const r = await swRead(`/trader/v1/accounts/${encodeURIComponent(hash)}`);
-    if (r.status === 401) return { _expirado: true };
-    if (swMensajeError(r)) return null;
-    const sa = (r.data || {}).securitiesAccount || {}; const bal = sa.currentBalances || {}; const ini = sa.initialBalances || {};
-    let num = ''; try { num = localStorage.getItem(SW_K.num) || ''; } catch (_) {}
-    const snap = {
-      broker: 'schwab', numero_mascara: num ? num.slice(0, 2) + '***' + num.slice(-3) : '',
-      saldo_neto: num2(bal.liquidationValue) ?? num2(ini.liquidationValue),
-      efectivo: num2(bal.cashBalance) ?? num2(bal.availableFunds),
-      poder_compra: num2(bal.buyingPower) ?? num2(bal.availableFunds) ?? num2(bal.cashAvailableForTrading),
-      origen: 'dispositivo', capturado_at: new Date().toISOString(), _vivo: true,
-    };
-    try { localStorage.setItem(SW_K.cache, JSON.stringify({ _ts: Date.now(), snap })); } catch (_) {}
-    etradeGuardarSnapshot(snap);   // upsert por (user_id, broker): vale para cualquier bróker
-    return snap;
-  } catch (e) {
-    if (/caducó|sin sesión/i.test(String(e && e.message))) return { _expirado: true };
-    return { _sinRed: true };
-  }
-}
-async function conectarSchwab() {
-  if (!PROXY_URL) { toast('Falta configurar el proxy'); return; }
-  let w = null;
-  try {
-    w = window.open('', '_blank');
-    if (w) { w.opener = null; try { w.document.write('<p style="font-family:-apple-system,system-ui;padding:28px;color:#555">Conectando con Charles Schwab…</p>'); } catch (_) {} }
-  } catch (_) { w = null; }
-  const cerrarVacia = () => { if (w) { try { w.close(); } catch (_) {} } };
-  toast('Preparando login de Schwab…');
-  let r;
-  try { r = await etProxy('/schwab/login/start', {}, ET_TOPE_MS); }
-  catch (_) { cerrarVacia(); toast('No pude contactar el proxy (¿Funnel activo?)'); return; }
-  const d = r.data || {};
-  if (!d.authorize_url) { cerrarVacia(); toast('Schwab no disponible: ' + (d.error || 'error')); return; }
-  // el secreto de reclamo vive SOLO en este equipo: el código de 6 dígitos no sirve sin él
-  try { localStorage.setItem(SW_K.login, JSON.stringify({ state: d.state, claim_secret: d.claim_secret, ts: Date.now() })); } catch (_) {}
-  let abierta = false;
-  if (w && !w.closed) { try { w.location.href = d.authorize_url; abierta = true; } catch (_) {} }
-  modalCodigoSchwab(d.authorize_url, abierta);
-}
-function modalCodigoSchwab(url, abierta) {
-  const prev = $('#modalSw'); if (prev) prev.remove();
-  const m = document.createElement('div'); m.className = 'modal'; m.id = 'modalSw';
-  m.innerHTML = `<div class="hoja">
-    <h3 style="margin:0 0 6px">Conectar Charles Schwab</h3>
-    <div class="mut" style="font-size:12.5px;line-height:1.45">${abierta ? 'Se abrió Schwab en otra pestaña.' : 'Abre Schwab con el botón de abajo.'} Entra con tu cuenta de <b>brokerage</b> (no la de developer), autoriza tus cuentas y al final verás un <b>código de 6 dígitos</b>. Pégalo aquí:</div>
-    ${url ? `<div style="margin:8px 0 2px"><a class="btnsec" href="${esc(url)}" target="_blank" rel="noopener" style="display:inline-block;text-decoration:none;padding:7px 12px">Abrir Schwab ↗</a> <span class="mut" style="font-size:11.5px">${abierta ? '(si no se abrió sola)' : ''}</span></div>` : ''}
-    <label>Código de conexión</label>
-    <input id="swCod" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6 dígitos" style="text-align:center;letter-spacing:.2em;font-size:18px">
-    <div class="err" id="swErr"></div>
-    <div class="dos" style="margin-top:6px">
-      <button class="btnsec" onclick="MZ.swCancelar()">Cancelar</button>
-      <button class="pri" onclick="MZ.swEnviar()">Conectar</button></div>
-  </div>`;
-  document.body.appendChild(m);
-  setTimeout(() => { const i = $('#swCod'); if (i) i.focus(); }, 60);
-  // si el login terminó en ESTE navegador (Mac), la página de retorno ya dejó el token: cerrar solo
-  const t0 = Date.now();
-  const esperar = setInterval(() => {
-    if (!$('#modalSw') || Date.now() - t0 > 900000) { clearInterval(esperar); return; }
-    const c = swCreds();
-    if (c && c.refts > t0 - 5000) { clearInterval(esperar); m.remove(); toast('Schwab conectada ✓'); if (_ord && $('#modalOrden')) { if (typeof pintarAvisoBrokers === 'function') pintarAvisoBrokers(); cargarCadena(true); } else ruta(); }
-  }, 1500);
-}
-async function swCodigoEnviar() {
-  const cod = ($('#swCod').value || '').trim(); const err = $('#swErr');
-  if (!/^\d{6}$/.test(cod)) { err.textContent = 'Son 6 dígitos.'; return; }
-  err.textContent = 'Conectando…';
-  let login = null; try { login = JSON.parse(localStorage.getItem(SW_K.login) || 'null'); } catch (_) {}
-  if (!login || !login.claim_secret) { err.textContent = 'Este equipo no inició la conexión: pulsa «Conectar» aquí y vuelve a autorizar (el código solo vale en el equipo que abrió Schwab).'; return; }
-  let r; try { r = await etProxy('/schwab/login/claim', { handoff: cod, claim_secret: login.claim_secret }, ET_TOPE_MS); }
-  catch (_) { err.textContent = 'No pude contactar el proxy.'; return; }
-  const d = r.data || {};
-  if (!d.token) { err.textContent = d.error || 'Código inválido o caducado (vale 5 min).'; return; }
-  swGuardar(Object.assign({ nuevo_login: true }, d));
-  try { localStorage.removeItem(SW_K.acct); localStorage.removeItem(SW_K.num); localStorage.removeItem(SW_K_SYNC); localStorage.removeItem(SW_K_SYNC_LIG); localStorage.removeItem(SW_K.login); } catch (_) {}
-  const m = $('#modalSw'); if (m) m.remove();
-  toast('Schwab conectada ✓');
-  if (_ord && $('#modalOrden')) { if (typeof pintarAvisoBrokers === 'function') pintarAvisoBrokers(); cargarCadena(true); return; }   // rev70: la franja se va ya
-  ruta();
-}
-// símbolo OSI de Schwab: «SPY   260914C00769000» (subyacente a 6, yymmdd, C/P, strike×1000)
+// símbolo OSI de una opción: «SPY   260914C00769000» (subyacente a 6 con espacios, yymmdd, C/P, strike×1000).
+// v83: Schwab salió de la app; queda para la clave de posiciones_broker (escribirFotoDispositivo) y para leer el libro.
 function osiDe(sym, exp, strike, lado) {
   const [y, m, d] = String(exp).split('-');
   const k = Math.round(Number(strike) * 1000);
   return String(sym).toUpperCase().padEnd(6, ' ') + y.slice(2) + m + d + (lado === 'PUT' ? 'P' : 'C') + String(k).padStart(8, '0');
 }
 function desOsi(osi) {
-  // relleno con espacios (OCC/Schwab) o con guiones (osiKey de E*TRADE: «NVDA--260928C00235000», v56)
+  // relleno con espacios (OCC) o con guiones (osiKey de E*TRADE: «NVDA--260928C00235000», v56)
   const m = /^([A-Z.$]{1,6})[\s-]*(\d{2})(\d{2})(\d{2})([CP])(\d{8})$/.exec(String(osi || '').trim().toUpperCase());
   if (!m) return null;
   return { symbol: m[1], expiracion: `20${m[2]}-${m[3]}-${m[4]}`, strike: Number(m[6]) / 1000, direccion: m[5] === 'P' ? 'PUT' : 'CALL' };
 }
-// Orden en el formato del Trader API de Schwab (una pierna). Precios como texto
-// con 2 decimales (así los espera Schwab); el trailing stop en % sobre el MARK.
-function construirOrdenSchwab(f) {
-  const n = (v) => { const x = Number(v); return Number.isFinite(x) ? x : null; };
-  const esEq = f.tipo === 'EQ', venta = f.accion === 'venta';
-  const sym = String(f.symbol || '').trim().toUpperCase();
-  const o = { orderType: f.priceType === 'TRAILING_STOP_PRCT' ? 'TRAILING_STOP' : f.priceType, session: 'NORMAL',
-    duration: f.orderTerm === 'GTC' ? 'GOOD_TILL_CANCEL' : 'DAY', orderStrategyType: 'SINGLE' };
-  if (!esEq) o.complexOrderStrategyType = 'NONE';
-  if (f.priceType === 'LIMIT') o.price = n(f.limitPrice).toFixed(2);
-  if (f.priceType === 'STOP') o.stopPrice = n(f.stopPrice).toFixed(2);
-  if (f.priceType === 'STOP_LIMIT') { o.stopPrice = n(f.stopPrice).toFixed(2); o.price = n(f.limitPrice).toFixed(2); }
-  if (f.priceType === 'TRAILING_STOP_PRCT') { o.stopPriceLinkBasis = 'MARK'; o.stopPriceLinkType = 'PERCENT'; o.stopPriceOffset = n(f.offsetValue); }
-  o.orderLegCollection = [{ instruction: esEq ? (venta ? 'SELL' : 'BUY') : (venta ? 'SELL_TO_CLOSE' : 'BUY_TO_OPEN'), quantity: Math.floor(Number(f.cantidad)),
-    instrument: esEq ? { symbol: sym, assetType: 'EQUITY' } : { symbol: osiDe(sym, f.expiracion, f.strike, f.tipo), assetType: 'OPTION' } }];
-  return o;
-}
-// Fila de `ordenes` para una orden de Schwab, con las MISMAS columnas que E*TRADE
-// (accion en el vocabulario de la Mesa: BUY_OPEN/SELL_CLOSE) para que el resto
-// de la app (GTC automático, sincronización, tarjetas) no distinga brókeres.
-function filaOrdenSchwab(f, orden, extra) {
-  const leg = orden.orderLegCollection[0];
-  const esEq = leg.instrument.assetType === 'EQUITY';
-  const compra = leg.instruction === 'BUY_TO_OPEN' || leg.instruction === 'BUY';
-  return Object.assign({
-    broker: 'schwab', client_order_id: f.clientOrderId || clientOrderIdNuevo(), symbol: String(f.symbol || '').trim().toUpperCase(),
-    security_type: esEq ? 'EQ' : 'OPTN', direccion: esEq ? null : (f.tipo === 'PUT' ? 'PUT' : 'CALL'),
-    strike: esEq ? null : Number(f.strike), expiracion: esEq ? null : (f.expiracion || null),
-    accion: compra ? (esEq ? 'BUY' : 'BUY_OPEN') : (esEq ? 'SELL' : 'SELL_CLOSE'),
-    cantidad: leg.quantity, price_type: f.priceType,
-    limit_price: orden.price != null ? Number(orden.price) : null,
-    stop_price: orden.stopPrice != null ? Number(orden.stopPrice) : null,
-    offset_value: orden.stopPriceOffset != null ? Number(orden.stopPriceOffset) : null,
-    order_term: orden.duration === 'GOOD_TILL_CANCEL' ? 'GOOD_UNTIL_CANCEL' : 'GOOD_FOR_DAY',
-  }, extra || {});
-}
-// Datos de mercado de Schwab → misma forma que los de E*TRADE (cadena/cotización/vencimientos)
-function parsearCotizacionSchwab(resp, sym) {
-  const d = (resp && resp.data) || {};
-  const k = String(sym || '').trim().toUpperCase();   // v79: la clave es el símbolo PEDIDO («$SPX» para SPX/SPXW)
-  const info = d[k] || d[k.replace(/^\$/, '')] || Object.values(d).find(v => v && typeof v === 'object' && v.quote) || {};
-  const q = info.quote || {};
-  return { last: num2(q.lastPrice) ?? num2(q.mark), bid: num2(q.bidPrice), ask: num2(q.askPrice),
-    estado: info.quote ? (info.realtime === false ? 'DELAYED' : 'REALTIME') : '' };
-}
-// v79 (spec81): con `raiz` SPX o SPXW y la lista de «$SPX» trayendo optionRoots, quedan solo los vencimientos de ESA raíz
-// (SPX = mensuales AM; SPXW = diarias/semanales PM): el formulario arma el OSI con su símbolo y un vencimiento de la otra
-// raíz daría un contrato que no existe. Sin optionRoots en la respuesta, o con otro ticker, la lista sale entera.
-function parsearVencimientosSchwab(resp, raiz) {
-  const d = (resp && resp.data) || {};
-  const R = String(raiz || '').trim().toUpperCase();
-  const lista = (d.expirationList || []);
-  const filtrar = R && INDICES_VIVO.includes(normSimboloSenal(R)) && lista.some(e => e && e.optionRoots);
-  return lista.filter(e => !filtrar || String(e.optionRoots || '').toUpperCase().split(/[\s,]+/).includes(R))
-    .map(e => ({ ymd: String(e.expirationDate || '').slice(0, 10),
-    tipo: String(e.expirationType || '') === 'W' ? 'WEEKLY' : String(e.expirationType || ''), dte: e.daysToExpiration }))
-    .filter(v => /^\d{4}-\d{2}-\d{2}$/.test(v.ymd));
-}
-// v79 (spec81): PURA · el subyacente con el que se piden a Schwab la cotización, los vencimientos y la cadena: SPX y SPXW
-// son el índice «$SPX» (con «SPX»/«SPXW» a secas Schwab no da la cadena del índice); el resto, su símbolo.
-function subyacenteSchwab(sym) { return simboloAccionBroker(normSimboloSenal(sym), 'schwab'); }
-// v79 (spec81): PURA · la raíz de un contrato de la cadena de Schwab: optionRoot, o el OSI («SPXW  261218C06060000» → SPXW).
-function raizContratoSchwab(c) {
-  if (!c) return '';
-  const r = String(c.optionRoot || '').trim().toUpperCase();
-  if (r) return r;
-  const o = desOsi(c.symbol); return o ? o.symbol : '';
-}
-// v79 (spec81): con `raiz`, de cada strike se toma el contrato de ESA raíz: la cadena de «$SPX» trae el tercer viernes SPX (AM)
-// y SPXW (PM) en el mismo strike, y antes se tomaba el primero. Para SPX/SPXW sin contrato de su raíz el strike queda vacío
-// (no se muestran precios de otro contrato); para otro ticker sin coincidencia, el primero (como antes).
-// v79 (rev): `otraRaiz` = las raíces del MISMO subyacente que traía la cadena y se dejaron fuera (SPXW para un «SPX» en una
-// diaria): pintarCadena lo dice y ofrece cambiar el símbolo.
-function parsearCadenaSchwab(resp, raiz) {
-  const d = (resp && resp.data) || {};
-  const filas = {}; let exp = null; const otras = new Set();
-  const R = String(raiz || '').trim().toUpperCase(), indice = !!R && INDICES_VIVO.includes(normSimboloSenal(R));
-  const lado = (mapa, campo) => {
-    for (const [k, strikes] of Object.entries(mapa || {})) {
-      if (!exp) exp = String(k).split(':')[0];
-      for (const [kt, arr] of Object.entries(strikes || {})) {
-        const cs = (Array.isArray(arr) ? arr : [arr]).filter(Boolean);
-        const c = !R ? cs[0] : (cs.find(x => raizContratoSchwab(x) === R) || (indice ? null : cs[0]));
-        if (!c) { cs.forEach(x => { const r = raizContratoSchwab(x); if (/^[A-Z]{1,6}$/.test(r) && r !== R && normSimboloSenal(r) === normSimboloSenal(R)) otras.add(r); }); continue; }
-        const st = Number(kt); if (!Number.isFinite(st)) continue;
-        const f = filas[st] || (filas[st] = { strike: st, call: null, put: null });
-        const dl = num2(c.delta);
-        f[campo] = { simbolo: c.symbol, strike: st, bid: num2(c.bid), ask: num2(c.ask), last: num2(c.last), vol: num2(c.totalVolume), oi: num2(c.openInterest),
-          delta: (dl != null && Math.abs(dl) <= 1) ? dl : null, itm: !!c.inTheMoney };
-      }
-    }
-  };
-  lado(d.callExpDateMap, 'call'); lado(d.putExpDateMap, 'put');
-  return { filas: Object.values(filas).sort((a, b) => a.strike - b.strike), estado: d.isDelayed === true ? 'DELAYED' : (d.status ? 'REALTIME' : ''), near: num2(d.underlyingPrice), exp, otraRaiz: [...otras] };
-}
-// Brókeres desde los que se puede operar en ESTE equipo (sesión viva)
+// Brókeres desde los que se puede operar en ESTE equipo (sesión viva). v83: solo E*TRADE (Schwab salió de la app; un
+// token viejo de Schwab guardado en el equipo ya no se lee).
 function brokersOperables() {
   const out = [];
   if (etCreds() && !etDiaVencido()) out.push('etrade');
-  if (swCreds() && !swVencido()) out.push('schwab');
   return out;
 }
-function subtituloBroker(b) {
-  return b === 'schwab' ? 'Schwab no da vista previa: la revisas aquí y entra a tu cuenta al tocar «Enviar».'
-    : 'Primero la vista previa de E*TRADE; nada se envía sin tu toque.';
-}
-function textoBotonPreview(b) { return b === 'schwab' ? 'Revisar orden' : 'Vista previa en E*TRADE'; }
+function subtituloBroker(b) { return 'Primero la vista previa de E*TRADE; nada se envía sin tu toque.'; }
+function textoBotonPreview(b) { return 'Vista previa en E*TRADE'; }
 
 function etradeLineaHistorial(s) {
   if (!s || s.estado === 'sin') return '';
@@ -6344,257 +6050,6 @@ async function etSyncAhora() {
   try { localStorage.removeItem(ET_K.sync); } catch (_) {}
   toast('Sincronizando E*TRADE…');
   await etradeSincronizar(true);
-  ruta();
-}
-
-
-// ---------- Historial Schwab: órdenes llenas → ejecuciones → round-trips → Supabase ----------
-// Mismo camino que E*TRADE (token en ESTE dispositivo, round-trips en broker_trades
-// con RLS) y el mismo método que la mesa local (SchwabBroker.fills): órdenes con
-// status FILLED de opciones, precio/hora reales de cada ejecución si vienen
-// (orderActivityCollection.executionLegs), si no los campos de la orden.
-// Schwab acota el rango por consulta: se pide en tramos de 60 días hacia atrás.
-const SW_DIAS_HIST = 180, SW_TRAMO_DIAS = 60;
-const SW_K_SYNC = 'mz_sw_sync';
-// v65 rev: la pasada LIGERA de Schwab (como la de E*TRADE: en sesión, entre dos completas, solo al libro): un solo tramo
-// de los últimos SW_DIAS_LIGERA días en lugar de 3 de 60 con maxResults 3000. Su hora y su resultado, en su clave.
-const SW_K_SYNC_LIG = 'mz_sw_sync_lig';
-const SW_DIAS_LIGERA = 4;
-
-function fillsDeOrdenesSchwab(ordenes) {
-  const out = [];
-  for (const o of (Array.isArray(ordenes) ? ordenes : [])) {
-    if (!o || String(o.status || '').toUpperCase() !== 'FILLED') continue;
-    const leg = ((o.orderLegCollection || [])[0]) || {}; const inst = leg.instrument || {};
-    if (String(inst.assetType || '').toUpperCase() !== 'OPTION') continue;
-    const d = desOsi(inst.symbol); if (!d) continue;
-    const side = /BUY/.test(String(leg.instruction || '').toUpperCase()) ? 'BUY' : 'SELL';
-    const partes = [];
-    for (const act of (o.orderActivityCollection || [])) for (const el of ((act && act.executionLegs) || [])) {
-      const q = Number(el.quantity) || 0, px = Number(el.price);
-      if (q > 0 && Number.isFinite(px)) partes.push({ qty: q, price: px, ts: el.time || o.closeTime || o.enteredTime });
-    }
-    if (!partes.length) {
-      const q = Number(o.filledQuantity) || 0, px = Number(o.price);
-      if (q > 0 && Number.isFinite(px)) partes.push({ qty: q, price: px, ts: o.closeTime || o.enteredTime });
-    }
-    partes.forEach((pt, i) => {
-      const t = new Date(pt.ts || 0); if (Number.isNaN(t.getTime())) return;
-      out.push({ osi: String(inst.symbol).trim(), symbol: d.symbol, expiracion: d.expiracion, direccion: d.direccion, strike: d.strike,
-        side, qty: pt.qty, price: pt.price, ts: t.toISOString(), fee: 0, id: `${o.orderId}${partes.length > 1 ? '.' + i : ''}` });
-    });
-  }
-  return out;
-}
-// Ejecuciones {osi, symbol, expiracion, direccion, strike, side, qty, price, ts, fee, id}
-// → round-trips FIFO por contrato (el mismo criterio que E*TRADE, tasty y moomoo).
-// Schwab no manda comisiones en las órdenes: fees = 0 (moomoo sí las da desde el worker 0.1.15, por orden: ver BROKERS_CON_COMISION).
-// A2 (v50): un contrato que VENCE sin venderse no genera ninguna orden en Schwab, así
-// que su pérdida no existía en ningún sitio y la utilidad salía INFLADA (en E*TRADE sí
-// se cubre: el tipo 'Option Expired' entra como venta a 0). Aquí, terminado el FIFO,
-// todo lote comprado cuya expiración YA PASÓ y no tiene venta se cierra a 0 el día de
-// su vencimiento: pérdida total. Un contrato que vence HOY sigue vivo hasta las 16:00 ET
-// y no se toca. `hoy` (YYYY-MM-DD en NY) se puede pasar para probarlo.
-function emparejarFillsSchwab(fills, hoy) {
-  const orden = (fills || []).slice().sort((a, b) => (a.ts < b.ts ? -1 : a.ts > b.ts ? 1
-    : (a.side === 'BUY' && b.side !== 'BUY') ? -1 : (a.side !== 'BUY' && b.side === 'BUY') ? 1 : String(a.id).localeCompare(String(b.id))));
-  const abiertos = {}, salidas = [], huerfanas = [];
-  for (const f of orden) {
-    if (f.side === 'BUY') { (abiertos[f.osi] = abiertos[f.osi] || []).push({ qty: f.qty, precio: f.price, ts: f.ts, fee: f.fee || 0, id: f.id }); continue; }
-    let rest = f.qty; const cola = abiertos[f.osi] || [];
-    while (rest > 0 && cola.length) {
-      const ap = cola[0], usa = Math.min(rest, ap.qty);
-      const feeAp = ap.fee * (ap.qty ? usa / ap.qty : 1), feeCi = (f.fee || 0) * (f.qty ? usa / f.qty : 1);
-      salidas.push({ broker: 'schwab', symbol: f.symbol, osi: f.osi, direccion: f.direccion, strike: f.strike, expiracion: f.expiracion,
-        contratos: usa, prima_fill: ap.precio, prima_salida: f.price, abierta_at: ap.ts, cerrada_at: f.ts,
-        resultado_usd: Math.round(((f.price - ap.precio) * usa * 100 - feeAp - feeCi) * 100) / 100,
-        fees: Math.round((feeAp + feeCi) * 100) / 100,
-        clave_ext: `${f.osi}#${ap.id}>${f.id}#${usa}`,
-        raw: { abre: ap.id, cierra: f.id } });
-      ap.qty -= usa; ap.fee -= feeAp; rest -= usa;
-      if (ap.qty <= 1e-9) cola.shift();
-    }
-    if (rest > 1e-9) huerfanas.push({ broker: 'schwab', symbol: f.symbol, osi: f.osi, direccion: f.direccion,
-      strike: f.strike, expiracion: f.expiracion, contratos: Math.round(rest * 10000) / 10000,
-      prima_salida: f.price, cerrada_at: f.ts, id: f.id });
-  }
-  // A2: lo que quedó comprado y ya venció = pérdida total el día del vencimiento.
-  const hoyY = String(hoy || hoyNY()).slice(0, 10);
-  const expiradas = [];
-  for (const osi of Object.keys(abiertos)) {
-    for (const ap of abiertos[osi]) {
-      if (!(ap.qty > 1e-9)) continue;
-      const d = desOsi(osi); const exp = d && d.expiracion;
-      // v65 rev6: a las 16:30 ET del día de la expiración con su horario de NY (instanteVencimiento: 20:30Z en verano,
-      // 21:30Z en invierno), no a las 20:00Z (15:00 ET en invierno); la clave_ext no lleva la hora y no cambia
-      const ts = instanteVencimiento(exp);
-      if (!ts || !/^\d{4}-\d{2}-\d{2}$/.test(hoyY) || !(exp < hoyY)) continue;   // sin expiración (válida) o aún viva: no se juzga
-      const fila = { broker: 'schwab', symbol: d.symbol, osi, direccion: d.direccion, strike: d.strike, expiracion: exp,
-        contratos: ap.qty, prima_fill: ap.precio, prima_salida: 0, abierta_at: ap.ts, cerrada_at: ts,
-        resultado_usd: Math.round((-ap.precio * ap.qty * 100 - (ap.fee || 0)) * 100) / 100,
-        fees: Math.round((ap.fee || 0) * 100) / 100,
-        // La clave NO lleva la cantidad: un lote solo vence una vez. Con la cantidad
-        // dentro, el mismo lote daba «…#3» en una pasada (si la venta aún no se veía) y
-        // «…#2» en otra, y el upsert dejaba en la base la pérdida total Y el round-trip
-        // real: la utilidad bajaba dos veces.
-        clave_ext: `${osi}#${ap.id}>venc${exp}`,
-        raw: { abre: ap.id, cierra: 'vencimiento', nota: 'venció sin venderse (A2): pérdida total PRESUNTA' } };
-      salidas.push(fila); expiradas.push(fila);
-    }
-  }
-  salidas.huerfanas = huerfanas;
-  salidas.expiradas = expiradas;
-  return salidas;
-}
-// A2: la fila de vencimiento es una INFERENCIA (Schwab no genera ninguna orden cuando
-// algo vence), y una inferencia no puede quedarse escrita para siempre: si mañana
-// aparece la venta que faltaba, ese lote ya no venció. De cada pasada se borran las
-// vencidas que ya NO se deducen, pero solo de los contratos que esta pasada SÍ leyó
-// (si un tramo antiguo falla, lo que no se pudo recalcular no se toca). PURA.
-function vencidasASobrar(filas, deseadas, osis) {
-  const quiero = new Set(deseadas || []);
-  const leidos = new Set(osis || []);
-  return (filas || []).map(f => (f && typeof f.clave_ext === 'string') ? f.clave_ext : '')
-    .filter(k => k && k.includes('>venc') && leidos.has(k.split('#')[0]) && !quiero.has(k));
-}
-// Órdenes de Schwab en tramos de 60 días hacia atrás (hasta `dias`). Si un tramo
-// antiguo falla (Schwab limita la antigüedad), se conserva lo ya traído.
-// v65 rev: el tramo nunca es más largo que lo pedido: la pasada ligera (4 días) es UNA consulta de 4 días, no de 60.
-async function schwabOrdenesHistoricas(hash, dias) {
-  const iso = (d) => d.toISOString().replace(/\.\d{3}Z$/, '.000Z');
-  const tramo = Math.min(SW_TRAMO_DIAS, dias);
-  const ordenes = []; let hasta = new Date(), cubiertos = 0;
-  while (cubiertos < dias) {
-    const desde = new Date(hasta.getTime() - tramo * 86400000);
-    const r = await swLlamar('/schwab/ordenes', { hash, query: { fromEnteredTime: iso(desde), toEnteredTime: iso(hasta), maxResults: 3000 } }, ET_TOPE_MS);
-    if (r.status === 401) return { expirado: true, ordenes, dias: cubiertos };
-    const em = swMensajeError(r);
-    if (em || r.status >= 400 || !Array.isArray(r.data)) {
-      if (!cubiertos) return { error: em || ('HTTP ' + r.status), ordenes, dias: 0 };
-      break;
-    }
-    ordenes.push(...r.data);
-    hasta = desde; cubiertos += tramo;
-  }
-  return { expirado: false, ordenes, dias: Math.min(cubiertos, dias) };
-}
-let _swSyncEnVuelo = null;
-function schwabSincronizar(forzar) {
-  if (_swSyncEnVuelo) return _swSyncEnVuelo;
-  _swSyncEnVuelo = schwabSincronizarImpl(forzar).finally(() => { _swSyncEnVuelo = null; });
-  return _swSyncEnVuelo;
-}
-// v65 rev · la pasada LIGERA de Schwab (ver etradeSincronizarLigera): un tramo de SW_DIAS_LIGERA días y SOLO al libro;
-// ni el select de vencidas, ni su limpieza, ni el upsert de round-trips (eso lo rehace la completa a los 10 min). Solo con
-// la cuenta YA guardada en este equipo: pedirla aquí podría abrir el cuadro de elegir cuenta desde un timer de fondo (si
-// no está, es que la completa no pudo: que lo intente ella a los 10 min).
-async function schwabSincronizarLigera(prev, uid, ses) {
-  const guardado = resumenSyncGuardado(prev);
-  let hash = null;
-  try { hash = localStorage.getItem(SW_K.acct); } catch (_) {}
-  if (!uid || !hash) return guardado;
-  const marcar = (reg) => {
-    reg.ts = Date.now(); reg.ses = ses;
-    try { localStorage.setItem(SW_K_SYNC_LIG, JSON.stringify(reg)); } catch (_) {}
-    if (reg.estado === 'ok' && !reg.fills_err && SW_K.ok) { try { localStorage.setItem(SW_K.ok, String(reg.ts)); } catch (_) {} }   // v68 A
-    if (reg.estado !== 'ok' || reg.fills > 0 || reg.fills_err) { try { etProxy('/diag', { que: 'schwab_sync_ligera', uid: true, ...reg }).catch(() => {}); } catch (_) {} }   // solo contadores, jamás tokens
-    return reg;
-  };
-  try {
-    const res = await schwabOrdenesHistoricas(hash, SW_DIAS_LIGERA);
-    if (res.expirado) { marcar({ estado: 'expirado' }); return { estado: 'expirado', cambio: false }; }
-    if (res.error) { marcar({ estado: 'error', detalle: String(res.error).slice(0, 80) }); return guardado; }
-    let libro;
-    try { libro = await guardarFills(fillsDeOrdenesSchwabLibro(res.ordenes), uid); } catch (e) { libro = { nuevos: 0, error: String((e && e.message) || e).slice(0, 90) }; }
-    if (libro.nuevos > 0) libroInvalidar();
-    marcar({ estado: 'ok', ordenes: res.ordenes.length, fills: libro.nuevos, fills_err: libro.error });
-    return { ...guardado, cambio: libro.nuevos > 0 };
-  } catch (e) {
-    if (/caducó|sin sesión/i.test(String(e && e.message))) { marcar({ estado: 'expirado' }); return { estado: 'expirado', cambio: false }; }
-    marcar({ estado: 'error', detalle: String((e && e.message) || 'fallo').slice(0, 80) });
-    return guardado;
-  }
-}
-async function schwabSincronizarImpl(forzar) {
-  if (!swCreds()) return { estado: 'sin' };
-  if (swVencido()) return { estado: 'expirado', cambio: false };
-  const P = pasadaSyncAhora(SW_K_SYNC, SW_K_SYNC_LIG, forzar);   // v65 rev: el mismo criterio que E*TRADE
-  if (P.tipo === 'guardada') return resumenSyncGuardado(P.prev);
-  const uid = sesionActiva && sesionActiva.user && sesionActiva.user.id;
-  if (P.tipo === 'ligera') return schwabSincronizarLigera(P.prev, uid, P.ses);
-  const fin = (resumen) => {
-    resumen.ts = Date.now();
-    try { localStorage.setItem(SW_K_SYNC, JSON.stringify({ ts: resumen.ts, resumen, ses: P.ses })); } catch (_) {}
-    if (resumen.estado === 'ok' && !resumen.fills_err && SW_K.ok) { try { localStorage.setItem(SW_K.ok, String(resumen.ts)); } catch (_) {} }   // v68 A · rev70: y escribió el libro
-    try { etProxy('/diag', { que: 'schwab_sync', uid: !!uid, ...resumen }).catch(() => {}); } catch (_) {}   // solo contadores, jamás tokens
-    return resumen;
-  };
-  try {
-    const hash = await swCuenta();
-    const res = await schwabOrdenesHistoricas(hash, SW_DIAS_HIST);
-    if (res.expirado) return fin({ estado: 'expirado' });
-    if (res.error) return fin({ estado: 'error', detalle: String(res.error).slice(0, 80) });
-    const fills = fillsDeOrdenesSchwab(res.ordenes);
-    // v52: cada ejecución al LIBRO permanente (fills, 0015) antes de emparejar; ver E*TRADE.
-    let libro = { nuevos: 0, error: null };
-    if (uid) { try { libro = await guardarFills(fillsDeOrdenesSchwabLibro(res.ordenes), uid); } catch (e) { libro = { nuevos: 0, error: String((e && e.message) || e).slice(0, 90) }; } }
-    if (libro.nuevos > 0) libroInvalidar();
-    const rts = emparejarFillsSchwab(fills);
-    const vencidas = (rts.expiradas || []).length, huerfanas = (rts.huerfanas || []).length;
-    // Autolimpieza de las vencidas que ya no se deducen (apareció su venta): sin esto
-    // la pérdida total quedaba escrita para siempre y desde la app no hay forma de
-    // borrarla. Va ANTES del upsert, igual que la de E*TRADE.
-    let limpiadas = 0;
-    if (uid) {
-      try {
-        const osis = [...new Set(fills.map(f => f.osi))];
-        if (osis.length) {
-          const prevV = await sb.from('broker_trades').select('clave_ext').eq('broker', 'schwab').like('clave_ext', '%>venc%');
-          const sobran = vencidasASobrar((prevV && prevV.data) || [], (rts.expiradas || []).map(r => r.clave_ext), osis);
-          if (sobran.length) {
-            const { error: eDel } = await sb.from('broker_trades').delete().eq('broker', 'schwab').in('clave_ext', sobran);
-            if (!eDel) limpiadas = sobran.length;
-          }
-        }
-      } catch (_) {}
-    }
-    let nuevos = 0;
-    if (rts.length && uid) {
-      const { error, data } = await sb.from('broker_trades')
-        .upsert(rts.map(r => ({ ...r, user_id: uid })), { onConflict: 'user_id,broker,clave_ext', ignoreDuplicates: true }).select('id');
-      if (error) return fin({ estado: 'error', detalle: String(error.message || error).slice(0, 80) });
-      nuevos = (data || []).length;
-    }
-    const llenas = res.ordenes.filter(o => o && String(o.status || '').toUpperCase() === 'FILLED').length;
-    const resumen = fin({ estado: 'ok', ordenes: llenas, ejecuciones: fills.length, rts: rts.length, nuevos, dias: res.dias, vencidas, huerfanas, limpiadas, fills: libro.nuevos, fills_err: libro.error });
-    return { ...resumen, cambio: nuevos > 0 || limpiadas > 0 || libro.nuevos > 0 };
-  } catch (e) {
-    if (/caducó|sin sesión/i.test(String(e && e.message))) return fin({ estado: 'expirado' });
-    return fin({ estado: 'error', detalle: String((e && e.message) || 'fallo').slice(0, 80) });
-  }
-}
-function schwabLineaHistorial(s) {
-  if (!s || s.estado === 'sin') return '';
-  const sync = ` · <a href="#" onclick="MZ.swSync();return false" style="color:var(--oro)">sincronizar</a>`;
-  if (s.estado === 'expirado' || (s.lig && s.lig.estado === 'expirado')) return 'historial: login semanal de Schwab caducado — reconecta';   // v65 rev: ver etradeLineaHistorial
-  const lg = lineaPasadaLigera(s.lig, SW_DIAS_LIGERA);
-  if (s.estado === 'error') return 'historial: no pude sincronizar' + (s.detalle ? ' (' + esc(s.detalle) + ')' : '') + lg + sync;
-  if (s.estado === 'sincronizando') return 'historial: sincronizando…';
-  const hace = s.ts ? haceCuanto(new Date(s.ts).toISOString()).txt : '';
-  // «presunta»: Schwab no emite ninguna orden al vencer, así que la pérdida se deduce
-  // de una ausencia. Si algo venció DENTRO del dinero se ejerció solo y no es pérdida.
-  const venc = Number(s.vencidas) > 0 ? ` · ${s.vencidas} vencida${s.vencidas > 1 ? 's' : ''} sin venta (presunta pérdida total, ya cuenta; si venció dentro del dinero, dímelo)` : '';
-  const limp = Number(s.limpiadas) > 0 ? ` · ${s.limpiadas} vencida${s.limpiadas > 1 ? 's' : ''} corregida${s.limpiadas > 1 ? 's' : ''} (apareció su venta)` : '';
-  const hu = Number(s.huerfanas) > 0 ? ` · ${s.huerfanas} venta${s.huerfanas > 1 ? 's' : ''} sin su compra en la ventana leída` : '';
-  const lb = Number(s.fills) > 0 ? ` · ${s.fills} ejecuciones nuevas en el libro` : '';
-  const lbe = s.fills_err ? ` · <span style="color:var(--oro)">libro de fills: ${esc(s.fills_err)}</span>` : '';
-  const nEj = s.ejecuciones != null ? s.ejecuciones : s.fills;   // v52: `fills` pasó a ser lo escrito en el libro; el conteo va en `ejecuciones`
-  return `historial ${s.dias ? s.dias + ' d' : ''}: ${s.ordenes} órdenes llenas · ${nEj} ejecuciones de opciones · ${s.rts} round-trips${s.nuevos ? ' · ' + s.nuevos + ' nuevos' : ''}${venc}${limp}${hu}${lb}${lbe}${hace ? ' · ' + hace : ''}${lg}${sync} · <a href="#" onclick="MZ.cuentasVista('diario');return false" style="color:var(--oro)">verlas en el Diario</a>`;
-}
-async function swSyncAhora() {
-  try { localStorage.removeItem(SW_K_SYNC); } catch (_) {}
-  toast('Sincronizando Schwab…');
-  await schwabSincronizar(true);
   ruta();
 }
 
@@ -6630,9 +6085,10 @@ const CART_MIN_FORZAR_MS = 3000;      // «Volver a preguntar» es un toque suyo
 // proxy) | error (el bróker contestó mal) | sin_red (no se pudo ni preguntar) | sin (sin sesión aquí).
 // v55: moomoo entra como segundo bróker del WORKER (C4: foto en posiciones_broker, origen worker).
 // CART_BROKERS es el orden de la cartera; BROKERS_WORKER los que se leen de la foto del worker.
-const CART_BROKERS = ['etrade', 'schwab', 'tasty', 'moomoo'];
+// v83: sin Schwab (salió de la app); una caché vieja (CART_K) con su clave se ignora al leerla (carteraDesdeCache).
+const CART_BROKERS = ['etrade', 'tasty', 'moomoo'];
 const BROKERS_WORKER = ['tasty', 'moomoo'];
-const _cart = { etrade: null, schwab: null, tasty: null, moomoo: null, enVuelo: {}, firma: '', releer: {} };   // releer[b]: Realtime pidió releer esa foto (v56)   // v52: tasty = la foto del worker (posiciones_broker); v55: moomoo igual
+const _cart = { etrade: null, tasty: null, moomoo: null, enVuelo: {}, firma: '', releer: {} };   // releer[b]: Realtime pidió releer esa foto (v56)   // v52: tasty = la foto del worker (posiciones_broker); v55: moomoo igual
 
 // ¿Mercado abierto ahora? Manda el latido FRESCO del worker; sin él, el reloj de
 // NY (9:30–16:00, lunes a viernes; sin calendario de festivos).
@@ -6770,59 +6226,6 @@ function normalizarPosEtrade(resp) {
   items.forEach(it => { it.clave = claveCartera(it); });
   return { broker: 'etrade', items: items.filter(it => it.clave), otros, truncada };
 }
-// Normaliza la cartera de Schwab (/trader/v1/accounts/{hash} con fields=positions).
-// El path es el MISMO del saldo, así que la lista blanca del proxy ya lo cubre.
-// longOpenProfitLoss es la ganancia DESDE LA APERTURA (la que le importa a Andrés);
-// currentDayProfitLoss es solo la del día y se guarda aparte.
-function normalizarPosSchwab(resp) {
-  const n = (v) => { if (v == null || v === '') return null; const x = Number(v); return Number.isFinite(x) ? x : null; };
-  const sa = (resp && resp.securitiesAccount) || {};
-  const ps = Array.isArray(sa.positions) ? sa.positions : [];
-  const items = [], otros = { acciones: 0, efectivo: 0, vendidas: 0, ilegibles: 0, otros: 0 };
-  for (const p of ps) {
-    const inst = (p && p.instrument) || {};
-    const tipo = String(inst.assetType || '').toUpperCase();
-    if (tipo !== 'OPTION') {
-      if (tipo === 'EQUITY' || tipo === 'INDEX' || tipo === 'ETF') otros.acciones++;
-      else if (tipo === 'CASH_EQUIVALENT' || tipo === 'CURRENCY') otros.efectivo++;
-      else otros.otros++;
-      continue;
-    }
-    const corta = n(p.shortQuantity) || 0, larga = n(p.longQuantity) || 0;
-    if (corta > 0 && larga <= 0) { otros.vendidas++; continue; }
-    const cant = larga - corta;
-    if (!(cant > 0)) { otros.ilegibles++; continue; }
-    const d = desOsi(inst.symbol);
-    const strike = d ? d.strike : n(inst.strikePrice);
-    const exp = d ? d.expiracion : null;
-    const sym = (d && d.symbol) || String(inst.underlyingSymbol || '').toUpperCase();
-    const dir = d ? d.direccion : (String(inst.putCall || '').toUpperCase() === 'PUT' ? 'PUT' : 'CALL');
-    if (!exp || strike == null || !sym) { otros.ilegibles++; continue; }
-    const valor = n(p.marketValue);
-    const pnl = n(p.longOpenProfitLoss);
-    const fill = n(p.averagePrice);
-    const invBroker = (valor != null && pnl != null);
-    const invertido = invBroker ? Math.round((valor - pnl) * 100) / 100
-      : (fill != null ? Math.round(fill * cant * 100 * 100) / 100 : null);
-    const mark = valor != null && cant ? Math.round(valor / (cant * 100) * 10000) / 10000 : null;
-    items.push({
-      broker: 'schwab', symbol: sym, direccion: dir, strike, expiracion: exp,
-      contratos: cant, prima_fill: fill, mark, valor_actual: valor, invertido, pnl_usd: pnl,
-      pnl_pct: (invertido && pnl != null) ? Math.round(pnl / invertido * 1000) / 10 : null,
-      pnl_dia_usd: n(p.currentDayProfitLoss),
-      comisiones: null,                                  // Schwab no manda comisiones en positions: no se inventan
-      // Schwab NO da fecha de apertura en positions: se dice y, al adoptar, se guarda hoy MARCADO.
-      abierta_at: null, abierta_estimada: true,
-      origen_valor: valor != null ? 'broker' : 'calculado',
-      origen_pnl: pnl != null ? 'broker' : 'calculado',
-      origen_invertido: invBroker ? 'broker' : 'calculado',
-      origen_mark: valor != null ? 'calculado' : 'sin',
-      osi: String(inst.symbol || '').trim(),
-    });
-  }
-  items.forEach(it => { it.clave = claveCartera(it); });
-  return { broker: 'schwab', items: items.filter(it => it.clave), otros, truncada: false };
-}
 // Clasifica la respuesta del proxy para una LECTURA de cartera. El proxy del VPS
 // filtra rutas con lista blanca: una ruta que aún no tiene vuelve como 403/404 con
 // su propio {error}. Eso NO es culpa del token ni del bróker, así que se separa en
@@ -6831,7 +6234,7 @@ function normalizarPosSchwab(resp) {
 // en este equipo, una cuenta que ya no está autorizada). Antes todo 403/404 se le
 // echaba al servidor: Andrés perseguía un problema del VPS que no existía mientras
 // la Mesa callaba media hora, cuando el arreglo era reconectar. Se mira QUIÉN habló:
-// el proxy manda {error:...} a secas; E*TRADE manda {Error:{...}} y Schwab
+// el proxy manda {error:...} a secas; E*TRADE manda {Error:{...}}; otros brókeres
 // {errors:[...]} o {message:...} (el mismo criterio que ya usa el camino de órdenes).
 function lecturaBroker(r) {
   if (!r) return { estado: 'sin_red', detalle: '' };
@@ -6861,9 +6264,7 @@ function textoLecturaBroker(broker, e) {
   const det = (e && e.detalle) ? ` (${e.detalle})` : '';
   const est = e && e.estado;
   if (est === 'sin_foto') return `${n}: sin filas en la foto del worker (posiciones_broker). O no tienes opciones abiertas ahí, o el worker aún no la escribió: no lo sé desde aquí.`;
-  if (est === 'sesion') return broker === 'schwab'
-    ? `⚠ No sé qué tienes abierto en ${n}: el login semanal caducó. Reconecta en Cuentas → Schwab.`
-    : `⚠ No sé qué tienes abierto en ${n}: la sesión expiró. Reconecta en Cuentas → E*TRADE.`;
+  if (est === 'sesion') return `⚠ No sé qué tienes abierto en ${n}: la sesión expiró. Reconecta en Cuentas → E*TRADE.`;
   if (est === 'no_permitido') return `⚠ No pude leer la cartera de ${n}: tu servidor todavía no permite esa lectura${det}. Avísale a Claude; mientras tanto lo que compres por fuera de ${n} no aparece aquí.`;
   if (est === 'sin_red') return `⚠ No pude preguntarle a ${n} qué tienes abierto (sin conexión con el proxy)${det}. Esto NO quiere decir que no tengas nada.`;
   if (est === 'error') return `⚠ ${n} no me contestó bien${det}. No sé qué tienes abierto ahí.`
@@ -7024,7 +6425,7 @@ function adoptarDecide(br, posiciones) {
   return ya ? { accion: 'existe', posicion: ya } : { accion: 'insertar' };
 }
 
-// ---- lectura por bróker (reutiliza etRead/swRead y su manejo del 401) ----
+// ---- lectura por bróker (reutiliza etRead y su manejo del 401) ----
 // E*TRADE: /v1/accounts/{accountIdKey}/portfolio.json. OJO: esta ruta es NUEVA
 // para el proxy y su lista blanca no se pudo verificar (sin SSH al VPS). Si la
 // rechaza, lecturaBroker la marca `no_permitido`, se dice en pantalla y no se
@@ -7060,26 +6461,6 @@ async function leerCarteraEtrade() {
   if (e.vacio) return { estado: 'ok', detalle: '', items: [], otros: { acciones: 0, efectivo: 0, vendidas: 0, ilegibles: 0, otros: 0 }, truncada: false };
   const norm = normalizarPosEtrade(r.data || {});
   return { estado: 'ok', detalle: '', items: norm.items, otros: norm.otros, truncada: norm.truncada };
-}
-// Schwab: el saldo y las posiciones salen del MISMO path, solo cambia la query
-// (fields=positions) → la lista blanca del proxy ya lo cubre.
-async function leerCarteraSchwab() {
-  if (!swCreds()) return { estado: 'sin', items: [], otros: null };
-  if (swVencido()) return { estado: 'sesion', items: [], otros: null };
-  let r;
-  try {
-    const hash = await swCuenta();
-    r = await swRead(`/trader/v1/accounts/${encodeURIComponent(hash)}`, { fields: 'positions' });
-  } catch (e) {
-    const m = String((e && e.message) || e);
-    return /caducó|caduco|sin sesión/i.test(m) ? { estado: 'sesion', detalle: '', items: [], otros: null }
-      : { estado: 'sin_red', detalle: m.slice(0, 90), items: [], otros: null };
-  }
-  const e = lecturaBroker(r);
-  if (e.estado === 'error' && e.cuenta_mala) swOlvidarCuenta();   // hash de cuenta caducado: se vuelve a pedir
-  if (e.estado !== 'ok') return { ...e, items: [], otros: null };
-  const norm = normalizarPosSchwab(r.data || {});
-  return { estado: 'ok', detalle: '', items: norm.items, otros: norm.otros, truncada: false };
 }
 // ¿Toca volver a preguntarle a este bróker? (B8: rápido con mercado abierto, lento
 // con mercado cerrado, muy lento con una ruta que el proxy no permite.)
@@ -7139,8 +6520,8 @@ async function cargarCartera(forzar, hb) {
     })().finally(() => { delete _cart.enVuelo[b]; });
     return _cart.enVuelo[b];
   };
-  await Promise.all([uno('etrade', leerCarteraEtrade), uno('schwab', leerCarteraSchwab), uno('tasty', leerCarteraTasty), uno('moomoo', leerCarteraMoomoo)]);   // v52: tasty = foto del worker · v55: moomoo igual
-  // v52: la foto de E*TRADE/Schwab de ESTE equipo sube a posiciones_broker (origen dispositivo) y,
+  await Promise.all([uno('etrade', leerCarteraEtrade), uno('tasty', leerCarteraTasty), uno('moomoo', leerCarteraMoomoo)]);   // v52: tasty = foto del worker · v55: moomoo igual · v83: sin Schwab
+  // v52: la foto de E*TRADE de ESTE equipo sube a posiciones_broker (origen dispositivo) y,
   // sin sesión aquí, baja la última conocida. Nunca bloquea el dibujado más que lo que tarda la base.
   try { aplicarVivo(); } catch (_) {}                                   // v56: una cotización de hace segundos manda sobre el lastTrade recién leído
   try { await fotoDispositivoSincronizar(abierto === true); } catch (_) {}   // la foto sube las cifras DEL BRÓKER (fotoFilaDe) y «vivo» solo en la regular
@@ -7520,7 +6901,7 @@ function seccionPosiciones(abiertas, cart, plan, hoy) {
   }
   // 3b) v52: sin sesión aquí, la ÚLTIMA FOTO conocida de ese bróker (la subió la app desde este u
   // otro equipo a posiciones_broker), con su fecha y sin afirmar nada de lo que pasó después.
-  ['etrade', 'schwab'].forEach(b => {
+  ['etrade'].forEach(b => {   // v83: solo E*TRADE (la otra plataforma salió de la app)
     const c = cart && cart[b];
     if (!c || c.estado === 'ok' || !c.foto || !(c.foto.items || []).length) return;
     h += `<div class="sec">ÚLTIMA LECTURA CONOCIDA DE ${esc((BROKER_NOMBRE[b] || b).toUpperCase())}</div>
@@ -7544,7 +6925,7 @@ function seccionPosiciones(abiertas, cart, plan, hoy) {
       ? `<div class="card vacio">La Mesa no tiene posiciones abiertas, pero <b style="color:var(--oro)">no pude preguntarle a ${esc(mudos.map(b => BROKER_NOMBRE[b] || b).join(' ni a '))}</b>. Esto NO es «no tienes nada»: mira tu bróker.</div>`
       : conSesion.length
         ? `<div class="card vacio">Sin posiciones abiertas.<br>${esc(conSesion.map(b => BROKER_NOMBRE[b] || b).join(' y '))} ${conSesion.length > 1 ? 'confirman' : 'confirma'} que no hay ninguna.</div>`
-        : `<div class="card vacio">Sin posiciones abiertas en la Mesa.<br>Conecta E*TRADE o Schwab en Cuentas y te digo qué tienes abierto de verdad.</div>`;
+        : `<div class="card vacio">Sin posiciones abiertas en la Mesa.<br>Conecta E*TRADE en Cuentas y te digo qué tienes abierto de verdad.</div>`;
   }
   return h;
 }
@@ -8715,7 +8096,9 @@ async function vistaCuentasSaldos() {
   const cerradas = todas.filter(p => p.estado === 'cerrada' || p.estado === 'expirada')
     .concat(tramosCobrados)
     .sort((a, b) => (b.cerrada_at || '').localeCompare(a.cerrada_at || ''));
-  const saldos = [...(csR.data || [])];
+  // v83: la foto vieja de Schwab en cuenta_snapshots (Schwab salió de la app) ya no entra en el SALDO TOTAL ni en las
+  // tarjetas; la fila se queda en la base sin tocar.
+  const saldos = (csR.data || []).filter(x => x && x.broker !== 'schwab');
   // E*TRADE vive en el dispositivo (opción B): su saldo se trae en vivo por el
   // proxy; si hay una foto guardada desde otro equipo, la viva la reemplaza.
   const etSnap = await etradeSaldo();
@@ -8724,13 +8107,6 @@ async function vistaCuentasSaldos() {
   if (etSnap && !etSnap._expirado && !etSnap._sinRed) {
     const i = saldos.findIndex(x => x.broker === 'etrade');
     if (i >= 0) saldos[i] = etSnap; else saldos.push(etSnap);
-  }
-  // Schwab (token semanal en este dispositivo): mismo tratamiento que E*TRADE
-  const swSnap = await schwabSaldo();
-  const swExpirado = !!(swSnap && swSnap._expirado), swSinRed = !!(swSnap && swSnap._sinRed);
-  if (swSnap && !swSnap._expirado && !swSnap._sinRed) {
-    const i = saldos.findIndex(x => x.broker === 'schwab');
-    if (i >= 0) saldos[i] = swSnap; else saldos.push(swSnap);
   }
   if (genCta !== _cta.gen) return;   // v73 rev: ya va en camino un pintado más nuevo
   // v62: con las lecturas nuevas la carga tarda más; si en el camino se cambió de pestaña o al Diario, no se pinta
@@ -8743,21 +8119,14 @@ async function vistaCuentasSaldos() {
   // instante), que es la única que rehace la línea y deja su hora; si no, «en curso» repintaría Cuentas sin fin. La
   // ligera de cada 2 min en sesión no rehace el resumen: la línea dice aparte cuándo puso el libro al día. Con la app
   // OCULTA (ruta() sigue corriendo cada 60 s) o tras un «expirado» reciente no hay lectura: tampoco «sincronizando…».
-  const etP = pasadaSyncAhora(ET_K.sync, ET_K.lig), swP = pasadaSyncAhora(SW_K_SYNC, SW_K_SYNC_LIG);
-  let etHist = resumenHistorialSync(etP.prev, etP.lig), swHist = resumenHistorialSync(swP.prev, swP.lig);
+  const etP = pasadaSyncAhora(ET_K.sync, ET_K.lig);
+  let etHist = resumenHistorialSync(etP.prev, etP.lig);
   if (etCreds() && !etExpirado) {
     const enCurso = etP.tipo === 'completa';
     if (enCurso) etHist = { estado: 'sincronizando' };
     // Solo se re-dibuja si el usuario sigue en Cuentas (la sincronización tarda).
     const enCuentas = () => (location.hash.replace('#/', '') || 'informe') === 'cuentas';
     etradeSincronizar().then(s => { if (s && (s.cambio || enCurso) && enCuentas()) vistaCuentas(); });
-  }
-  // Historial Schwab: mismo esquema (resumen cacheado, sincroniza en segundo plano).
-  if (swCreds() && !swExpirado) {
-    const enCursoSw = swP.tipo === 'completa';
-    if (enCursoSw) swHist = { estado: 'sincronizando' };
-    const enCuentasSw = () => (location.hash.replace('#/', '') || 'informe') === 'cuentas';
-    schwabSincronizar().then(s => { if (s && (s.cambio || enCursoSw) && enCuentasSw()) vistaCuentas(); });
   }
   let h = selectorCuentas('cuentas') + lineaOcultarPerdidas(ocOn, ocInfo, 'cuentas');   // v73
 
@@ -8772,11 +8141,10 @@ async function vistaCuentasSaldos() {
     if (c) {
       const orig = c._vivo ? 'en vivo · este equipo'
         : c.origen === 'vps' ? 'en vivo' : c.origen === 'dispositivo' ? 'desde otro equipo' : 'desde tu Mac';
-      const reconn = (b.k === 'etrade' || b.k === 'schwab')
+      const reconn = b.k === 'etrade'
         ? ` · <a href="#" onclick="MZ.conectar('${b.k}');return false" style="color:var(--oro)">reconectar</a>`
-          + ` · <a href="#" onclick="MZ.olvidar('${b.k}');return false" style="color:var(--tx3)">olvidar en este equipo</a>`
-          + (b.k === 'schwab' ? ` · <a href="#" onclick="MZ.swCambiarCuenta();return false" style="color:var(--tx3)">cambiar cuenta</a>` : '') : '';
-      const hist = b.k === 'etrade' ? etradeLineaHistorial(etHist) : b.k === 'schwab' ? schwabLineaHistorial(swHist) : '';
+          + ` · <a href="#" onclick="MZ.olvidar('${b.k}');return false" style="color:var(--tx3)">olvidar en este equipo</a>` : '';
+      const hist = b.k === 'etrade' ? etradeLineaHistorial(etHist) : '';
       // v69: moomoo (cuenta de efectivo) lleva «liquidado $X» debajo del saldo, solo si hay dato (sql 0022 + worker 0.1.13)
       const liq = (b.k === 'moomoo' && typeof liquidadoCuentaHtml === 'function') ? liquidadoCuentaHtml(c, Date.now(), hoyNY()) : '';
       const saldoHtml = `<span class="mono" style="font-weight:700;font-size:15px">${usd(c.saldo_neto)}</span>`;
@@ -8790,12 +8158,9 @@ async function vistaCuentasSaldos() {
       : (b.k === 'etrade' && etSinRed) ? 'sin conexión con el proxy — E*TRADE sigue conectada en este equipo'
       : (b.k === 'etrade' && etExpirado) ? 'sesión expirada — vuelve a entrar'
       : b.k === 'etrade' ? 'inicia sesión (login diario, con PIN)'
-      : (b.k === 'schwab' && swSinRed) ? 'sin conexión con el proxy — Schwab sigue conectada en este equipo'
-      : (b.k === 'schwab' && swExpirado) ? 'login semanal caducado — vuelve a entrar'
-      : b.k === 'schwab' ? 'inicia sesión (login semanal de Schwab)'
       : b.k === 'moomoo' ? 'pendiente del login de OpenD en el servidor (se lee 24/7, sin tu Mac)' : 'requiere tu login';
     const btn = b.k === 'tasty' ? ''
-      : ((b.k === 'etrade' && etSinRed) || (b.k === 'schwab' && swSinRed)) ? `<button class="btnsec" style="flex:none;padding:8px 14px" onclick="MZ.etReintentar()">Reintentar</button>`
+      : (b.k === 'etrade' && etSinRed) ? `<button class="btnsec" style="flex:none;padding:8px 14px" onclick="MZ.etReintentar()">Reintentar</button>`
       : `<button class="btnsec" style="flex:none;padding:8px 14px" onclick="MZ.conectar('${b.k}')">Conectar</button>`;
     return `<div class="card"><div class="fila">
       <div><b style="font-size:14px;color:var(--tx2)">${esc(b.n)}</b>
@@ -8832,7 +8197,7 @@ async function vistaCuentasSaldos() {
   h += `<div id="ctaHist" class="ctav">${seccionHistorialCuentas(cerradas, ctx, _cta.tope, formato)}</div>`;
 
   // nota de brókeres (llega después)
-  h += `<div class="mut" style="text-align:center;font-size:11px;padding:8px 12px">tastytrade en vivo 24/7 · E*TRADE en vivo desde este equipo (login diario) · Charles Schwab se activa en cuanto Schwab apruebe tu app.</div>`;
+  h += `<div class="mut" style="text-align:center;font-size:11px;padding:8px 12px">tastytrade en vivo 24/7 · E*TRADE en vivo desde este equipo (login diario) · moomoo desde el servidor.</div>`;
   // v62 rev: el repintado (60 s, Realtime) no devuelve el panel de la tabla a la fila 1 ni pliega los desgloses abiertos
   const est = ctaEstadoGuardar();
   $('#vista').innerHTML = `<div class="ctav">${h}</div>`;
@@ -8844,19 +8209,14 @@ window.MZ = Object.assign(window.MZ || {}, {
   conectar: (b) => {
     if (b === 'tasty') { toast('tastytrade ya está conectada (en vivo)'); return; }
     if (b === 'etrade') { conectarEtrade(); return; }
-    if (b === 'schwab') { conectarSchwab(); return; }
     if (b === 'moomoo') { toast('moomoo: se lee desde el servidor (OpenD); el login se hace una vez desde el Mac con mesa2_moomoo_login.command'); return; }
     toast('Bróker no soportado');
   },
   pinEnviar: (rt) => etradePinEnviar(rt),
   pinCancelar: () => { etLoginOlvidar(); const m = $('#modalPin'); if (m) m.remove(); },
   etReintentar: () => ruta(),
-  swEnviar: () => swCodigoEnviar(),
-  swCancelar: () => { const m = $('#modalSw'); if (m) m.remove(); },
-  olvidar: (b) => { if (b === 'schwab') { swOlvidar(); toast('Schwab olvidada en este equipo'); ruta(); } else if (window.MZ.etOlvidar) window.MZ.etOlvidar(); },
+  olvidar: (b) => { if (b === 'schwab') return; if (window.MZ.etOlvidar) window.MZ.etOlvidar(); },   // v83: Schwab salió de la app
   etSync: () => etSyncAhora(),
-  swSync: () => swSyncAhora(),
-  swCambiarCuenta: () => swCambiarCuenta(),
   etOlvidar: () => { if (typeof motorActivo === 'function' && motorActivo()) motorBorrarSesionEtrade(false).catch(() => {}); etOlvidar(); toast('E*TRADE olvidada en este equipo'); ruta(); },
 });
 
@@ -8866,15 +8226,18 @@ window.MZ = Object.assign(window.MZ || {}, {
 // Cuentas. Ahora una franja debajo de la cabecera, en TODAS las pestañas, dice por cada bróker afectado qué pasa, desde
 // cuándo y qué hacer, con «Conectar» (el flujo de siempre: MZ.conectar) y «Ocultar hasta mañana». Solo para brókeres que
 // este usuario usa: con sesión guardada en este equipo, o con ejecuciones suyas en los datos que la app YA cargó (el libro
-// de fills en caché y broker_trades de las vistas). Un amigo sin E*TRADE ni Schwab no ve nada. Se calcula con el estado
+// de fills en caché y broker_trades de las vistas). Un amigo sin E*TRADE no ve nada. Se calcula con el estado
 // local y esos datos: CERO llamadas de red (ni al proxy ni a Supabase), barato, en cada ruta(). Nada aquí toca tokens,
 // órdenes ni fills: solo LEE.
-const AVISO_BRK_K = 'mz_aviso_brk_oculto';   // { etrade: 'AAAA-MM-DD' (día NY en que se ocultó), schwab: … }
-const AVISO_BRK = ['etrade', 'schwab'];
-// rev70: lo último visto en los datos ({ uid, etrade, schwab }: solo DÍAS, nada de filas ni tokens), para que la franja sepa
+// v83 (Andrés, 21-dic: «Aquí sigue saliendo Charles Schwab y no trabajo con él»): la franja es SOLO de E*TRADE. La línea de
+// Schwab salía 'sin_equipo' con solo tener ejecuciones viejas de Schwab en los datos; Schwab salió de la app y sus
+// ejecuciones guardadas son historia: ni su token viejo (mz_sw_*), ni sus fills, ni lo guardado en mz_aviso_brk_* la encienden.
+const AVISO_BRK_K = 'mz_aviso_brk_oculto';   // { etrade: 'AAAA-MM-DD' (día NY en que se ocultó) } (una clave vieja schwab se ignora)
+const AVISO_BRK = ['etrade'];
+// rev70: lo último visto en los datos ({ uid, etrade }: solo DÍAS, nada de filas ni tokens), para que la franja sepa
 // «desde cuándo» al arrancar en el Informe del teléfono, que no lee ni el libro ni broker_trades (sin consultas nuevas)
 const AVISO_BRK_DATOS_K = 'mz_aviso_brk_datos';
-const _avisoBrk = { uid: null, bt: { etrade: null, schwab: null }, libroRef: null, libroUid: null, libro: { etrade: null, schwab: null }, mem: {} };
+const _avisoBrk = { uid: null, bt: { etrade: null }, libroRef: null, libroUid: null, libro: { etrade: null }, mem: {} };
 // PURA: días hábiles (lunes a viernes; sin calendario de festivos) DESPUÉS de `desde` y hasta `hoy`
 // incluido (AAAA-MM-DD): los días de mercado cuyas ejecuciones pueden faltar. null si alguna fecha no vale.
 function diasHabilesDesde(desde, hoy) {
@@ -8894,14 +8257,14 @@ function fechaCortaAviso(ymd) {
   return ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'][d.getUTCDay()] + ' ' + d.getUTCDate() + '-'
     + ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'][d.getUTCMonth()];
 }
-// PURA: el día NY de la última EJECUCIÓN de E*TRADE y de Schwab en unas filas ya cargadas (fills del libro o
-// broker_trades): { etrade: 'AAAA-MM-DD' | null, schwab: … }. Solo las de `uid` (la RLS ya lo hace; aquí, por si acaso),
-// sin las que solo ANOTAN un vencimiento (lado «vencimiento») y sin instantes futuros (ahoraMs).
+// PURA: el día NY de la última EJECUCIÓN de E*TRADE en unas filas ya cargadas (fills del libro o broker_trades):
+// { etrade: 'AAAA-MM-DD' | null }. Solo las de `uid` (la RLS ya lo hace; aquí, por si acaso), sin las que solo ANOTAN un
+// vencimiento (lado «vencimiento») y sin instantes futuros (ahoraMs). v83: las de Schwab (historia) no cuentan.
 function ultimaEjecucionBrokers(filas, uid, ahoraMs) {
-  const out = { etrade: null, schwab: null };
+  const out = { etrade: null };
   const tope = Number(ahoraMs) > 0 ? Number(ahoraMs) + 6e4 : Infinity;
   for (const f of (Array.isArray(filas) ? filas : [])) {
-    if (!f || (f.broker !== 'etrade' && f.broker !== 'schwab')) continue;
+    if (!f || f.broker !== 'etrade') continue;
     if (uid && f.user_id != null && f.user_id !== uid) continue;
     if (f.lado === 'vencimiento') continue;
     let m = 0;
@@ -8916,17 +8279,15 @@ function ultimaEjecucionBrokers(filas, uid, ahoraMs) {
 //   hoy: 'AAAA-MM-DD' (NY),
 //   et: { creds, dia (mz_et_dia: día NY del login | 'muerto' | null), okSync: día NY de la última sincronización BUENA en
 //         este equipo | null },
-//   sw: { creds, vencido (swVencido: login semanal caducado o refresh rechazado), okSync, caduco: día NY en que CADUCÓ el login
-//         semanal (refts + 7 días, si ya pasó) | null — rev70: NO el día del login, que es cuando la sesión EMPEZÓ },
-//   datos: { etrade, schwab }: día NY de la última ejecución en los datos ya cargados del usuario | null,
+//   datos: { etrade }: día NY de la última ejecución en los datos ya cargados del usuario | null,
+//   (v83: sin `sw`: Schwab salió de la app; si llega, se ignora)
 //   ocultos: { etrade: 'AAAA-MM-DD', … }: «Ocultar hasta mañana» (vale el día NY en que se pulsó) }
 // → [{ broker, estado, nivel, desde, fuente, dias }] solo de los brókeres afectados y no ocultos hoy. estado:
 //   E*TRADE 'otro_dia' (token de otro día NY: E*TRADE lo cierra a medianoche) · 'muerto' (E*TRADE rechazó el token) ·
-//   Schwab 'caducado' · los dos 'sin_equipo' (sin sesión en este equipo pero con ejecuciones en los datos o con una
-//   sincronización buena anterior aquí). desde = lo más reciente entre la última sincronización buena en este equipo
+//   'sin_equipo' (sin sesión en este equipo pero con ejecuciones en los datos o con una sincronización buena anterior
+//   aquí). desde = lo más reciente entre la última sincronización buena en este equipo
 //   (fuente 'sync') y la última ejecución en los datos (fuente 'datos'; otro equipo pudo traerla); si no hay ninguna, el
-//   día del último login de E*TRADE en este equipo (fuente 'login') o el día en que caducó el login semanal de Schwab
-//   (fuente 'caduco'). dias = días hábiles sin sincronizar (diasHabilesDesde). nivel: 'ambar' con 1 día hábil o menos (el
+//   día del último login de E*TRADE en este equipo (fuente 'login'). dias = días hábiles sin sincronizar (diasHabilesDesde). nivel: 'ambar' con 1 día hábil o menos (el
 //   login DIARIO de E*TRADE: «falta el login de hoy»), 'rojo' con más o sin fecha. Un fin de semana sin nada pendiente (0
 //   días hábiles) no se avisa: no hay mercado que perder; con algo pendiente, rojo (rev70: el viernes perdido ya es una
 //   sesión entera, no «el login de hoy»).
@@ -8955,32 +8316,28 @@ function avisoBrokersEstado(e) {
     const nivel = otro ? 'ambar' : (dias != null && dias <= 1 && !finde) ? 'ambar' : 'rojo';
     out.push({ broker, estado, nivel, desde: d.desde, fuente: d.fuente, dias, otro });
   };
-  const et = e.et || {}, sw = e.sw || {};
+  const et = e.et || {};
   const etEst = et.creds ? (et.dia === 'muerto' ? 'muerto' : (et.dia && et.dia !== hoy) ? 'otro_dia' : null)
     : (datos.etrade || fecha(et.okSync)) ? 'sin_equipo' : null;
   linea('etrade', etEst, et.okSync, datos.etrade, etEst === 'otro_dia' ? et.dia : null);
-  const swEst = sw.creds ? (sw.vencido ? 'caducado' : null) : (datos.schwab || fecha(sw.okSync)) ? 'sin_equipo' : null;
-  linea('schwab', swEst, sw.okSync, datos.schwab, swEst === 'caducado' ? sw.caduco : null, 'caduco');
-  return out;
+  return out;   // v83: ninguna línea de Schwab (salió de la app)
 }
 // PURA: el HTML de la franja ('' sin líneas). Todo lo dinámico pasa por esc(); los botones llevan claves fijas.
 function avisoBrokersHtml(lineas) {
   if (!Array.isArray(lineas) || !lineas.length) return '';
-  return lineas.map(l => {
-    const sw = l.broker === 'schwab', N = sw ? 'Schwab' : 'E*TRADE', b = sw ? 'schwab' : 'etrade';
+  return lineas.filter(l => l && l.broker === 'etrade').map(l => {   // v83: solo E*TRADE
+    const N = 'E*TRADE', b = 'etrade';
     const f = l.desde ? esc(fechaCortaAviso(l.desde) || l.desde) : '';
     const nd = l.dias != null && l.dias > 0 ? ` (${esc(l.dias)} día${l.dias === 1 ? '' : 's'} hábil${l.dias === 1 ? '' : 'es'})` : '';
     const fuente = l.fuente === 'sync' ? 'la de la última sincronización buena en este equipo'
       : l.fuente === 'datos' ? `la de tu última operación de ${N} guardada en la Mesa`
-      : l.fuente === 'login' ? 'la del último login en este equipo'
-      : l.fuente === 'caduco' ? 'la del día en que caducó el login semanal en este equipo' : '';
+      : l.fuente === 'login' ? 'la del último login en este equipo' : '';
     const desdeTxt = f ? `no entran a la Mesa desde el <b>${f}</b>${nd}` : 'no entran a la Mesa';
-    const motivo = l.estado === 'muerto' ? 'E*TRADE rechazó la sesión' : l.estado === 'otro_dia' ? 'E*TRADE cierra la sesión cada medianoche'
-      : l.estado === 'caducado' ? 'El login semanal de Schwab caducó' : '';
+    const motivo = l.estado === 'muerto' ? 'E*TRADE rechazó la sesión' : l.estado === 'otro_dia' ? 'E*TRADE cierra la sesión cada medianoche' : '';
     let tit;
     if (l.estado === 'sin_equipo') tit = `${N} no está conectado en este equipo`;
-    else if (l.otro) tit = l.estado === 'otro_dia' ? 'E*TRADE: falta el login en este equipo' : l.estado === 'caducado' ? 'Schwab: el login semanal caducó en este equipo' : `${N}: sesión rechazada en este equipo`;
-    else if (l.nivel === 'ambar') tit = l.estado === 'otro_dia' ? 'E*TRADE: falta el login de hoy' : l.estado === 'caducado' ? 'Schwab: falta el login semanal' : `${N} se desconectó`;
+    else if (l.otro) tit = l.estado === 'otro_dia' ? 'E*TRADE: falta el login en este equipo' : `${N}: sesión rechazada en este equipo`;
+    else if (l.nivel === 'ambar') tit = l.estado === 'otro_dia' ? 'E*TRADE: falta el login de hoy' : `${N} se desconectó`;
     else tit = `${N} desconectado`;
     // ámbar (el primer día): lo de hoy aún no se perdió; rojo: se dice desde cuándo y cuántos días hábiles faltan
     //   rev70: con otro equipo trayendo las ejecuciones, solo lo que se sabe (la fecha es la de una OPERACIÓN, no la de una
@@ -9002,7 +8359,7 @@ function avisoBrokersHtml(lineas) {
 // broker_trades que leyó alguna vista (avisoAnotarTrades). Sin sesión, nada.
 function avisoDatosBrokers() {
   const uid = sesionActiva && sesionActiva.user && sesionActiva.user.id;
-  const nada = { etrade: null, schwab: null };
+  const nada = { etrade: null };
   if (!uid) return nada;
   let lib = nada;
   try {
@@ -9018,9 +8375,9 @@ function avisoDatosBrokers() {
   // rev70: con lo guardado de la última vez (del MISMO usuario); se reescribe solo si cambió
   const ymd = (x) => (/^\d{4}-\d{2}-\d{2}$/.test(String(x || '')) ? String(x) : null);
   let g = nada;
-  try { const o = JSON.parse(localStorage.getItem(AVISO_BRK_DATOS_K) || 'null'); if (o && o.uid === uid) g = { etrade: ymd(o.etrade), schwab: ymd(o.schwab) }; } catch (_) {}
-  const out = { etrade: max(max(lib.etrade, bt.etrade), g.etrade), schwab: max(max(lib.schwab, bt.schwab), g.schwab) };
-  if (out.etrade !== g.etrade || out.schwab !== g.schwab) { try { localStorage.setItem(AVISO_BRK_DATOS_K, JSON.stringify({ uid, etrade: out.etrade, schwab: out.schwab })); } catch (_) {} }
+  try { const o = JSON.parse(localStorage.getItem(AVISO_BRK_DATOS_K) || 'null'); if (o && o.uid === uid) g = { etrade: ymd(o.etrade) }; } catch (_) {}
+  const out = { etrade: max(max(lib.etrade, bt.etrade), g.etrade) };   // v83: un «schwab» guardado de antes se ignora (y se va al reescribir)
+  if (out.etrade !== g.etrade) { try { localStorage.setItem(AVISO_BRK_DATOS_K, JSON.stringify({ uid, etrade: out.etrade })); } catch (_) {} }
   return out;
 }
 // Lo llaman las vistas que YA leen broker_trades (Informe, Copiloto, Cuentas, Diario, Disciplina) con su resultado
@@ -9051,13 +8408,9 @@ function avisoBrokersLeer() {
   const o = js(AVISO_BRK_K);
   if (o && typeof o === 'object') ocultos = Object.assign({}, o);
   Object.keys(_avisoBrk.mem).forEach(k => { if (_avisoBrk.mem[k] === hoy) ocultos[k] = hoy; });   // sin almacenamiento, en memoria
-  const swC = swCreds();
   return {
     hoy,
     et: { creds: !!etCreds(), dia: ls(ET_K.dia), okSync: buena(ls(ET_K.ok), js(ET_K.sync), js(ET_K.lig)) },
-    // rev70: «caduco» = el día en que CADUCÓ el login semanal (refts + 7 días, si ya pasó), no el del login (cuando empezó)
-    sw: { creds: !!swC, vencido: !!swC && swVencido(), okSync: buena(ls(SW_K.ok), js(SW_K_SYNC), js(SW_K_SYNC_LIG)),
-      caduco: (swC && swC.refts > 0 && Date.now() - swC.refts > SW_REFRESH_DIAS * 86400000) ? dia(swC.refts + SW_REFRESH_DIAS * 86400000) : null },
     datos: avisoDatosBrokers(),
     ocultos,
   };
@@ -9069,7 +8422,7 @@ function pintarAvisoBrokers() {
   let html = '';
   try {
     const e = avisoBrokersLeer();
-    const conectado = { etrade: e.et.creds && e.et.dia !== 'muerto' && (!e.et.dia || e.et.dia === e.hoy), schwab: e.sw.creds && !e.sw.vencido };
+    const conectado = { etrade: e.et.creds && e.et.dia !== 'muerto' && (!e.et.dia || e.et.dia === e.hoy) };
     const olvidar = AVISO_BRK.filter(b => conectado[b] && e.ocultos[b]);
     if (olvidar.length) {
       olvidar.forEach(b => { delete e.ocultos[b]; delete _avisoBrk.mem[b]; });
@@ -9749,12 +9102,12 @@ function paramsGestorHtml(p, r) {
 function activoGestorHtml(p, r) {
   return `<label class="gchk" style="margin:0"><input type="checkbox" class="gact" id="g_activo_${Number(p.id)}" ${r.activo ? 'checked' : ''}${_gestor.sinColumnas ? ' disabled' : ''} onchange="MZ.gestorActivo(${Number(p.id)}, this.checked)">${r.activo ? '' : ' <span title="sin vigilancia">🔕</span>'}</label>`;
 }
-// El botón VENDER: E*TRADE/Schwab abren el formulario ya lleno (qty entera, LIMIT al mark, bróker
-// dueño) con vista previa y PIN; moomoo y tasty copian el ticket y explican que la venta se
-// confirma en su app (el servidor sigue sin poder operar).
+// El botón VENDER: E*TRADE abre el formulario ya lleno (qty entera, LIMIT al mark, bróker
+// dueño) con vista previa y PIN; moomoo, tasty y una ficha vieja de Schwab (v83: salió de la app)
+// copian el ticket y explican que la venta se confirma en su app (el servidor sigue sin poder operar).
 function botonVenderGestor(p) {
   const b = p.broker || 'etrade';
-  const propio = ['etrade', 'schwab'].includes(b);
+  const propio = b === 'etrade';
   return `<button type="button" class="gvender" onclick="MZ.venderGestor(${Number(p.id)})">${propio ? 'Vender' : 'Vender en ' + esc(BROKER_NOMBRE[b] || b)}</button>`;
 }
 // Aviso de corte (Plan 10 %): el texto de siempre, ahora compartido por la tarjeta y la tabla.
@@ -9778,7 +9131,7 @@ function bloqueGestor(p, br) {
   </div>`;
 }
 function notaGestorHtml() {
-  return `<div class="fresco" style="padding:2px 4px 6px;line-height:1.6"><b>Trailing</b> — el % es la <b>caída máxima que toleras desde el mejor momento</b> de la posición, no un porcentaje del precio: compras a 2.59, la prima sube a 5.00 y con un 25 % te avisa cuando caiga a 3.75. Vale igual para calls y puts (se sigue la prima del contrato). <b>Objetivo+Stop</b> — tú das los <b>porcentajes sobre lo que pagaste</b> y la Mesa calcula los precios de salida y te avisa al tocarlos. Son excluyentes. La venta siempre pasa por tu toque y tu PIN (E*TRADE/Schwab) o por la app de tu bróker (moomoo/tasty). <span id="g_guardado" style="margin-left:6px"></span></div>`;
+  return `<div class="fresco" style="padding:2px 4px 6px;line-height:1.6"><b>Trailing</b> — el % es la <b>caída máxima que toleras desde el mejor momento</b> de la posición, no un porcentaje del precio: compras a 2.59, la prima sube a 5.00 y con un 25 % te avisa cuando caiga a 3.75. Vale igual para calls y puts (se sigue la prima del contrato). <b>Objetivo+Stop</b> — tú das los <b>porcentajes sobre lo que pagaste</b> y la Mesa calcula los precios de salida y te avisa al tocarlos. Son excluyentes. La venta siempre pasa por tu toque y tu PIN (E*TRADE) o por la app de tu bróker (moomoo/tasty). <span id="g_guardado" style="margin-left:6px"></span></div>`;
 }
 // La TABLA del Mac: las 10 columnas de la mesa vieja + una fila de detalle por posición con lo que
 // la 2.0 ya tenía (GTC, corte, MFE/MAE, tiempo abierta, botones de siempre).
@@ -9802,7 +9155,7 @@ function filaGestor(p, br, hoy, grupo) {
   const n = nivelGestor(p, r, mark);
   const pct = Number(p.plan_pct) > 0 ? Number(p.plan_pct) : 35;
   const corte = corteDe(p.prima_fill, p.stop_pct), tocado = corteTocado(p);
-  const operable = ['etrade', 'schwab'].includes(p.broker || 'etrade');
+  const operable = (p.broker || 'etrade') === 'etrade';   // v83: sin Schwab
   const dias = diasAlVencimiento(p.expiracion, hoy);
   const clase = (r.activo ? '' : 'dormida ') + (n.hot ? 'hot' : '');
   let h = `<tr class="grow ${clase.trim()}" id="g_fila_${id}"${r.activo ? '' : ' title="SIN VIGILANCIA: sin trailing ni avisos del gestor (el corte del Plan 10 y el cierre de las 15:30 siguen sonando)"'}>
@@ -9863,7 +9216,7 @@ function filaSinRegistrar(br, plan, hoy, lect) {
 // Ahora, con el mercado abierto y el Copiloto a la vista:
 //   · cada 5 s se cotizan TODOS los contratos en pantalla (el libro + lo que tienen los cuatro
 //     brókeres) por E*TRADE (/v1/market/quote, lectura con el token del dispositivo, hasta 25
-//     símbolos por petición) o, sin sesión de E*TRADE aquí, por Schwab (/marketdata/v1/quotes).
+//     símbolos por petición). v83: sin el respaldo de Schwab (salió de la app).
 //     Mark = punto medio bid/ask si hay las dos puntas; si no, el último cruce.
 //   · la cotización manda sobre el mark de la cartera y de la foto del worker mientras sea fresca
 //     (< 15 s). Una cotización CON RETRASO (quoteStatus DELAYED) NO se usa y se dice: un dato
@@ -9871,7 +9224,7 @@ function filaSinRegistrar(br, plan, hoy, lect) {
 //   · Mark, «vale», P&L, «Salta en» y la barra se repintan EN SITIO (sin innerHTML de #vista): no
 //     se pierde el foco ni el cursor de un parámetro del gestor que se esté tecleando.
 //   · la cartera se relee cada 20 s (CART_TTL_ABIERTO) y la foto del worker llega por Realtime (0019).
-// Nada de esto manda órdenes: solo lecturas. Sin sesión de E*TRADE ni de Schwab en este equipo se
+// Nada de esto manda órdenes: solo lecturas. Sin sesión de E*TRADE en este equipo se
 // dice, y los marks siguen llegando por la cartera (20 s) y el worker (1 min).
 // ============================================================================
 const VIVO_MS = 5000;                    // ritmo de la cotización en vivo
@@ -9990,41 +9343,12 @@ function parsearCotizacionesEtrade(resp, pedidos) {
     : estados.every(e => VIVAS.includes(e)) ? 'REALTIME' : (estados.find(e => !VIVAS.includes(e)) || '');
   return { por, estado, n: Object.keys(por).length, por_accion };
 }
-// v78: el símbolo con el que se pide a un bróker la cotización de la ACCIÓN (el subyacente de contratosVivo). Schwab escribe los
-// ÍNDICES con «$» («$SPX»; «SPX» a secas no es el índice); E*TRADE los escribe sin nada («SPX», tipo INDX; «$SPX is an invalid
-// symbol», comprobado el 13-dic). Solo los índices que la Mesa opera. PURA.
+// v78: el símbolo con el que se pide a un bróker la cotización de la ACCIÓN (el subyacente de contratosVivo). E*TRADE escribe
+// los ÍNDICES sin nada («SPX», tipo INDX; «$SPX is an invalid symbol», comprobado el 13-dic). Solo los índices que la Mesa
+// opera. PURA. v83: sin la rama del «$» (era la de Schwab, que salió de la app): el símbolo va tal cual, en mayúsculas.
 const INDICES_VIVO = ['SPX'];
 function simboloAccionBroker(sym, fuente) {
-  const s = String(sym || '').trim().toUpperCase();
-  return fuente === 'schwab' && INDICES_VIVO.includes(s) ? '$' + s : s;
-}
-// Respuesta de Schwab (/marketdata/v1/quotes): { 'SPY   260928P00660000': { quote: { bidPrice, askPrice, lastPrice, mark }, realtime } }. PURA.
-//   v60: una clave que no es OSI (sin fecha ni C/P: «TSLA») es la ACCIÓN y va a por_accion por su símbolo, con su
-//   propio estado (realtime) y sin entrar en el estado del lote de contratos (mismo criterio que en E*TRADE). La raíz
-//   admite la barra («BRK/B»): es la notación de Schwab para las clases de acción.
-//   v78: un ÍNDICE vuelve con su «$» («$SPX», simboloAccionBroker) y se guarda SIN él («SPX»): por_accion va por el símbolo del
-// subyacente, que es el que busca spotDe.
-function parsearCotizacionesSchwab(resp) {
-  const d = (resp && resp.data) || {};
-  const por = {}, por_accion = {}, estados = [];
-  Object.keys(d).forEach(osi => {
-    const info = d[osi]; if (!info || typeof info !== 'object' || !info.quote) return;
-    const c = desOsi(osi);
-    if (!c) {
-      const sym = String(osi || '').trim().toUpperCase(), last = num2(info.quote.lastPrice);
-      if (/^[A-Z.$\/-]{1,7}$/.test(sym) && last != null && last > 0) por_accion[sym.replace(/^\$/, '')] = { last, bid: num2(info.quote.bidPrice), ask: num2(info.quote.askPrice), estado: info.realtime === true ? 'REALTIME' : 'DELAYED' };
-      return;
-    }
-    const clave = claveContrato(c); if (!clave) return;
-    const q = info.quote, estado = info.realtime === true ? 'REALTIME' : 'DELAYED';   // sin el campo no se presume en vivo
-    estados.push(estado);
-    let mark = markDeCotizacion(q.bidPrice, q.askPrice, q.lastPrice);
-    if (mark == null && Number(q.mark) > 0) mark = Math.round(Number(q.mark) * 10000) / 10000;
-    if (mark == null) return;
-    por[clave] = { mark, bid: num2(q.bidPrice), ask: num2(q.askPrice), last: num2(q.lastPrice), estado };
-  });
-  const estado = estados.some(e => e === 'DELAYED') ? 'DELAYED' : (estados[0] || 'VACIA');
-  return { por, estado, n: Object.keys(por).length, por_accion };
+  return String(sym || '').trim().toUpperCase();
 }
 // Aplica una cotización a un ítem de la CARTERA (tipo 'cartera') o a una ficha del LIBRO (tipo 'libro': solo el
 // mark). MUTA el objeto, que es el que leen los pintores. Devuelve true si aplicó.
@@ -10065,7 +9389,7 @@ function itemSinVivo(it) {
 }
 function carteraParaCache() {
   const sin = (c) => (c && Array.isArray(c.items)) ? { ...c, items: c.items.map(itemSinVivo) } : c;
-  return { etrade: sin(_cart.etrade), schwab: sin(_cart.schwab), tasty: sin(_cart.tasty), moomoo: sin(_cart.moomoo) };
+  return { etrade: sin(_cart.etrade), tasty: sin(_cart.tasty), moomoo: sin(_cart.moomoo) };   // v83: sin Schwab
 }
 // Vuelca las cotizaciones FRESCAS sobre la cartera y el libro en memoria: tras cada cotización y tras cada
 // relectura de la cartera (una lectura del bróker con su lastTrade no pisa un punto medio de hace 3 s).
@@ -10094,11 +9418,10 @@ function vivoToca() {
   if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return false;
   return sesionNY(_hbUltimo) === 'regular';   // solo la sesión regular: en pre/post el bróker devuelve el cierre
 }
-// La fuente: E*TRADE con sesión viva en este equipo; si no, Schwab; si no, nadie (y se dice).
+// La fuente: E*TRADE con sesión viva en este equipo; si no, nadie (y se dice). v83: sin el respaldo de Schwab.
 function vivoFuente() {
   const cr = etCreds();
   if (cr && !etDiaVencido() && !_vivo.vetoEtrade && !(_cart.etrade && _cart.etrade.estado === 'sesion')) return { fuente: 'etrade', cr };
-  if (swCreds() && !swVencido() && !(_cart.schwab && _cart.schwab.estado === 'sesion')) return { fuente: 'schwab' };
   return { fuente: null };
 }
 async function cotizarVivo() {
@@ -10113,17 +9436,12 @@ async function cotizarVivo() {
   let r = null;
   try {
     let res;
-    if (f.fuente === 'etrade') {
+    {
       const simbolos = lista.map(simboloOpcionEtrade).filter(Boolean).concat((acciones || []).map(a => simboloAccionBroker(a, 'etrade')));   // v60: los contratos y, detrás, las acciones (v78: «SPX», no «SPXW»)
       r = await etRead(f.cr, `/v1/market/quote/${simbolos.join(',')}.json`, { detailFlag: 'OPTIONS' });   // bloque Option: bid/ask/lastTrade + osiKey
       const e = etError(r);
       if (!r || r.status >= 400 || e) throw new Error(e || ('E*TRADE contestó ' + (r && r.status)));
       res = parsearCotizacionesEtrade(r, lista);
-    } else {
-      r = await swRead('/marketdata/v1/quotes', { symbols: lista.map(x => osiDe(x.symbol, x.expiracion, x.strike, x.direccion)).concat((acciones || []).map(a => simboloAccionBroker(a, 'schwab'))).join(',') });   // v78: «$SPX»
-      const e = swMensajeError(r);
-      if (!r || r.status >= 400 || e) throw new Error(e || ('Schwab contestó ' + (r && r.status)));
-      res = parsearCotizacionesSchwab(r);
     }
     _vivo.fuente = f.fuente; _vivo.error = ''; _vivo.detalle = '';
     if (res.estado === 'DELAYED') {          // con retraso: NO se usa y se descansa 5 min
@@ -10150,9 +9468,9 @@ async function cotizarVivo() {
   } catch (e) {
     _vivo.fallos++; _vivo.error = String((e && e.message) || e).slice(0, 120); _vivo.estado = 'error';
     // el PROXY (no el bróker) no permite la ruta (403/404 sin {Error} de E*TRADE): se veta E*TRADE para esta
-    // sesión y el siguiente tic cae a Schwab si lo hay, en vez de fallar 3 veces y dormir 5 min para siempre
+    // sesión (el siguiente tic se queda sin fuente y lo dice), en vez de fallar 3 veces y dormir 5 min para siempre
     if (f.fuente === 'etrade' && r && (r.status === 403 || r.status === 404) && !(r.data && r.data.Error)) {
-      _vivo.vetoEtrade = true; _vivo.error = 'el proxy no permite la ruta de cotizaciones de E*TRADE' + (swCreds() ? '; se usa Schwab' : ''); _vivo.fallos = 0;
+      _vivo.vetoEtrade = true; _vivo.error = 'el proxy no permite la ruta de cotizaciones de E*TRADE'; _vivo.fallos = 0;
     }
     if (_vivo.fallos >= VIVO_FALLOS_PAUSA) _vivo.pausaHasta = Date.now() + VIVO_PAUSA_MS;
     pintarVivoEstado();
@@ -10325,7 +9643,7 @@ function textoVivoEstado() {
   if (_vivo.estado === 'no_vivo') return `${nom} devuelve «${_vivo.detalle || 'sin estado'}», que no es un precio de ahora: no se usa · marks del bróker (20 s) y del worker (1 min)`;
   if (_vivo.estado === 'sin_fuente') return (_vivo.vetoEtrade && etCreds())
     ? 'el proxy no permite la ruta de cotizaciones de E*TRADE (avísale a Claude) · marks del bróker (20 s) y del worker (1 min)'
-    : 'sin cotización en vivo: conecta E*TRADE o Schwab en este equipo (los marks siguen llegando por la cartera cada 20 s y por el worker cada minuto)';
+    : 'sin cotización en vivo: conecta E*TRADE en este equipo (los marks siguen llegando por la cartera cada 20 s y por el worker cada minuto)';
   if (_vivo.estado === 'DELAYED') return `${nom} da la cotización CON RETRASO: no se usa (marks del bróker cada 20 s y del worker cada minuto) · se vuelve a probar en 5 min`;
   if (_vivo.estado === 'error') return `cotización en vivo por ${nom}: ${_vivo.error || 'error'}${_vivo.pausaHasta > Date.now() ? ' · en pausa 5 min' : ''} · marks del bróker (20 s) y del worker (1 min)`;
   if (_vivo.estado === 'vacia') return `${nom} no devolvió cotizaciones para estos contratos · marks del bróker (20 s) y del worker (1 min)`;
@@ -10477,7 +9795,7 @@ function venderGestor(id) {
   const p = gestorFila(id);
   if (!p) { toast('Esa posición ya no está en pantalla: vuelvo a leer'); ruta(); return 'sin_fila'; }
   const mark = markGestor(p, p._br);
-  if (['etrade', 'schwab'].includes(p.broker || 'etrade')) {
+  if ((p.broker || 'etrade') === 'etrade') {   // v83: sin Schwab (una ficha vieja de Schwab copia el ticket, como tasty)
     // con una venta viva (la GTC automática de casi toda entrada, o una de corte) el bróker rechaza la segunda:
     // los contratos ya están reservados. Como Cortar: se cancelan, se espera la confirmación y ENTONCES se abre.
     if (p._gtcPendiente === false) { venderConCancelacion(p, mark); return 'cancelando'; }
@@ -11004,7 +10322,7 @@ function componerRango(rv, ra, tabla) {
   if (rv) return Object.assign({}, rv, { fuente: 'delta', academia: null, delta: rv });
   return null;
 }
-// v76: spec78 · «SPXW toma el rango de SPX». Las opciones semanales/0DTE del índice se escriben «SPXW» (OSI de Schwab, fills
+// v76: spec78 · «SPXW toma el rango de SPX». Las opciones semanales/0DTE del índice se escriben «SPXW» (el OSI, los fills
 // de tasty/moomoo, el formulario de orden), pero la tabla de la academia y la fila del worker en ticker_estado son «SPX».
 // Toda búsqueda de RANGO o de FILA DE LA TABLA por símbolo pasa por estas dos, con normSimboloSenal (SPXW = SPX, mayúsculas,
 // sin espacios). SOLO sirven para buscar: el símbolo que va al bróker, a fills/posiciones, a la cadena y al contrato (OCC)
@@ -11138,8 +10456,7 @@ function pintarRangoOrden() {
   el.innerHTML = textoRangoOrden(f.symbol, vivo, filaTablaRango(f.symbol), diaSemanaNY());
 }
 // ---- presupuesto por ticket (regla personal de Andrés, 2026-09-13): un % del
-// saldo del BRÓKER de la orden (E*TRADE hoy; Schwab/tasty con su propio saldo
-// cuando operen). La cantidad se prearma sola: presupuesto ÷ valor del contrato.
+// saldo del BRÓKER de la orden (E*TRADE; tasty con su propio saldo cuando opere). La cantidad se prearma sola: presupuesto ÷ valor del contrato.
 // Es sizing personal, NO doctrina: la regla de tamaño del plan sigue avisando.
 //   Plan 35%: 35% por defecto, 1–100, guardado en este equipo (como siempre).
 //   Plan 10%: 35% por defecto (lo eligió Andrés), 1–100 (por encima del 50% solo
@@ -11180,9 +10497,8 @@ function totalOrden(f) {
 //  · E*TRADE: la lista de vencimientos del índice (pedida con «SPX»: es la misma para SPX y SPXW, o.vencsSub) marca esa fecha
 //    MONTHLY, o la cadena cargada de «SPX» en esa fecha trae contratos (parsearCadena solo deja los de la raíz SPX, y la raíz SPX
 //    solo tiene los AM: los PM son SPXW).
-//  · Schwab: con «SPX» el OSI es siempre de la raíz SPX (AM): basta que la fecha esté en la lista filtrada por raíz (la de
-//    optionRoots: vencsOtraRaiz > 0, como avisoRaiz) o que la cadena de «SPX» en esa fecha traiga contratos.
-// Sin esos datos (recién escrito el símbolo, antes de que vuelvan la lista o la cadena; Schwab sin optionRoots y sin cadena) da
+//  (v83: sin la rama de Schwab: salió de la app.)
+// Sin esos datos (recién escrito el símbolo, antes de que vuelvan la lista o la cadena) da
 // false: no se bloquea con suposiciones. Nunca en ventas (GTC, Cortar, Vender) ni en acciones.
 function mensualAmDeOrden(f, o) {
   f = f || {}; o = o || {};
@@ -11190,7 +10506,6 @@ function mensualAmDeOrden(f, o) {
   if (f.symbol !== 'SPX' || f.tipo === 'EQ' || f.accion === 'venta' || !/^\d{4}-\d{2}-\d{2}$/.test(exp)) return false;
   const brk = o.broker || 'etrade', vs = Array.isArray(o.vencs) ? o.vencs : [];
   const conFilas = String(o.cadenaClave || '') === 'SPX|' + exp && !!o.cadena && Array.isArray(o.cadena.filas) && o.cadena.filas.length > 0;
-  if (brk === 'schwab') return conFilas || (o.cadenaSym === 'SPX' && Number(o.vencsOtraRaiz) > 0 && vs.some(v => v && v.ymd === exp));
   if (brk === 'etrade') return conFilas || (o.vencsSub === 'SPX' && vs.some(v => v && v.ymd === exp && String(v.tipo || '').toUpperCase() === 'MONTHLY'));
   return false;
 }
@@ -11419,7 +10734,8 @@ function abrirOrden(pre) {
   // SALIDA de una posición: el bróker es el de la posición y NO se cambia; si no está
   // operable en este equipo, el formulario lo dice y no deja enviar nada (ni el GTC automático)
   const fijo = !!(pre.posicion_id && pre.broker);
-  const broker = fijo ? pre.broker : (pre.broker && ops.includes(pre.broker)) ? pre.broker : ops.includes(ultimo) ? ultimo : (ops[0] || pre.broker || 'etrade');
+  const preBrk = pre.broker === 'schwab' && !fijo ? '' : pre.broker;   // v83: Schwab salió; una entrada nunca se arma para Schwab
+  const broker = fijo ? pre.broker : (preBrk && ops.includes(preBrk)) ? preBrk : ops.includes(ultimo) ? ultimo : (ops[0] || preBrk || 'etrade');
   // v80 (spec82 C6): el corte con un bid que no es en vivo (DELAYED, cierre…) lo dice en su cuadro (pre.bidEstado, de cortarPosicion)
   const avisoBid = (pre.proposito === 'salida_corte' && Number(pre.limitPrice) > 0 && pre.bidEstado != null) ? avisoBidCorte(pre.bidEstado, broker) : '';
   const m = document.createElement('div'); m.className = 'modal'; m.id = 'modalOrden';
@@ -11587,7 +10903,7 @@ function raizContratoEtrade(o) {
 }
 // v80 (spec82): con `raiz` del índice (SPX/SPXW), solo los lados de ESA raíz: la cadena de «SPX» trae el tercer viernes SPX (AM) y
 // SPXW (PM) en el mismo strike, y en las diarias solo SPXW. Un lado sin raíz legible o de otra raíz queda fuera (gemelo de
-// parsearCadenaSchwab); `otraRaiz` = las raíces del mismo subyacente que se dejaron fuera. Otro ticker o sin `raiz`: como antes.
+// la vieja lectura de la cadena de Schwab, que salió en la v83); `otraRaiz` = las raíces del mismo subyacente que se dejaron fuera. Otro ticker o sin `raiz`: como antes.
 // v80 (spec82 C5): con `expPedida` (la fecha que se pidió), un lado del índice cuyo osiKey legible es de OTRA fecha queda fuera
 // (el osiKey sí se vio en vivo; SelectedED no): el cinturón de la fecha ya no depende solo de SelectedED. Si salta, `otraRaiz` sale
 // vacía: con contratos de otra fecha no se afirma de qué raíz es la pedida (ni se ofrece cambiar el símbolo). Un lado sin osiKey
@@ -11649,10 +10965,10 @@ async function cargarCadena(forzar) {
   if (!_ord) return; const box = $('#oCadena'); if (!box) return;
   const f = leerFormOrden();
   if (f.tipo === 'EQ' || !f.symbol) { box.innerHTML = ''; return; }
-  const brk = _ord.broker || 'etrade';
-  const cr = brk === 'schwab' ? (swCreds() ? { schwab: true } : null) : etCreds();
+  const brk = (_ord.broker || 'etrade') === 'schwab' ? 'etrade' : (_ord.broker || 'etrade');   // v83: la cadena sale siempre de E*TRADE (también en un formulario viejo de Schwab)
+  const cr = etCreds();   // v83: solo E*TRADE (Schwab salió de la app)
   if (!cr) { box.innerHTML = `<div class="mut" style="margin-top:8px;font-size:11.5px">Cadena en vivo: <a href="#" onclick="MZ.conectar('${brk}');return false">conecta ${esc(BROKER_NOMBRE[brk] || brk)}</a> para ver aquí los precios de calls y puts.</div>`; return; }
-  if (brk === 'schwab' ? swVencido() : etDiaVencido()) { box.innerHTML = `<div class="mut" style="margin-top:8px;font-size:11.5px">Cadena en vivo: la sesión de ${esc(BROKER_NOMBRE[brk] || brk)} caducó — <a href="#" onclick="MZ.conectar('${brk}');return false">reconectar</a>.</div>`; return; }
+  if (etDiaVencido()) { box.innerHTML = `<div class="mut" style="margin-top:8px;font-size:11.5px">Cadena en vivo: la sesión de ${esc(BROKER_NOMBRE[brk] || brk)} caducó — <a href="#" onclick="MZ.conectar('${brk}');return false">reconectar</a>.</div>`; return; }
   const clave = f.symbol + '|' + (f.expiracion || '');
   if (!forzar && _ord.cadena && _ord.cadenaClave === clave && Date.now() - _ord.cadenaTs < 5000) return;
   if (_ord.cadenaCargando) return;
@@ -11666,24 +10982,8 @@ async function cargarCadena(forzar) {
   if (!o.cadena || o.cadenaClave !== clave) box.innerHTML = `<div class="mut" style="margin-top:8px;font-size:11.5px">Cadena en vivo: consultando ${esc(BROKER_NOMBRE[brk] || brk)}…</div>`;
   try {
     const sym = f.symbol;
-    const subS = subyacenteSchwab(sym);   // v79: spec81 · SPX/SPXW se piden a Schwab como «$SPX»
     const subE = subyacenteEtrade(sym);   // v80: spec82 · SPX/SPXW se piden a E*TRADE como «SPX» (el índice); «SPXW» es «invalid symbol»
-    if (brk === 'schwab') {
-      if (o.cadenaSym !== sym) {
-        const [rq, rv] = await Promise.all([swRead('/marketdata/v1/quotes', { symbols: subS }), swRead('/marketdata/v1/expirationchain', { symbol: subS })]);
-        if (!vigente()) return descartar();
-        if (rq.status === 401 || rv.status === 401) throw new Error(swVencido() ? 'RECONECTAR_SW' : 'Schwab rechazó la lectura (401): ' + (swMensajeError(rq) || swMensajeError(rv) || 'sin detalle'));
-        const e1 = swMensajeError(rq) || swMensajeError(rv); if (e1) throw new Error(e1);
-        o.cotiz = parsearCotizacionSchwab(rq, subS); o.vencs = parsearVencimientosSchwab(rv, sym); o.cadenaSym = sym;
-        o.vencsTodos = parsearVencimientosSchwab(rv);                     // v79: la lista sin filtrar por raíz (ver la elección de exp)
-        o.vencsOtraRaiz = o.vencsTodos.length - o.vencs.length;           // v79: los de la otra raíz (aviso «SPX = mensuales»)
-        o.vencsSub = subS;                                                // v80 (spec82 C1): con qué subyacente se pidió la lista
-      } else if (forzar) {
-        const rq = await swRead('/marketdata/v1/quotes', { symbols: subS });
-        if (!vigente()) return descartar();
-        if (rq.status < 400 && !swMensajeError(rq)) o.cotiz = parsearCotizacionSchwab(rq, subS);
-      }
-    } else if (o.cadenaSym !== sym) {                   // E*TRADE · símbolo nuevo: cotización + vencimientos
+    if (o.cadenaSym !== sym) {                   // E*TRADE · símbolo nuevo: cotización + vencimientos
       const [rq, rv] = await Promise.all([
         etRead(cr, `/v1/market/quote/${encodeURIComponent(subE)}.json`, { detailFlag: 'INTRADAY' }),
         etRead(cr, '/v1/market/optionexpiredate.json', { symbol: subE, expiryType: 'ALL' }),
@@ -11692,7 +10992,7 @@ async function cargarCadena(forzar) {
       if (rq.status === 401 || rv.status === 401) throw new Error(errorCadena401(etError(rq) || etError(rv)));
       const e1 = etError(rq) || etError(rv); if (e1) throw new Error(e1);
       o.cotiz = parsearCotizacion(rq); o.vencs = parsearVencimientos(rv); o.cadenaSym = sym;
-      o.vencsTodos = null; o.vencsOtraRaiz = 0;                         // v79: el filtro por raíz es solo de Schwab
+      o.vencsTodos = null; o.vencsOtraRaiz = 0;                         // v79: el filtro por raíz era solo de Schwab (v83: salió)
       o.vencsSub = subE;                                                // v80 (spec82 C1): la lista del índice («SPX») vale para SPX y SPXW
     } else if (forzar) {
       const rq = await etRead(cr, `/v1/market/quote/${encodeURIComponent(subE)}.json`, { detailFlag: 'INTRADAY' });
@@ -11703,18 +11003,14 @@ async function cargarCadena(forzar) {
     // vencimiento: el del formulario si existe en la lista; si no, el del rango vivo; si no, el más cercano
     const vs = o.vencs || [], hoy = hoyNY();
     const rango = rangoDeCtx(o.ctx && o.ctx.rangos, sym);   // v76: spec78 · SPXW toma el rango de SPX (la cadena se pide igual con sym)
-    // v79 (rev): una fecha del formulario que en Schwab es de la OTRA raíz (la diaria de una señal «SPX» = SPXW) se RESPETA:
-    // cambiarla por el mensual AM dejaba el strike y el límite de la diaria sobre otro contrato, y la orden pasaba a ser válida.
-    // La cadena de esa fecha sale vacía y pintarCadena ofrece cambiar el símbolo a la raíz que sí la tiene.
-    // v79 (rev 2-3): con el índice por Schwab (lista filtrada por raíz) la fecha del formulario NUNCA se cambia, esté o no en la
-    // lista (una diaria vencida o no listada caía al mensual AM con el strike y el límite de la diaria); y SIN fecha se elige
-    // como antes de v79, entre las fechas de las DOS raíces (el rango del worker, o la primera desde hoy): nunca el mensual AM
-    // solo por ser de la raíz «SPX». Si sale una fecha de SPXW, la cadena lo dice y ofrece cambiar el símbolo.
-    // v80 (spec82): lo mismo con el índice por E*TRADE: su lista no dice la raíz y la cadena se pide al índice, así que una fecha
-    // vencida o no listada de «SPXW» (o de «SPX») ya no puede saltar en silencio a otra diaria con el strike y el límite de la vieja.
+    // v79 (rev) / v80 (spec82): con el índice por E*TRADE la fecha del formulario NUNCA se cambia, esté o no en la lista: su
+    // lista no dice la raíz y la cadena se pide al índice, así que una fecha vencida o no listada de «SPXW» (o de «SPX») no
+    // puede saltar en silencio a otra diaria (o al mensual AM) con el strike y el límite de la vieja. La cadena de esa fecha
+    // sale vacía y pintarCadena lo dice. SIN fecha se elige el rango del worker o la primera desde hoy.
+    // (v83: la rama de Schwab, con su lista filtrada por raíz, salió de la app.)
     const indice = INDICES_VIVO.includes(normSimboloSenal(sym));
-    const raizFiltrada = indice && (brk === 'etrade' || (brk === 'schwab' && Array.isArray(o.vencsTodos)));
-    const lista = (brk === 'schwab' && raizFiltrada) ? o.vencsTodos : vs;
+    const raizFiltrada = indice && brk === 'etrade';
+    const lista = vs;
     const exp = (f.expiracion && (raizFiltrada || vs.some(v => v.ymd === f.expiracion))) ? f.expiracion
       : (rango && rango.exp && lista.some(v => v.ymd === rango.exp)) ? rango.exp
       : ((lista.find(v => v.ymd >= hoy) || lista[0] || {}).ymd || f.expiracion || null);
@@ -11729,26 +11025,18 @@ async function cargarCadena(forzar) {
       const q = { symbol: subE, expiryYear: y, expiryMonth: m, expiryDay: d, noOfStrikes: indice ? 4 * CADENA_STRIKES : CADENA_STRIKES,
         includeWeekly: 'true', chainType: 'CALLPUT', priceType: 'ALL', skipAdjusted: 'true' };
       const near = o.cotiz && (o.cotiz.last || o.cotiz.bid); if (near) q.strikePriceNear = near;
-      if (brk === 'schwab') {
-        const rc = await swRead('/marketdata/v1/chains', { symbol: subS, contractType: 'ALL', strikeCount: CADENA_STRIKES, fromDate: exp, toDate: exp, includeUnderlyingQuote: 'true' });
-        if (!vigente()) return descartar();
-        if (rc.status === 401) throw new Error(swVencido() ? 'RECONECTAR_SW' : 'Schwab rechazó la lectura (401): ' + (swMensajeError(rc) || 'sin detalle'));
-        const e2 = swMensajeError(rc); if (e2) throw new Error(e2);
-        cadena = parsearCadenaSchwab(rc, sym);   // v79: el contrato de la raíz del formulario (SPX AM ≠ SPXW PM)
-      } else {
-        const rc = await etRead(cr, '/v1/market/optionchains.json', q);
-        if (!vigente()) return descartar();
-        if (rc.status === 401) throw new Error(errorCadena401(etError(rc)));
-        const e2 = etError(rc); if (e2) throw new Error(e2);
-        cadena = parsearCadena(rc, sym, exp);   // v80: spec82 · el contrato de la raíz del formulario (SPX AM ≠ SPXW PM) · C5: y de la fecha pedida
-        // v80 (spec82): el índice pide SIEMPRE la fecha del formulario: si E*TRADE contesta con la cadena de OTRO vencimiento
-        // (SelectedED), sus precios no se pintan con el rótulo de la fecha pedida.
-        if (indice && cadena.exp && cadena.exp !== exp) cadena = Object.assign({}, cadena, { filas: [], otraRaiz: [] });
-        // v80 (spec82 C10/O2): ya filtrada por raíz y fecha, los CADENA_STRIKES strikes más cercanos al spot (el del índice o nearPrice)
-        // v80 (jueces): más la fila del strike del formulario (strikesCercanos `fijo`), y TODAS las filas filtradas en `todas` para el
-        // spread de un strike tecleado después de esta carga (spreadDeForm), sin esperar al refresco.
-        if (indice && cadena.filas.length > CADENA_STRIKES) cadena = Object.assign({}, cadena, { filas: strikesCercanos(cadena.filas, near || cadena.near, CADENA_STRIKES, Number(f.strike)), todas: cadena.filas });
-      }
+      const rc = await etRead(cr, '/v1/market/optionchains.json', q);
+      if (!vigente()) return descartar();
+      if (rc.status === 401) throw new Error(errorCadena401(etError(rc)));
+      const e2 = etError(rc); if (e2) throw new Error(e2);
+      cadena = parsearCadena(rc, sym, exp);   // v80: spec82 · el contrato de la raíz del formulario (SPX AM ≠ SPXW PM) · C5: y de la fecha pedida
+      // v80 (spec82): el índice pide SIEMPRE la fecha del formulario: si E*TRADE contesta con la cadena de OTRO vencimiento
+      // (SelectedED), sus precios no se pintan con el rótulo de la fecha pedida.
+      if (indice && cadena.exp && cadena.exp !== exp) cadena = Object.assign({}, cadena, { filas: [], otraRaiz: [] });
+      // v80 (spec82 C10/O2): ya filtrada por raíz y fecha, los CADENA_STRIKES strikes más cercanos al spot (el del índice o nearPrice)
+      // v80 (jueces): más la fila del strike del formulario (strikesCercanos `fijo`), y TODAS las filas filtradas en `todas` para el
+      // spread de un strike tecleado después de esta carga (spreadDeForm), sin esperar al refresco.
+      if (indice && cadena.filas.length > CADENA_STRIKES) cadena = Object.assign({}, cadena, { filas: strikesCercanos(cadena.filas, near || cadena.near, CADENA_STRIKES, Number(f.strike)), todas: cadena.filas });
     }
     Object.assign(o, { cadena, cadenaExp: exp, cadenaClave: sym + '|' + (exp || ''), cadenaTs: Date.now(), cadenaErr: null });
   } catch (e) { o.cadenaErr = textoErrorCadena(e); }
@@ -11767,10 +11055,11 @@ function pintarCadena() {
   // quoteStatus/quoteType de E*TRADE: REALTIME · DELAYED · CLOSING (cierre del
   // día) · EH_* (fuera de horario). Solo DELAYED significa que faltan los acuerdos.
   const est = (c && c.estado) || q.estado || '';
-  const vivo = /DELAY/i.test(est) ? `<span style="color:var(--oro)">retrasado — activa cotizaciones en tiempo real en ${esc(BROKER_NOMBRE[_ord.broker || 'etrade'] || _ord.broker)}</span>`
+  const nomCad = esc(BROKER_NOMBRE[(_ord.broker || 'etrade') === 'schwab' ? 'etrade' : (_ord.broker || 'etrade')] || _ord.broker);   // v83: la cadena es de E*TRADE (también en un formulario viejo de Schwab)
+  const vivo = /DELAY/i.test(est) ? `<span style="color:var(--oro)">retrasado — activa cotizaciones en tiempo real en ${nomCad}</span>`
     : /REALTIME/i.test(est) ? '<span style="color:var(--verde)">en vivo</span>'
     : /CLOS|EH_/i.test(est) ? '<span class="mut">mercado cerrado · último precio</span>' : '';
-  // v79 (rev 2): si la cadena es de una fecha que no está en la lista (la diaria SPXW de una señal «SPX» en Schwab), esa fecha
+  // v79 (rev 2): si la cadena es de una fecha que no está en la lista (una diaria vencida o no listada del índice), esa fecha
   // va primera y marcada: antes el selector mostraba otra (la primera de la lista) y elegirla no disparaba onchange.
   const vsL = _ord.vencs || [], expFuera = vsL.length > 0 && _ord.cadenaExp && /^\d{4}-\d{2}-\d{2}$/.test(_ord.cadenaExp) && !vsL.some(v => v.ymd === _ord.cadenaExp);   // rev 3: sin lista, sin selector (como antes)
   const otraSel = (c && Array.isArray(c.otraRaiz) && c.otraRaiz.length === 1) ? c.otraRaiz[0] : '';
@@ -11781,31 +11070,27 @@ function pintarCadena() {
   // v66 (A2): la leyenda de la cadena tampoco pinta un rango que no vale (rangoValido)
   const rangoTxt = !(rango && rango.lo != null) ? '' : !rangoValido(rango.lo, rango.hi) ? ' · rango óptimo: rango inválido'
     : ` · rango óptimo $${Math.round(rango.lo)}–$${Math.round(rango.hi)}${rango.fuente === 'academia' ? ' (método academia)' : rango.fuente === 'tabla' ? ' (tabla academia)' : ' (delta)'}`;
-  // v79 (spec81): en Schwab «SPX» son solo los mensuales AM; las diarias y semanales son otro contrato, «SPXW»
-  const avisoRaiz = (_ord.broker === 'schwab' && String(f.symbol).toUpperCase() === 'SPX' && _ord.vencsOtraRaiz > 0)
-    ? `<div class="mut" style="font-size:11.5px;margin-bottom:4px">«SPX» en Schwab: solo vencimientos mensuales (AM). Las diarias y semanales son «SPXW»: escríbelo en el símbolo.</div>` : '';
   // v80 (spec82): «SPX» por E*TRADE en un vencimiento que también es de SPXW (el tercer viernes): esta cadena y esta orden son el SPX
   // MENSUAL AM (se negocia hasta el cierre del día hábil anterior y liquida con la apertura), no la SPXW (PM) de las señales y las diarias.
   const avisoAm = ((_ord.broker || 'etrade') === 'etrade' && f.symbol === 'SPX' && f.accion !== 'venta' && c && c.filas.length && Array.isArray(c.otraRaiz) && c.otraRaiz.includes('SPXW'))
     ? `<div class="aviso" style="font-size:11.5px;margin-bottom:4px">En E*TRADE el ${esc(_ord.cadenaExp || '')} tiene dos contratos: esta cadena y esta orden son «SPX», el MENSUAL AM (se negocia hasta el cierre del día hábil anterior y liquida con la apertura de ese día). Las señales y las diarias son «SPXW» (PM). ${_ord.orden ? 'Para cambiar el símbolo a SPXW, edita la orden.' : `<a href="#" onclick="MZ.cadenaRaiz('SPXW');return false">Cambiar el símbolo a SPXW</a>`}</div>` : '';
-  let h = `<div class="cadena">${avisoRaiz}${avisoAm}<div class="fila" style="margin-bottom:4px">
+  let h = `<div class="cadena">${avisoAm}<div class="fila" style="margin-bottom:4px">
     <span class="mut"><b style="color:var(--tx)">${esc(f.symbol)}</b> ${q.last != null ? '$' + q.last.toFixed(2) : ''} ${(q.bid != null && q.ask != null) ? `<span class="fresco">${q.bid.toFixed(2)}/${q.ask.toFixed(2)}</span>` : ''} ${vivo}</span>
     <span style="display:flex;gap:8px;align-items:center">${sel}<a href="#" onclick="MZ.cadenaRefrescar();return false" style="font-size:13px">↻</a></span></div>`;
-  if (err === 'RECONECTAR_SW') h += `<div class="mut" style="color:var(--rojo);font-size:11.5px">Cadena: el login semanal de Schwab caducó — <a href="#" onclick="MZ.conectar('schwab');return false">reconectar Schwab</a></div>`;
-  else if (err === 'RECONECTAR') h += `<div class="mut" style="color:var(--rojo);font-size:11.5px">Cadena: la sesión de E*TRADE expiró — <a href="#" onclick="MZ.conectar('etrade');return false">reconectar E*TRADE</a></div>`;
+  if (err === 'RECONECTAR') h += `<div class="mut" style="color:var(--rojo);font-size:11.5px">Cadena: la sesión de E*TRADE expiró — <a href="#" onclick="MZ.conectar('etrade');return false">reconectar E*TRADE</a></div>`;
   else if (err) h += `<div class="mut" style="color:var(--rojo);font-size:11.5px">Cadena: ${esc(err)}</div>`;
-  else if (!c) h += `<div class="mut" style="font-size:11.5px">consultando ${esc(BROKER_NOMBRE[_ord.broker || 'etrade'] || _ord.broker)}…</div>`;
-  else if (!c.filas.length && ['schwab', 'etrade'].includes(_ord.broker || 'etrade') && Array.isArray(c.otraRaiz) && c.otraRaiz.length === 1) {
-    // v79 (rev): esa fecha en Schwab es de la otra raíz (SPX ⇄ SPXW): se dice y se ofrece cambiar el símbolo (mismo vencimiento, strike y límite)
-    // v80 (spec82): también en E*TRADE (la cadena de «SPX» en una diaria trae solo SPXW)
+  else if (!c) h += `<div class="mut" style="font-size:11.5px">consultando ${nomCad}…</div>`;
+  else if (!c.filas.length && (_ord.broker || 'etrade') === 'etrade' && Array.isArray(c.otraRaiz) && c.otraRaiz.length === 1) {
+    // v79 (rev) / v80 (spec82): esa fecha es de la otra raíz (SPX ⇄ SPXW; la cadena de «SPX» en una diaria trae solo SPXW): se dice
+    // y se ofrece cambiar el símbolo (mismo vencimiento, strike y límite). v83: solo E*TRADE (Schwab salió de la app)
     const otra = c.otraRaiz[0];
     const sinEnlace = (_ord.broker || 'etrade') === 'etrade' && otra !== 'SPXW';
     // v80 (spec82 C2): en E*TRADE, de «SPXW» al SPX AM no se ofrece el cambio y se dice solo lo que E*TRADE trajo (con las dos
     // raíces en esa fecha, «es de SPX» sería falso: la cadena viene recortada por strikes).
     if (sinEnlace) h += `<div class="mut" style="font-size:11.5px">E*TRADE no trajo contratos «${esc(f.symbol)}» para el vencimiento ${esc(_ord.cadenaExp || '')}: solo de «${esc(otra)}» (otro contrato).</div>`;
-    else h += `<div class="mut" style="font-size:11.5px">En ${esc(BROKER_NOMBRE[_ord.broker || 'etrade'] || _ord.broker)} el vencimiento ${esc(_ord.cadenaExp || '')} es de «${esc(otra)}», no de «${esc(f.symbol)}» (otro contrato). ${_ord.orden ? `Para cambiar el símbolo a ${esc(otra)}, edita la orden.` : `<a href="#" onclick="MZ.cadenaRaiz('${esc(otra)}');return false">Cambiar el símbolo a ${esc(otra)}</a>`}</div>`;   // rev 3: con la orden revisada, sin enlace
+    else h += `<div class="mut" style="font-size:11.5px">En ${nomCad} el vencimiento ${esc(_ord.cadenaExp || '')} es de «${esc(otra)}», no de «${esc(f.symbol)}» (otro contrato). ${_ord.orden ? `Para cambiar el símbolo a ${esc(otra)}, edita la orden.` : `<a href="#" onclick="MZ.cadenaRaiz('${esc(otra)}');return false">Cambiar el símbolo a ${esc(otra)}</a>`}</div>`;   // rev 3: con la orden revisada, sin enlace
   }
-  else if (!c.filas.length) h += `<div class="mut" style="font-size:11.5px">${esc(BROKER_NOMBRE[_ord.broker || 'etrade'] || _ord.broker)} no devolvió strikes ${normSimboloSenal(f.symbol) === 'SPX' ? 'de ' + esc(f.symbol) + ' ' : ''}para ese vencimiento.</div>`;
+  else if (!c.filas.length) h += `<div class="mut" style="font-size:11.5px">${nomCad} no devolvió strikes ${normSimboloSenal(f.symbol) === 'SPX' ? 'de ' + esc(f.symbol) + ' ' : ''}para ese vencimiento.</div>`;
   else {
     const spot = q.last != null ? q.last : c.near;
     const dist = spot != null ? Math.min(...c.filas.map(x => Math.abs(x.strike - spot))) : null;
@@ -11836,18 +11121,18 @@ function pintarCadena() {
   }
   box.innerHTML = h + '</div>';
 }
-// v79 (rev): cambia el símbolo del formulario a la raíz que sí tiene ese vencimiento en Schwab (SPX ⇄ SPXW), como si se
+// v79 (rev): cambia el símbolo del formulario a la raíz que sí tiene ese vencimiento (SPX ⇄ SPXW), como si se
 // escribiera a mano (mismos manejadores input/change: rango, avisos, total y la cadena de nuevo). Vencimiento, strike y límite
 // no se tocan: son los del mismo contrato económico. Cinturón: solo entre raíces del MISMO subyacente y con la cadena de ese
 // símbolo a la vista.
-// v79 (rev 2): el cinturón exige además Schwab, sin revisión de la orden en curso (_ord.orden / campo deshabilitado), la cadena
+// v79 (rev 2): el cinturón exige además el bróker de la orden (v83: solo E*TRADE), sin revisión de la orden en curso (_ord.orden / campo deshabilitado), la cadena
 // a la vista de ESE símbolo y vencimiento, y que esa cadena haya dicho que la fecha es de R (otraRaiz); si no, solo repinta
 // (un enlace viejo que siguiera en pantalla durante un refresco no hace nada).
 function cadenaRaiz(r) {
   if (!_ord) return; const s = $('#oSym'); if (!s) return;
   const f = leerFormOrden(), R = String(r || '').trim().toUpperCase(), c = _ord.cadena;
   if (!/^[A-Z]{1,6}$/.test(R) || R === f.symbol || normSimboloSenal(R) !== normSimboloSenal(f.symbol)) return;
-  if (!['schwab', 'etrade'].includes(_ord.broker || 'etrade') || _ord.orden || s.disabled || !c || !Array.isArray(c.otraRaiz) || !c.otraRaiz.includes(R)
+  if ((_ord.broker || 'etrade') !== 'etrade' || _ord.orden || s.disabled || !c || !Array.isArray(c.otraRaiz) || !c.otraRaiz.includes(R)
     || String(_ord.cadenaClave || '') !== f.symbol + '|' + (f.expiracion || '') || _ord.cadenaExp !== f.expiracion) { pintarCadena(); return; }
   s.value = R;
   ['input', 'change'].forEach(t => s.dispatchEvent(new Event(t, { bubbles: true })));
@@ -11901,12 +11186,11 @@ async function cargarCtxOrden() {
   const unidas = unirOperaciones(pos.data || [], bt.data || [], libroOrd).ops;
   const opsSemana = unidas.filter(p => (p.abierta_fecha_ny || '') >= lun).length;
   const opsHoy = unidas.filter(p => (p.abierta_fecha_ny || '') === hoy).length;
-  // saldo por bróker (una fila por bróker en cuenta_snapshots) + total
+  // saldo por bróker (una fila por bróker en cuenta_snapshots) + total. v83: sin la foto vieja de Schwab (salió de la app)
   const saldos = {};
-  (cs.data || []).forEach(c => { if (c.broker) saldos[c.broker] = Number(c.saldo_neto) || 0; });
+  (cs.data || []).forEach(c => { if (c.broker && c.broker !== 'schwab') saldos[c.broker] = Number(c.saldo_neto) || 0; });
   // E*TRADE: si hay saldo vivo reciente en este equipo (caché de 5 min), manda ese
   try { const c = JSON.parse(localStorage.getItem(ET_K.cache) || 'null'); if (c && c.snap && Number(c.snap.saldo_neto) > 0) saldos.etrade = Number(c.snap.saldo_neto); } catch (_) {}
-  try { const c = JSON.parse(localStorage.getItem(SW_K.cache) || 'null'); if (c && c.snap && Number(c.snap.saldo_neto) > 0) saldos.schwab = Number(c.snap.saldo_neto); } catch (_) {}
   const saldo = Object.values(saldos).reduce((s, v) => s + v, 0);
   const broker = (_ord && _ord.broker) || 'etrade';       // bróker elegido en el formulario
   const saldoBroker = saldos[broker] > 0 ? saldos[broker] : null;
@@ -12037,7 +11321,8 @@ async function ordenPreview() {
   }
   o0.expPrevia = f.expiracion;   // v80: la fecha de esta vista previa, para el mensaje de «Enviar»
   o0.mensualAmVisto = !!_ord.mensualAmAviso;   // v80 (spec82 C1, jueces): si esta vista previa ya lleva el aviso del mensual AM (aceptado arriba)
-  if ((_ord.broker || 'etrade') === 'schwab') return ordenPreviewSchwab(f, av, err, btn);
+  // v83: Schwab salió de la app (Andrés: «saca a thinkorswim»): una orden con ese bróker no va a ningún lado
+  if ((_ord.broker || 'etrade') === 'schwab') { err.textContent = 'Schwab ya no se opera desde la Mesa: esta orden no se envía a ningún bróker.'; return; }
   // 1) credenciales de E*TRADE (viven en este dispositivo) — antes del PIN,
   //    para no hacer teclear el PIN si falta el login diario
   const cr = etCreds();
@@ -12094,80 +11379,6 @@ async function ordenPreview() {
   }
   if (_ord === o0) { btn.disabled = false; btn.textContent = textoBotonPreview(_ord && _ord.broker); }
 }
-// Schwab NO tiene vista previa en su API: la «revisión» es local (misma fila
-// 'preview' en la bitácora, mismo reloj de 3 min, mismo PIN al enviar).
-async function ordenPreviewSchwab(f, av, err, btn) {
-  const o0 = _ord;   // ver ordenPreview: la revisión solo se guarda en el formulario que la pidió
-  if (!swCreds()) { err.textContent = 'Conecta Schwab primero: Cuentas → Charles Schwab → Conectar (login semanal).'; return; }
-  if (swVencido()) { err.textContent = 'El login semanal de Schwab caducó. Reconecta en Cuentas → Charles Schwab.'; return; }
-  const uid = sesionActiva && sesionActiva.user && sesionActiva.user.id;
-  if (!uid) { err.textContent = 'Sin sesión. Sal y vuelve a entrar.'; return; }
-  pintarArmadoOrden();
-  btn.disabled = true; btn.textContent = 'Revisando…';
-  const pre = _ord.pre || {};
-  const proposito = propositoDe(f, pre);
-  const planO = (_ord.ctx && _ord.ctx.plan) || planActivo();   // plan que se CONGELA en la compra
-  const orden = construirOrdenSchwab(f);
-  const rango = rangoDeCtx(_ord.ctx && _ord.ctx.rangos, f.symbol);   // v76: spec78 · el semáforo de SPXW con el rango de SPX (la orden sigue siendo SPXW)
-  const semaforo = (f.tipo !== 'EQ' && f.accion !== 'venta' && f.priceType === 'LIMIT') ? semaforoRango(Number(f.limitPrice), rango) : null;
-  const extra = { proposito, senal_id: pre.senal_id || null, posicion_id: (f.accion === 'venta' && pre.posicion_id) ? pre.posicion_id : null };
-  try {
-    const hash = await swCuenta();
-    let num = ''; try { num = localStorage.getItem(SW_K.num) || ''; } catch (_) {}
-    const cuentaTxt = num ? ' ' + mascaraCuenta(num) : '';
-    const filaBase = () => ({ ...filaOrdenSchwab({ ...f, clientOrderId: clientOrderIdNuevo() }, orden, extra), user_id: uid, overrides: av });
-    // vista previa REAL de Schwab (previewOrder): valida y cotiza sin colocar nada
-    const rp = await swPost('/schwab/orden/preview', { hash, orden });
-    let P = null, nota = '';
-    if (rp.status === 401) throw new Error('La sesión de Schwab caducó — reconecta en Cuentas → Charles Schwab.');
-    const emp = swMensajeError(rp);
-    if (rp.status === 200 && rp.data && typeof rp.data === 'object' && !emp) P = rp.data;
-    else if ([400, 422].includes(rp.status) && rp.data && (rp.data.message || rp.data.errors)) {
-      await sb.from('ordenes').insert({ ...filaBase(), estado: 'rechazada', respuesta: recortarJson(rp.data, 4096) }).then(() => {}, () => {});
-      throw new Error('Schwab rechazó la orden en la revisión: ' + (emp || 'sin detalle'));
-    } else nota = 'Schwab no devolvió vista previa (HTTP ' + rp.status + (emp ? ': ' + emp : '') + '): revisión local.';
-    const res = resumenPreviewSchwab(P);
-    if (res.rechazos.length) {
-      await sb.from('ordenes').insert({ ...filaBase(), estado: 'rechazada', respuesta: recortarJson(P, 4096) }).then(() => {}, () => {});
-      throw new Error('Schwab rechazó la orden en la revisión: ' + res.rechazos.join(' · '));
-    }
-    const fila = { ...filaBase(), estado: 'preview',
-      preview: Object.assign({ _mz: { semaforo, rango: rango ? { lo: rango.lo, hi: rango.hi } : null, gtc_auto: f.accion !== 'venta' && !!($('#oGtcAuto') && $('#oGtcAuto').checked), local: !P,
-          plan_pct: f.accion !== 'venta' ? planO.gtcPct : null, stop_pct: f.accion !== 'venta' ? planO.stopPct : null },
-        orden: recortarJson(orden, 3000), total: totalOrden(f) }, P ? recortarJson(P, 3500) : {}) };
-    const ins = await sb.from('ordenes').insert(fila).select('id').single();
-    if (ins.error) throw new Error('No pude guardar la revisión: ' + ins.error.message);
-    if (_ord !== o0) { sb.from('ordenes').update({ estado: 'expirada' }).eq('id', ins.data.id).then(() => {}, () => {}); return; }
-    Object.assign(_ord, { f, orden, previewIds: [{ local: !P, schwab: !!P }], filaId: ins.data.id, estadoFila: 'preview', indeterminado: false, accountIdKey: hash, caduca: Date.now() + PREVIEW_SEG * 1000 });
-    const msgs = [`Al tocar «Enviar», la orden entra directo a tu cuenta de Schwab${cuentaTxt} (${orden.orderLegCollection[0].instrument.symbol.trim()}).`].concat(res.avisos, nota ? [nota] : []);
-    pintarPreviewOrden({ _local: !P, estimatedTotalAmount: res.valor != null ? res.valor : totalOrden(f), estimatedCommission: res.comision,
-      Order: [{ messages: { Message: msgs.map(m => ({ description: m })) } }] });
-    bloquearFormOrden(true);
-  } catch (e) {
-    if (_ord === o0) err.textContent = String((e && e.message) || e);
-  }
-  if (_ord === o0) { btn.disabled = false; btn.textContent = textoBotonPreview('schwab'); }
-}
-// Lee lo útil de la respuesta de previewOrder de Schwab (forma tolerante):
-// valor de la orden, comisión proyectada, rechazos y avisos.
-function resumenPreviewSchwab(P) {
-  const out = { valor: null, comision: null, rechazos: [], avisos: [] };
-  if (!P || typeof P !== 'object') return out;
-  const os = P.orderStrategy || P;
-  const bal = os.orderBalance || P.orderBalance || {};
-  out.valor = num2(bal.orderValue);
-  out.comision = num2(bal.projectedCommission);
-  if (out.comision == null) {
-    const c = (P.commissionAndFee || {}).commission || {}; let tot = 0, hay = false;
-    for (const leg of (c.commissionLegs || [])) for (const v of (leg.commissionValues || [])) { const n = Number(v.value); if (Number.isFinite(n)) { tot += n; hay = true; } }
-    if (hay) out.comision = Math.round(tot * 100) / 100;
-  }
-  const vr = os.orderValidationResult || P.orderValidationResult || {};
-  const txt = (x) => (x && (x.message || x.description || x.activityMessage)) || (typeof x === 'string' ? x : (x ? JSON.stringify(x) : ''));
-  out.rechazos = (vr.rejects || []).map(txt).filter(Boolean);
-  out.avisos = [].concat(vr.warns || [], vr.alerts || [], vr.reviews || []).map(txt).filter(Boolean);
-  return out;
-}
 function pintarPreviewOrden(P) {
   const box = $('#oPrev'); if (!box || !_ord) return;
   const o = (Array.isArray(P.Order) ? P.Order[0] : P.Order) || {};
@@ -12216,7 +11427,7 @@ async function ordenPlace() {
   err.textContent = '';
   if (_ord.indeterminado) { err.textContent = 'Verifica en E*TRADE si la orden entró antes de reintentar.'; return; }
   if (!_ord.previewIds || Date.now() > _ord.caduca) { err.textContent = 'La vista previa caducó (3 min). Vuelve a previsualizar.'; return; }
-  // v80 (spec82 C1, jueces): si la barrera del mensual AM llegó DESPUÉS de la vista previa, «Enviar» no coloca nada (E*TRADE y Schwab).
+  // v80 (spec82 C1, jueces): si la barrera del mensual AM llegó DESPUÉS de la vista previa, «Enviar» no coloca nada.
   // Escribir «SPX» como último campo dispara la carga de su lista y su cadena, y la vista previa podía salir antes de que llegaran
   // (sin aviso); al llegar, cargarCadena → pintarAvisosOrden marca _ord.mensualAmAviso, pero «Enviar» no lo miraba y colocaba el
   // mensual AM sin «Entiendo, rompo la regla». o0.mensualAmVisto = la vista previa ya lo llevaba (aceptado).
@@ -12228,7 +11439,7 @@ async function ordenPlace() {
   // el PIN pudo tardar: la vista previa debe seguir vigente
   if (!_ord.previewIds || Date.now() > _ord.caduca) { err.textContent = 'La vista previa caducó mientras tecleabas el PIN. Vuelve a previsualizar.'; return; }
   if (o0.mensualAmAviso && !o0.mensualAmVisto) { err.textContent = '«SPX» ' + String(o0.expPrevia || '') + ' es el contrato MENSUAL AM (lo supe después de la vista previa): no se envió nada. Toca «Editar la orden» y vuelve a previsualizar: ahí se pide «Entiendo, rompo la regla» (o escribe SPXW en el símbolo).'; return; }   // v80 (spec82 C1, jueces): la lista pudo llegar durante el PIN
-  if ((_ord.broker || 'etrade') === 'schwab') return ordenPlaceSchwab(err, b, o0);
+  if ((_ord.broker || 'etrade') === 'schwab') { err.textContent = 'Schwab ya no se opera desde la Mesa: no se envió nada.'; return; }   // v83
   const cr = etCreds();
   if (!cr) { err.textContent = 'Conecta E*TRADE primero.'; return; }
   const id = o0.filaId, ahora = () => new Date().toISOString();
@@ -12288,60 +11499,8 @@ async function ordenPlace() {
   } finally { o0.enviando = false; _escriturasBroker = Math.max(0, _escriturasBroker - 1); }
 }
 
-// Envío a Schwab: POST directo (201 + id en Location). Misma semántica de
-// rechazo/indeterminado que E*TRADE: solo es rechazo si habló Schwab (400 con
-// message/errors) o el proxy paró ANTES (400/403 con {error}).
-async function ordenPlaceSchwab(err, b, o0) {
-  const id = o0.filaId, ahora = () => new Date().toISOString();
-  const anotar = async (estado, extra) => {
-    if (!id) return null;
-    const { error } = await sb.from('ordenes').update(Object.assign({ estado, actualizado_at: ahora() }, extra || {})).eq('id', id);
-    if (!error) o0.estadoFila = estado;
-    return error || null;
-  };
-  const propio = () => _ord === o0;   // ver ordenPlace
-  o0.enviando = true;
-  _escriturasBroker++;   // v66 rev68: ver ordenPlace
-  b.disabled = true; b.textContent = 'Enviando a Schwab…';
-  let r = null, indeterminado = false;
-  try {
-    r = await swPost('/schwab/orden/place', { hash: o0.accountIdKey, orden: o0.orden });
-    const d = r.data || {};
-    const em = swMensajeError(r);
-    if (r.status === 401) throw new Error('La sesión de Schwab caducó — reconecta en Cuentas → Charles Schwab.');
-    const paroProxy = [400, 403].includes(r.status) && !!d.error;
-    const habloSchwab = (r.status === 200 && d.orderId != null) || (r.status === 400 && !!(d.message || d.errors));
-    if (r.status >= 500 || (!habloSchwab && !paroProxy)) {
-      indeterminado = true;
-      throw new Error('Sin respuesta clara de Schwab al enviar (HTTP ' + r.status + ').');
-    }
-    if (r.status >= 400 || d.orderId == null) {
-      await anotar('rechazada', { respuesta: recortarJson(d, 4096) });
-      throw new Error(em || 'Schwab no confirmó la orden (HTTP ' + r.status + ').');
-    }
-    const datos = { orden_id_ext: String(d.orderId), respuesta: recortarJson(d, 4096) };
-    let e2 = await anotar('enviada', datos);
-    if (e2) e2 = await anotar('enviada', datos);
-    if (e2) toast('Orden #' + d.orderId + ' enviada a Schwab, pero no pude anotarla: verifícala en Schwab');
-    if (o0.timer) clearInterval(o0.timer);
-    toast('Orden enviada a Schwab');
-    if (propio()) cerrarOrden();
-    ruta();
-  } catch (e) {
-    const msg = String((e && e.message) || e);
-    if (!r || indeterminado) {
-      o0.indeterminado = true;
-      try { await anotar('error', { respuesta: { error: msg, nota: 'sin respuesta clara al enviar: verifica en Schwab' } }); } catch (_) {}
-      if (propio()) { err.textContent = msg + ' Verifica en Schwab si la orden entró ANTES de reintentar.'; b.disabled = true; b.textContent = 'Verifica en Schwab'; }
-      else { alert(msg + ' Verifica en Schwab si esa orden entró ANTES de repetirla.'); ruta(); }
-      return;
-    }
-    if (propio()) { err.textContent = msg; b.disabled = false; b.textContent = 'Enviar orden'; }
-    else toast(msg);
-  } finally { o0.enviando = false; _escriturasBroker = Math.max(0, _escriturasBroker - 1); }
-}
 
-// ---- Copiloto: ÓRDENES EN TU BRÓKER (E*TRADE y Schwab) ----
+// ---- Copiloto: ÓRDENES EN TU BRÓKER (E*TRADE) ----
 function seccionOrdenes(filas) {
   const sinc = _ordSync.err ? `<span style="color:var(--rojo)">${esc(_ordSync.err)} — <a href="#" onclick="location.hash='#/cuentas';return false">Cuentas</a></span>`
     : _ordSync.ts ? `sincronizado con el bróker ${esc(horaNY(_ordSync.ts))} NY · se actualiza sola` : 'se sincroniza sola con el bróker';
@@ -12381,14 +11540,14 @@ function tarjetaOrden(o) {
     <div class="fila" style="margin-top:6px"><b style="font-size:13.5px">${esc(contrato)}</b>
       <span class="mut mono">${esc(o.accion)} ×${esc(Number(o.cantidad))}</span></div>
     <div class="fila" style="margin-top:3px"><span class="mut">${esc(prop)} · ${precio} · ${o.order_term === 'GOOD_UNTIL_CANCEL' ? 'GTC' : 'DAY'}${o.orden_id_ext ? ' · #' + esc(o.orden_id_ext) : ''}</span>
-      ${o.estado === 'enviada' && o.orden_id_ext ? `<button class="btnsec" style="flex:none;padding:7px 12px" onclick="MZ.cancelarOrden(${Number(o.id)}, '${esc(o.orden_id_ext)}', '${esc(o.broker || 'etrade')}')">Cancelar</button>` : ''}</div>
+      ${o.estado === 'enviada' && o.orden_id_ext && o.broker !== 'schwab' ? `<button class="btnsec" style="flex:none;padding:7px 12px" onclick="MZ.cancelarOrden(${Number(o.id)}, '${esc(o.orden_id_ext)}', '${esc(o.broker || 'etrade')}')">Cancelar</button>` : ''}</div>
     ${ov.length ? `<div class="mut" style="margin-top:4px;color:var(--oro);font-size:11px">override: ${esc(ov.join(' · '))}</div>` : ''}
   </div>`;
 }
 // op.sinConfirmar: el corte ya pidió confirmación una vez. Devuelve true si el
 // bróker aceptó la solicitud (la cancelación la CONFIRMA después la sincronización).
 async function cancelarOrden(id, orderId, broker, op) {
-  if (broker === 'schwab') return cancelarOrdenSchwab(id, orderId);
+  if (broker === 'schwab') { toast('Schwab ya no se opera desde la Mesa: cancélala en Schwab.'); return false; }   // v83
   op = op || {};
   if (!op.sinConfirmar && !confirm('¿Cancelar en E*TRADE la orden #' + orderId + '?')) return false;
   const cr = etCreds();
@@ -12407,31 +11566,6 @@ async function cancelarOrden(id, orderId, broker, op) {
     if (r.status >= 400 || em) { toast('E*TRADE: ' + (em || 'HTTP ' + r.status)); ordenesActualizar({ silencioso: true, forzar: true }); return false; }
     if (id != null) await marcarCancelando(id, C);       // «being processed»: la sincronización confirma CANCELLED (o FILLED si se llenó antes)
     else fueraMarcarCancelando('etrade', orderId);        // v52: puesta fuera de la Mesa (sin fila en la bitácora)
-    toast('Cancelación solicitada — se confirma sola');
-    ruta();
-    setTimeout(() => ordenesActualizar({ silencioso: true, forzar: true }), 4000);
-    return true;
-  } catch (e) { toast('No pude cancelar: ' + ((e && e.message) || e)); return false; }
-  finally { _escriturasBroker = Math.max(0, _escriturasBroker - 1); }
-}
-// Cruza las órdenes 'enviadas' con E*TRADE (abiertas + ejecutadas de los últimos
-// 7 días) y actualiza estados; una ENTRADA ejecutada crea la posición y una
-// SALIDA ejecutada cierra la suya.
-async function cancelarOrdenSchwab(id, orderId, op) {
-  op = op || {};
-  if (!op.sinConfirmar && !confirm('¿Cancelar en Schwab la orden #' + orderId + '?')) return false;
-  if (!swCreds()) { toast('Conecta Schwab primero'); return false; }
-  if (swVencido()) { toast('Login semanal de Schwab caducado — reconecta'); return false; }
-  toast('Cancelando en Schwab…');
-  _escriturasBroker++;   // v66 rev68: ver cancelarOrden
-  try {
-    const hash = await swCuenta();
-    const r = await swPost('/schwab/orden/cancel', { hash, orderId: String(orderId) });
-    const em = swMensajeError(r);
-    if (r.status === 401) { toast('La sesión de Schwab caducó — reconecta en Cuentas'); return false; }
-    if (r.status >= 400 || em) { toast('Schwab: ' + (em || 'HTTP ' + r.status)); ordenesActualizar({ silencioso: true, forzar: true }); return false; }
-    if (id != null) await marcarCancelando(id, r.data || {});
-    else fueraMarcarCancelando('schwab', orderId);        // v52: puesta fuera de la Mesa (sin fila en la bitácora)
     toast('Cancelación solicitada — se confirma sola');
     ruta();
     setTimeout(() => ordenesActualizar({ silencioso: true, forzar: true }), 4000);
@@ -12464,7 +11598,7 @@ async function cortarPosicion(posId) {
     const { data: p } = await sb.from('posiciones').select('*').eq('id', posId).maybeSingle();
     if (!p || p.estado !== 'abierta') { toast('Esa posición ya no está abierta'); return 'cerrada'; }
     const broker = p.broker || 'etrade', nombre = BROKER_NOMBRE[broker] || broker;
-    if (!['etrade', 'schwab'].includes(broker)) { alert('Esta posición es de ' + nombre + ': córtala en tu bróker y registra la salida.'); return 'sin_broker'; }
+    if (broker !== 'etrade') { alert('Esta posición es de ' + nombre + ': córtala en tu bróker y registra la salida.'); return 'sin_broker'; }
     if (!brokersOperables().includes(broker)) { alert('Reconecta ' + nombre + ' (Cuentas) para cortar esta posición.'); return 'sin_broker'; }
     const contrato = `${p.symbol} ${p.direccion}${p.strike != null ? ' ' + Number(p.strike) : ''} ×${Number(p.contratos) || 1}`;
     if (!confirm(`¿Cortar ${contrato}?\n\nSe cancelan tus ventas vivas de esta posición en ${nombre}, se espera a que ${nombre} confirme la cancelación y se abre la venta al bid (DAY). Nada se envía sin tu toque y tu PIN.`)) return 'cancelado';
@@ -12519,8 +11653,7 @@ async function cancelarVentasVivas(p, contrato, nombre) {
     if (lista.length) {
       toast(`Cancelando ${lista.length > 1 ? lista.length + ' ventas' : 'tu venta'} en ${nombre}…`);
       for (const o of lista) {
-        if ((o.broker || 'etrade') === 'schwab') await cancelarOrdenSchwab(o.id, o.orden_id_ext, { sinConfirmar: true });
-        else await cancelarOrden(o.id, o.orden_id_ext, 'etrade', { sinConfirmar: true });
+        await cancelarOrden(o.id, o.orden_id_ext, (o.broker || 'etrade') === 'schwab' ? 'schwab' : 'etrade', { sinConfirmar: true });   // v83: una de Schwab no se toca
       }
       const ids = lista.map(o => o.id), t0 = Date.now();
       let confirmado = false;
@@ -12552,21 +11685,15 @@ async function cancelarVentasVivas(p, contrato, nombre) {
   }
 }
 // bid vivo de UN contrato (para la venta del corte) con la sesión del bróker de la posición.
-// v80 (spec82 C6): devuelve { bid, estado } o null sin bid. estado = el quoteStatus de E*TRADE (REALTIME, DELAYED, CLOSING…) o el
-// de la cadena de Schwab (REALTIME / DELAYED; '' si no lo dice). Un bid que no es en vivo NO se tira: el corte lo usa y su
+// v80 (spec82 C6): devuelve { bid, estado } o null sin bid. estado = el quoteStatus de E*TRADE (REALTIME, DELAYED, CLOSING…;
+// '' si no lo dice). Un bid que no es en vivo NO se tira: el corte lo usa y su
 // formulario lo avisa (avisoBidCorte).
 async function bidDeContrato(p) {
   const brk = p.broker || 'etrade', sym = String(p.symbol || '').toUpperCase(), exp = String(p.expiracion || ''), k = Number(p.strike);
   if (!sym || !/^\d{4}-\d{2}-\d{2}$/.test(exp) || !(k > 0)) return null;
   try {
-    if (brk === 'schwab') {
-      // v79: spec81 · el índice se pide como «$SPX» y del strike se toma el contrato de la raíz de la posición (SPXW ≠ SPX AM)
-      const rc = await conTope(swRead('/marketdata/v1/chains', { symbol: subyacenteSchwab(sym), contractType: p.direccion === 'PUT' ? 'PUT' : 'CALL', strike: k, fromDate: exp, toDate: exp }), 8000, 'sin bid');
-      if (rc.status >= 400 || swMensajeError(rc)) return null;
-      const cad = parsearCadenaSchwab(rc, sym);
-      const b = bidDeCadena(cad, k, p.direccion);
-      return b == null ? null : { bid: b, estado: String((cad && cad.estado) || '') };   // v80 (spec82 C6)
-    } else {
+    if (brk === 'schwab') return null;   // v83: Schwab salió de la app (sin cadena de Schwab: sin bid)
+    {
       // v80 (spec82): el bid del CONTRATO exacto (cotización de opción «raíz:año:mes:día:CALL|PUT:strike», detailFlag OPTIONS, la de
       // cotizarVivo): la raíz va en el primer campo (SPXW ≠ SPX AM, comprobado el 14-dic). Antes: la cadena con la raíz cruda («SPXW»
       // es inválido → corte sin bid; la de «SPX» del tercer viernes mezcla AM y PM y se tomaba el primero del strike).
@@ -12611,28 +11738,9 @@ async function marcarCancelando(id, detalle) {
   const resp = Object.assign({}, (fila && fila.respuesta) || {}, { _vivo: { status: 'CANCEL_REQUESTED', ts: new Date().toISOString() }, _cancel: recortarJson(detalle || {}, 1024) });
   await sb.from('ordenes').update({ respuesta: resp, actualizado_at: new Date().toISOString() }).eq('id', id);
 }
-// Estado normalizado de una orden remota (E*TRADE o Schwab) para la sincronización:
+// Estado normalizado de una orden remota de E*TRADE para la sincronización:
 // {st, nuevo, qty, fill, ejecutadaAt, vivo}. `nuevo` null = sigue activa.
-function normalizarRemota(broker, rem) {
-  if (broker === 'schwab') {
-    const st = String(rem.status || '').toUpperCase();
-    let qty = 0, costo = 0;
-    for (const act of (rem.orderActivityCollection || [])) for (const el of (act.executionLegs || [])) {
-      const q = Number(el.quantity) || 0, p = Number(el.price);
-      if (q > 0 && Number.isFinite(p)) { qty += q; costo += q * p; }
-    }
-    const fill = qty > 0 ? Math.round(costo / qty * 10000) / 10000 : Number(rem.price);
-    if (!(qty > 0)) qty = Number(rem.filledQuantity) || 0;
-    // un final CANCELED/EXPIRED con contratos llenados es una ejecución PARCIAL: lo llenado cuenta
-    const finalConFills = (st === 'CANCELED' || st === 'EXPIRED' || st === 'REPLACED') && qty > 0;
-    const nuevo = (st === 'FILLED' || finalConFills) ? 'ejecutada'
-      : (st === 'CANCELED' || st === 'REPLACED') ? 'cancelada' : st === 'EXPIRED' ? 'expirada' : st === 'REJECTED' ? 'rechazada' : null;
-    const t = rem.closeTime || rem.enteredTime;
-    const ejecutadaAt = t && !isNaN(new Date(t)) ? new Date(t).toISOString() : new Date().toISOString();
-    // Schwab no tiene status PARTIAL: un fill parcial es WORKING con contratos llenados
-    const vivo = st === 'PENDING_CANCEL' ? 'CANCEL_REQUESTED' : (!nuevo && qty > 0) ? 'PARTIAL' : st;
-    return { st, nuevo, qty, fill, ejecutadaAt, vivo, parcial: finalConFills ? { llenados: qty, pedidos: Number(rem.quantity) || null, final: st } : null };
-  }
+function normalizarRemota(broker, rem) {   // v83: solo E*TRADE (la rama de Schwab salió con Schwab)
   const det = (Array.isArray(rem.OrderDetail) ? rem.OrderDetail[0] : rem.OrderDetail) || {};
   const st = String(det.status || '').toUpperCase();
   const insts = Array.isArray(det.Instrument) ? det.Instrument : (det.Instrument ? [det.Instrument] : []);
@@ -12672,8 +11780,8 @@ async function ordenesActualizar(opts) {
   const op = opts || {}, silencioso = !!op.silencioso;
   const aviso = (t) => { if (!silencioso) toast(t); };
   if (silencioso && (_ordSync.enCurso || (!op.forzar && Date.now() - _ordSync.ts < ORD_SYNC_MS))) return;
-  const cr = etCreds(), puedeEt = !!cr && !etDiaVencido(), puedeSw = !!swCreds() && !swVencido();
-  if (!puedeEt && !puedeSw) { aviso((cr || swCreds()) ? 'Sesión del bróker caducada — reconecta en Cuentas' : 'Conecta E*TRADE o Schwab primero'); return; }
+  const cr = etCreds(), puedeEt = !!cr && !etDiaVencido();
+  if (!puedeEt) { aviso(cr ? 'Sesión del bróker caducada — reconecta en Cuentas' : 'Conecta E*TRADE primero'); return; }
   const uid = sesionActiva && sesionActiva.user && sesionActiva.user.id;
   if (!uid) { aviso('Sin sesión. Sal y vuelve a entrar.'); return; }
   // v52: sin órdenes de la Mesa (la última pasada lo dijo) igual se pregunta por las VIVAS del bróker
@@ -12687,17 +11795,18 @@ async function ordenesActualizar(opts) {
     sb.from('ordenes').select('broker,orden_id_ext').not('orden_id_ext', 'is', null),
   ]);
   if (error) { aviso('No pude leer tus órdenes: ' + error.message); return; }
-  _ordSync.activas = (data || []).length;
-  aviso((data || []).length ? 'Consultando al bróker…' : 'Buscando órdenes vivas en tu bróker…');
+  // v83: una fila 'enviada' de Schwab (salió de la app) ya no se vigila ni cuenta como activa: queda como está en la bitácora
+  const vigiladas = (data || []).filter(l => l && l.broker !== 'schwab');
+  _ordSync.activas = vigiladas.length;
+  aviso(vigiladas.length ? 'Consultando al bróker…' : 'Buscando órdenes vivas en tu bróker…');
   _ordSync.enCurso = true;
   try {
     // rango E*TRADE: desde la enviada más antigua (−1 día), con tope de 30 días
-    const et = data.filter(l => (l.broker || 'etrade') === 'etrade'), sw = data.filter(l => l.broker === 'schwab');
+    const et = data.filter(l => (l.broker || 'etrade') === 'etrade');
     const masVieja = (arr) => arr.map(o => o.creado_at).sort()[0];
     const remotas = {};                                     // 'broker:orderId' → orden remota
     const errores = [], sinVigilar = [];
     if (et.length && !puedeEt) sinVigilar.push(`E*TRADE caducada — reconecta en Cuentas (${et.length} orden${et.length > 1 ? 'es' : ''} sin vigilar)`);
-    if (sw.length && !puedeSw) sinVigilar.push(`Schwab caducado — reconecta en Cuentas (${sw.length} orden${sw.length > 1 ? 'es' : ''} sin vigilar)`);
     if (puedeEt) {
       try {
         const desdeMs = Math.max(Date.now() - 30 * 86400000, et.length ? new Date(masVieja(et)).getTime() - 86400000 : Date.now() - 7 * 86400000);
@@ -12720,32 +11829,12 @@ async function ordenesActualizar(opts) {
         if (et.some(l => !remotas['etrade:' + String(l.orden_id_ext)])) await pedir(ORD_ESTADOS_FINALES, true);   // fase 2: solo si alguna desapareció
       } catch (e) { errores.push('E*TRADE: ' + String((e && e.message) || e)); }
     }
-    if (puedeSw) {
-      try {
-        // Schwab: una consulta por rango (hasta 365 d desde la más antigua; sin órdenes de la Mesa,
-        // los últimos 30 d: basta para las vivas) y, si alguna no aparece, su orden suelta por id
-        const hash = await swCuenta();
-        const desdeSw = sw.length ? Math.max(Date.now() - 365 * 86400000, new Date(masVieja(sw)).getTime() - 86400000) : Date.now() - 30 * 86400000;
-        const iso = (ms) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, '.000Z');
-        const r = await swPost('/schwab/ordenes', { hash, query: { fromEnteredTime: iso(desdeSw), toEnteredTime: iso(Date.now() + 86400000), maxResults: 500 } });
-        const em = swMensajeError(r);
-        if (r.status === 401) throw new Error('La sesión de Schwab caducó — reconecta en Cuentas → Charles Schwab.');
-        if (r.status >= 400 || em) throw new Error('Schwab: ' + (em || 'HTTP ' + r.status));
-        for (const x of (Array.isArray(r.data) ? r.data : [])) if (x && x.orderId != null) remotas['schwab:' + String(x.orderId)] = x;
-        for (const l of sw) {
-          const k = 'schwab:' + String(l.orden_id_ext); if (remotas[k]) continue;
-          const r1 = await swPost('/schwab/orden/get', { hash, orderId: String(l.orden_id_ext) });
-          if (r1.status === 200 && r1.data && r1.data.orderId != null) remotas[k] = r1.data;
-        }
-      } catch (e) { errores.push(String((e && e.message) || e)); }
-    }
     let cambios = 0, nuevasPosiciones = 0;
-    for (const loc of data) {
+    for (const loc of vigiladas) {
       const brokerLoc = loc.broker || 'etrade';
       const rem = remotas[brokerLoc + ':' + String(loc.orden_id_ext)]; if (!rem) continue;
       const nr = normalizarRemota(brokerLoc, rem);
       const nuevo = nr.nuevo;
-      if (nr.st === 'REPLACED') toast('Orden #' + loc.orden_id_ext + ' reemplazada desde Schwab: la Mesa no sigue la orden nueva; revísala en Schwab.');
       if (!nuevo) {
         // sigue activa (OPEN / CANCEL_REQUESTED / PARTIAL / WORKING…): se guarda el estado
         // vivo solo si cambió, para que la tarjeta diga ACTIVA / CANCELANDO / PARCIAL
@@ -12817,7 +11906,7 @@ async function ordenesActualizar(opts) {
       try {
         const vivas = [];
         for (const k of Object.keys(remotas)) {
-          const v = k.startsWith('schwab:') ? normalizarOrdenVivaSchwab(remotas[k]) : normalizarOrdenVivaEtrade(remotas[k]);
+          const v = normalizarOrdenVivaEtrade(remotas[k]);   // v83: solo E*TRADE
           if (v) vivas.push(v);
         }
         _ordSync.fuera = ordenesFueraMesa(vivas, [].concat(data || [], (idsR && idsR.data) || []));
@@ -13171,7 +12260,7 @@ function abrirCalc(datos) {
   _calc = { lotes, contrato, origen: contrato ? String(datos.origen || '') : '', modo: pref.modo, pct: String(pref.pct), usd: String(pref.usd),
     fee: String(pref.fee), tick: pref.tick, stop: String(pref.stop), ordVista: null };
   const m = document.createElement('div'); m.className = 'modal'; m.id = 'modalCalc';
-  m.style.zIndex = 52;   // encima de la hoja de orden (50), debajo del PIN (55) y del cuadro de cuenta de Schwab (60)
+  m.style.zIndex = 52;   // encima de la hoja de orden (50), debajo del PIN (55) (v83: el cuadro de cuenta de Schwab, 60, salió con Schwab)
   m.innerHTML = calcHojaHtml(_calc, calcResultado(), calcDestino());
   document.body.appendChild(m);
   m.addEventListener('input', calcInput);
@@ -13636,8 +12725,8 @@ function filasMoomooVencimiento(trades) {
     return { ...t, cerrada_at: e, raw: { ...raw, cierra: 'vencimiento', moomoo_anotada_at: t.cerrada_at } };
   });
 }
-// v66 (A3, 2026-10-31) · La fila «>venc» de Schwab (Schwab no emite nada al vencer: la DEDUCE la app en emparejarFillsSchwab,
-// pérdida total presunta) se guardaba hasta la v65 rev6 con cerrada_at = exp + T20:00Z (16:00 ET en verano, 15:00 ET en
+// v66 (A3, 2026-10-31) · La fila «>venc» de Schwab (Schwab no emite nada al vencer: la DEDUCÍA la app al sincronizar Schwab,
+// pérdida total presunta; v83: Schwab salió de la app, pero sus filas viejas se siguen leyendo así) se guardaba hasta la v65 rev6 con cerrada_at = exp + T20:00Z (16:00 ET en verano, 15:00 ET en
 // invierno), y su clave_ext NO lleva la hora: el upsert (ignoreDuplicates) nunca la reescribe, así que las ya guardadas se
 // quedan con las 20:00Z para siempre (en el libro real, una de septiembre). Se arregla AL LEER, como el «Option Expired» de
 // E*TRADE en filasEtradeVigentes: la fila de Schwab con «>venc» en la clave (o raw.cierra 'vencimiento') se lee con
@@ -14042,7 +13131,7 @@ async function vistaDisciplina() {
 // La mesa vieja (mesa_server.calcular_pnl) era un CONTABLE: guardaba cada compra y venta de
 // todos los brókeres para siempre y de ahí sacaba todo. Ahora:
 //   · fills            PERSONAL (0015): el LIBRO permanente de ejecuciones. Lo llenan la app
-//                      (E*TRADE y Schwab desde el dispositivo, origen 'dispositivo') y el worker
+//                      (E*TRADE desde el dispositivo, origen 'dispositivo'; Schwab hasta la v82) y el worker
 //                      (tasty, origen 'worker'). NUNCA se borra nada.
 //   · el Diario        se calcula ENTERO en el cliente sobre fills, con funciones PURAS: FIFO por
 //                      contrato y bróker → operaciones cerradas, lotes abiertos, vencidos (derivados
@@ -14050,7 +13139,7 @@ async function vistaDisciplina() {
 //                      acumulado; resúmenes por semana y mes; y la lista de EJECUCIONES a la vista.
 //   · notas            PERSONAL (0016): notas y lecciones por día, ligadas si se quiere a un
 //                      symbol o a una posición.
-//   · posiciones_broker la app también ESCRIBE su foto de E*TRADE/Schwab (origen 'dispositivo') y
+//   · posiciones_broker la app también ESCRIBE su foto de E*TRADE (origen 'dispositivo'; v83: sin Schwab) y
 //                      LEE la de tasty (origen 'worker') para el Copiloto.
 // Los números de Cuentas y Disciplina (broker_trades/unirOperaciones) NO cambian en esta
 // entrega: el Diario es una vista nueva sobre otra fuente, y si no coinciden lo dice.
@@ -14112,56 +13201,6 @@ function fillsDeTransaccionesEtrade(txs) {
       ejecutado_at: new Date(ms).toISOString(), fecha_ny: fechaNyTransaccion(ms), origen: 'dispositivo',
       crudo: { tipo: t.transactionType, descripcion: String(t.description || '').slice(0, 120), quantity: b.quantity, price: b.price, fee: b.fee },
     });
-  }
-  return out;
-}
-// Órdenes FILLED de Schwab → filas del libro (contrato 0015). Una fila por EJECUCIÓN
-// (orderActivityCollection[].executionLegs[]), casada con SU pata de orderLegCollection por legId
-// (una vertical lleva dos contratos: colgarlo todo de la primera pata guardaba dos compras del mismo
-// strike; sin legId, la primera). La clave estable lleva orderId + activityId + legId + hora + el
-// ORDINAL de la ejecución dentro de la orden: el esquema documentado de OrderActivity no trae
-// activityId y `time` va a segundos, y sin el ordinal dos fills del mismo leg en el mismo segundo
-// chocaban y el segundo se perdía en silencio. Sin executionLegs (una orden vieja resumida) se
-// guarda UNA fila por la orden entera (clave orderId#orden).
-// Schwab no manda comisiones en las órdenes: comision 0, y el Diario lo dice.
-function fillsDeOrdenesSchwabLibro(ordenes) {
-  const out = [];
-  const baseDe = (leg) => {
-    if (!leg) return null;
-    const inst = leg.instrument || {};
-    if (String(inst.assetType || '').toUpperCase() !== 'OPTION') return null;
-    const d = desOsi(inst.symbol); if (!d) return null;
-    const instr = String(leg.instruction || '').toUpperCase();
-    const lado = /BUY/.test(instr) ? 'compra' : /SELL/.test(instr) ? 'venta' : null;
-    if (!lado) return null;
-    return { fila: { broker: 'schwab', symbol: d.symbol, direccion: d.direccion, strike: d.strike, expiracion: d.expiracion, lado, comision: 0, origen: 'dispositivo' },
-      instruction: leg.instruction, osi: String(inst.symbol || '').trim() };
-  };
-  for (const o of (Array.isArray(ordenes) ? ordenes : [])) {
-    if (!o || String(o.status || '').toUpperCase() !== 'FILLED' || o.orderId == null) continue;
-    const patas = Array.isArray(o.orderLegCollection) ? o.orderLegCollection.filter(Boolean) : [];
-    if (!patas.length) continue;
-    const partes = [];
-    for (const act of (o.orderActivityCollection || [])) for (const el of ((act && act.executionLegs) || [])) {
-      const q = Number(el.quantity) || 0, px = Number(el.price);
-      if (!(q > 0) || !Number.isFinite(px)) continue;
-      const pata = (el.legId != null && patas.find(l => l.legId != null && String(l.legId) === String(el.legId))) || patas[0];
-      const base = baseDe(pata); if (!base) continue;   // una pata que no es opción (o ilegible) no entra al libro
-      const ts = el.time || o.closeTime || o.enteredTime;
-      partes.push({ base, qty: q, price: px, ts,
-        clave: `${o.orderId}#${act.activityId != null ? act.activityId : ''}#${el.legId != null ? el.legId : 'i' + partes.length}#${ts || ''}#${partes.length}` });
-    }
-    if (!partes.length) {
-      const base = baseDe(patas[0]);
-      const q = Number(o.filledQuantity) || 0, px = Number(o.price);
-      if (base && q > 0 && Number.isFinite(px)) partes.push({ base, qty: q, price: px, ts: o.closeTime || o.enteredTime, clave: `${o.orderId}#orden` });
-    }
-    for (const pt of partes) {
-      const t = new Date(pt.ts || 0); if (Number.isNaN(t.getTime()) || !(t.getTime() > 0)) continue;
-      const at = t.toISOString();
-      out.push({ ...pt.base.fila, clave_ext: pt.clave, contratos: pt.qty, precio: Math.abs(pt.price), ejecutado_at: at, fecha_ny: ymdNY(at) || at.slice(0, 10),
-        crudo: { orderId: o.orderId, instruction: pt.base.instruction, osi: pt.base.osi, qty: pt.qty, price: pt.price, time: pt.ts } });
-    }
   }
   return out;
 }
@@ -15520,10 +14559,12 @@ function tituloPeriodoDiario(sel) {
   return 'todo el historial';
 }
 // Cobertura por cuenta: desde cuándo hay fills por bróker (primera y última fecha, cuántas) y el
-// estado de la sesión en ESTE equipo. `sesiones`: {etrade:'ok'|'sin'|'caducada', schwab: …,
+// estado de la sesión en ESTE equipo. `sesiones`: {etrade:'ok'|'sin'|'caducada',
 // tasty:'worker', moomoo:'worker'} — lo decide quien llama (aquí no se mira localStorage: PURA).
 // moomoo (v54: la escribe el worker, moomoo_fills) sale si tiene fills O si quien llama declaró su
 // sesión; sin lo uno ni lo otro (una cuenta que no está en la Mesa) no aparece.
+// v83: Schwab salió de la app: su cuenta sale SOLO si tiene ejecuciones en el libro (historia), siempre con sesión
+// 'historico' (ni «con conexión» ni «sin conexión»: ya no se conecta).
 // v72 · HASTA cuándo hay datos de cada cuenta: `ultima_ejec` (la última fecha_ny de sus EJECUCIONES: una fila que solo
 // anota un vencimiento no es una, fillSoloVencimiento) y `leida_at` (el mayor creado_at de sus filas: la última vez que
 // algo de esa cuenta entró al libro). seccionCoberturaDiario lo dice de las que están sin conexión.
@@ -15541,8 +14582,9 @@ function coberturaFills(fills, sesiones) {
     if (f.origen) x.origen[f.origen] = (x.origen[f.origen] || 0) + 1;
   }
   const bs = ['etrade', 'schwab', 'tasty', 'moomoo'];
-  return bs.filter(b => b !== 'moomoo' || por[b] || (sesiones && sesiones[b]))
-    .map(b => ({ broker: b, ...(por[b] || { primera: null, ultima: null, n: 0, origen: {}, ultima_ejec: null, leida_at: null }), sesion: (sesiones && sesiones[b]) || 'sin' }));
+  return bs.filter(b => b === 'schwab' ? !!por[b] : (b !== 'moomoo' || por[b] || (sesiones && sesiones[b])))
+    .map(b => ({ broker: b, ...(por[b] || { primera: null, ultima: null, n: 0, origen: {}, ultima_ejec: null, leida_at: null }),
+      sesion: b === 'schwab' ? 'historico' : ((sesiones && sesiones[b]) || 'sin') }));
 }
 // Contratos ABIERTOS según el libro de fills, contra la cartera del bróker (v50 + foto de tasty) y
 // contra posiciones (el libro de la Mesa). Una fila por contrato+bróker con las tres cantidades;
@@ -15685,14 +14727,14 @@ function tarjetasResumenDiario(M, sel, cob, hoy) {
   </div>${pie.length ? `<div class="fresco" style="padding:0 4px">${pie.join(' · ')}</div>` : ''}`;
 }
 // «Historial de cada cuenta», la línea de la mesa vieja: por cuenta, desde cuándo hay ejecuciones en
-// el libro y si ahora hay conexión (E*TRADE y Schwab desde este equipo; tastytrade y moomoo las
-// escribe el worker). Una sola línea en el Mac y apilada en el iPhone (.histcta). Solo se DICE.
+// el libro y si ahora hay conexión (E*TRADE desde este equipo; tastytrade y moomoo las
+// escribe el worker; v83: Schwab, que salió de la app, solo como historia). Una sola línea en el Mac y apilada en el iPhone (.histcta). Solo se DICE.
 // v72 · De una cuenta SIN conexión ahora (sesión 'sin' o 'caducada') con ejecuciones en el libro se dice también HASTA
 // cuándo hay datos: «última ejecución el 30-oct · leída por última vez el 2-nov 13:50» (coberturaFills: ultima_ejec y
-// leida_at, en hora NY). Así se ve que lo posterior de E*TRADE o de Schwab no está en la utilidad del día. Con conexión o
+// leida_at, en hora NY). Así se ve que lo posterior de E*TRADE no está en la utilidad del día. Con conexión o
 // del worker, como siempre.
 function seccionCoberturaDiario(cob, errLibro) {
-  const nombre = (b) => (b === 'schwab' ? 'Charles Schwab (thinkorswim)' : (BROKER_NOMBRE[b] || b));
+  const nombre = (b) => (b === 'schwab' ? 'Charles Schwab (histórico)' : (BROKER_NOMBRE[b] || b));   // v83
   const hasta = (c) => {
     if (!c.n || (c.sesion !== 'sin' && c.sesion !== 'caducada')) return '';
     const partes = [];
@@ -15706,16 +14748,17 @@ function seccionCoberturaDiario(cob, errLibro) {
     // las cuentas del worker no tienen «conexión» en este equipo: se dice entre paréntesis, sin « · »
     const ses = c.sesion === 'worker' ? ' <span class="fresco">(la escribe el worker)</span>'
       : c.sesion === 'ok' ? ' · con conexión ahora'
+      : c.sesion === 'historico' ? ' <span class="fresco">(ya no se opera desde la Mesa; se muestra lo guardado)</span>'   // v83
       : ` · <span style="color:var(--oro)">sin conexión ahora (se muestra lo guardado)</span>${hasta(c)}`;
     return `<span class="hc" title="${c.n ? esc(c.n) + ' ejecuciones · última ' + esc(c.ultima || '') : ''}"><b>${esc(nombre(c.broker))}</b> ${hist}${ses}</span>`;
   };
-  // en el orden de la mesa vieja: E*TRADE · moomoo · Charles Schwab (thinkorswim) · tastytrade (las principales primero)
+  // en el orden de la mesa vieja: E*TRADE · moomoo · Charles Schwab (histórico) · tastytrade (las principales primero)
   const pos = (b) => { const i = ['etrade', 'moomoo', 'schwab', 'tasty'].indexOf(b); return i < 0 ? 99 : i; };
   const lista = [...(cob || [])].sort((a, b) => pos(a.broker) - pos(b.broker));
   const faltaLogin = lista.some(c => c.sesion === 'sin' || c.sesion === 'caducada');
   return `<div class="card histcta"><span class="hcl">Historial de cada cuenta:</span> ${lista.map(uno).join(' ')}
     ${errLibro ? `<div class="fresco" style="margin-top:6px;color:var(--oro)">⚠ ${esc(errLibro)}</div>` : ''}
-    ${faltaLogin ? `<div class="fresco" style="margin-top:6px">Sin sesión aquí, las ejecuciones nuevas de esa cuenta no entran al libro hasta reconectar en Cuentas (E*TRADE caduca a medianoche ET, Schwab cada semana). Nada de lo ya guardado se borra jamás.</div>` : ''}</div>`;
+    ${faltaLogin ? `<div class="fresco" style="margin-top:6px">Sin sesión aquí, las ejecuciones nuevas de esa cuenta no entran al libro hasta reconectar en Cuentas (E*TRADE caduca a medianoche ET). Nada de lo ya guardado se borra jamás.</div>` : ''}</div>`;
 }
 // `diasSel`: fechas ya elegidas (modo 'dias') para resaltar su fila; tocar una fila acota a ese día.
 function seccionDiaADia(dias, brokers, diasSel, partir) {
@@ -16032,14 +15075,14 @@ function seccionEjecucionesDiario(fills, filtro, todas, ahoraMs, multi) {
   };
   let h = `<div class="sec">EJECUCIONES DEL PERÍODO · ${(fills || []).length}</div>
     <div class="chips" style="margin-top:0">${['todos'].concat(bs).map(b => `<button class="chip2${f === b ? ' on' : ''}" onclick="MZ.diarioBroker('${b}')">${b === 'todos' ? 'Todas' : esc(BROKER_CORTO[b])}<small>${cuenta(b)}</small></button>`).join('')}</div>`;
-  if (!n) return h + `<div class="card vacio">Sin ejecuciones ${f === 'todos' ? '' : 'de ' + esc(BROKER_NOMBRE[f] || f) + ' '}en el período.<br><span class="fresco">Se guardan al sincronizar cada bróker en Cuentas (E*TRADE y Schwab desde este equipo; tasty y moomoo las escribe el worker).</span></div>`;
+  if (!n) return h + `<div class="card vacio">Sin ejecuciones ${f === 'todos' ? '' : 'de ' + esc(BROKER_NOMBRE[f] || f) + ' '}en el período.<br><span class="fresco">Se guardan al sincronizar cada bróker en Cuentas (E*TRADE desde este equipo; tasty y moomoo las escribe el worker).</span></div>`;
   h += `<div class="card" style="padding:2px 13px 8px">${ver.map(x => `<div class="ej" style="padding:8px 0;border-bottom:1px solid var(--line)">
       <div class="fila"><span><b style="font-size:13.5px">${esc(x.symbol)} ${esc(x.direccion || '')} ${x.strike != null ? esc(x.strike) : ''}</b> <span class="fresco">${esc(fechaCorta(x.expiracion))}</span></span>
         <span class="mono" style="font-size:12px;font-weight:700;white-space:nowrap">${lado(ladoDe(x))} ×${esc(x.contratos)} @ $${esc(Number(x.precio).toFixed(2))}</span></div>
       <div class="fila fresco" style="margin-top:2px"><span>${sinHoraIso(x.ejecutado_at) ? esc(fechaCorta(String(x.fecha_ny || '').slice(0, 10) || diaOpNY(x.ejecutado_at))) + ' (sin hora)' : esc(fmtFechaNY(x.ejecutado_at, true))} · ${esc(BROKER_CORTO[x.broker] || x.broker)}${cta(x)}</span>
         <span>monto ${dineroD(Number(x.precio) * Number(x.contratos) * 100)}${comTxt(x)}</span></div>${detTxt(x)}</div>`).join('')}
     ${n > T && !todas ? `<div class="fila" style="margin-top:8px"><button class="btnsec" onclick="MZ.diarioMasEjec()">Ver las ${n - T} restantes</button></div>` : ''}
-    <div class="fresco" style="padding:8px 0 0">Precio = prima por contrato · monto = precio × contratos × 100 · E*TRADE reporta comisión por ejecución; moomoo la cobra por ORDEN y la asienta minutos después: la Mesa la pide a los 30 min y la reparte entre las ejecuciones de la orden por contratos (el desglose es el de la orden entera; «pendiente» hasta entonces, «sin dato» si no se pudo saber); Schwab no manda comisiones en sus órdenes; una ejecución que llega sin hora (00:00) muestra solo la fecha.</div></div>`;
+    <div class="fresco" style="padding:8px 0 0">Precio = prima por contrato · monto = precio × contratos × 100 · E*TRADE reporta comisión por ejecución; moomoo la cobra por ORDEN y la asienta minutos después: la Mesa la pide a los 30 min y la reparte entre las ejecuciones de la orden por contratos (el desglose es el de la orden entera; «pendiente» hasta entonces, «sin dato» si no se pudo saber); las de Schwab (histórico) llegaron sin comisiones; una ejecución que llega sin hora (00:00) muestra solo la fecha.</div></div>`;
   return h;
 }
 
@@ -16275,7 +15318,7 @@ async function vistaCuentas() {
 }
 // v75: el selector de período es el MISMO en el Diario y en Patrones: un toque (período, rango) repinta la que está a la vista.
 function repintarVistaPeriodo() { return _cuentasVista === 'patrones' ? vistaPatrones(true) : vistaDiario(true); }
-// Sincroniza E*TRADE y Schwab en segundo plano (el tope por equipo de pasadaSyncAhora: la completa cada 10 min y, en
+// Sincroniza E*TRADE en segundo plano (v83: Schwab salió de la app) (el tope por equipo de pasadaSyncAhora: la completa cada 10 min y, en
 // sesión, la ligera cada 2) y redibuja el Diario si entraron ejecuciones nuevas al libro. Nada se bloquea esperando al bróker.
 // v65 rev: ruta() la trae aquí cada 60 s aunque la app esté OCULTA; los frenos (app oculta, 15 min tras un «expirado»)
 // están en pasadaSyncAhora, por donde pasan este camino, Cuentas y el timer.
@@ -16286,14 +15329,13 @@ function repintarVistaPeriodo() { return _cuentasVista === 'patrones' ? vistaPat
 function sincronizarLibroFondo() {
   const enDiario = () => (location.hash.replace('#/', '') || 'informe') === 'cuentas' && _cuentasVista === 'diario' && !document.querySelector('.modal');
   if (etCreds() && !etDiaVencido()) etradeSincronizar().then(s => { if (s && s.cambio && enDiario()) vistaDiario(); }).catch(() => {});
-  if (swCreds() && !swVencido()) schwabSincronizar().then(s => { if (s && s.cambio && enDiario()) vistaDiario(); }).catch(() => {});
 }
 // ---------- v65 · el libro al día desde CUALQUIER pestaña ----------
 // Diagnóstico 2026-10-14 (7 días de datos reales): los fills de E*TRADE llegaban al libro con una mediana de 503 min y un
 // p90 de 55 h, porque SOLO se escribían al abrir el Diario (sincronizarLibroFondo se llamaba únicamente desde vistaDiario):
 // los trades del 9-oct entraron el 11-oct a las 16:48. Ahora un timer propio, con la app visible y la sesión del bróker
 // válida en ESTE equipo (opción B: los tokens viven aquí; el servidor no puede hacerlo por nosotros), llama a
-// etradeSincronizar()/schwabSincronizar() cada 2 min en la sesión regular y cada 15 min fuera, en cualquier pestaña; y
+// etradeSincronizar() cada 2 min en la sesión regular y cada 15 min fuera, en cualquier pestaña; y
 // también al arrancar y al volver del fondo. Solo LEE transacciones del bróker y escribe en fills y broker_trades, como
 // siempre: nada de esto arma ni manda órdenes. Un fallo no rompe nada ni martillea: cada sincronización guarda su
 // resultado (también el error) con su hora y el tope de pasadaSyncAhora frena la siguiente; este timer, además, no relanza
@@ -16303,7 +15345,7 @@ function sincronizarLibroFondo() {
 const LIBRO_SYNC_SESION_MS = 120000;       // sesión regular: un fill tarda ~2 min en verse en el Diario
 const LIBRO_SYNC_FUERA_MS = 15 * 60000;    // fuera de la sesión regular (pre/post, noche, fin de semana)
 const LIBRO_SYNC_TIC_MS = 15000;           // el tic solo MIRA si toca: así el paso a la sesión regular (9:30) se nota enseguida
-const _syncFondo = { lanzado: { etrade: 0, schwab: 0 } };
+const _syncFondo = { lanzado: { etrade: 0 } };   // v83: sin Schwab
 // PURA: cada cuánto se sincroniza en segundo plano según el ritmo (ritmoSyncLibro: la sesión de NY y el rato tras el cierre).
 function cadenciaSyncLibro(ses) { return ses === 'regular' ? LIBRO_SYNC_SESION_MS : LIBRO_SYNC_FUERA_MS; }
 // La última sincronización REAL de un bróker (la que hizo cualquiera: el timer, el Diario, Cuentas o «sincronizar»),
@@ -16356,11 +15398,7 @@ function syncBrokersFondo(ya) {
     Promise.resolve().then(() => sincronizar()).then(syncFondoResultado).catch(() => {});
   };
   uno('etrade', () => etCreds() && !etDiaVencido(), ET_K.sync, ET_K.lig, etradeSincronizar);
-  // v65 rev2: Schwab, solo con la cuenta YA elegida en este equipo. Sin ella la completa llama a swCuenta y, con más de una
-  // cuenta, abría «¿Qué cuenta de Schwab usa la Mesa?» desde el timer, en cualquier pestaña y encima de lo que hubiera
-  // (swCodigoEnviar borra la cuenta en cada login semanal). La piden Cuentas y el Diario, como en la v64; elegida, el
-  // timer sigue solo.
-  uno('schwab', () => swCreds() && !swVencido() && !!localStorage.getItem(SW_K.acct), SW_K_SYNC, SW_K_SYNC_LIG, schwabSincronizar);
+  // v83: Schwab salió de la app: su token viejo (mz_sw_*) ya no lanza nada
   return lanzados;
 }
 // `forzar` = lo pidió Andrés con un toque (período, filtro, sincronizar): se redibuja aunque tenga un
@@ -16404,7 +15442,6 @@ async function vistaDiario(forzar) {
   const meses = resumenPorPeriodo(V.cerradas, 'mes', null, null, V.viajes, V.fills), semanas = resumenPorPeriodo(V.cerradas, 'semana', null, null, V.viajes, V.fills);
   const sesiones = {
     etrade: etCreds() ? (etDiaVencido() ? 'caducada' : 'ok') : 'sin',
-    schwab: swCreds() ? (swVencido() ? 'caducada' : 'ok') : 'sin',
     tasty: 'worker',
     moomoo: 'worker',   // v54: OpenD headless en el VPS; el worker escribe sus ejecuciones (moomoo_fills), sin sesión en este equipo
   };
@@ -16426,7 +15463,7 @@ async function vistaDiario(forzar) {
     const inicioMes = hoy.slice(0, 8) + '01';
     const R = resumenPeriodo(unirOperaciones(posic, btR.data || [], fillsR.error ? null : fills).ops, inicioMes);
     const dMes = Math.round(F.cerradas.filter(c => c.fecha_ny >= inicioMes).reduce((s, c) => s + c.pnl, 0) * 100) / 100;
-    if (Math.abs((R.util || 0) - dMes) > 0.5) notaCuentas = `Este mes el Diario suma ${dineroD(dMes)} y la pestaña Cuentas ${dineroD(R.util)}. No es un error: Cuentas suma las operaciones cerradas que bajó cada bróker (sin comisiones de Schwab ni las de moomoo que aún no están en sus idas y vueltas, y con las fichas que registraste a mano); el Diario suma cada compra y venta guardada, con las comisiones que se saben. Manda el Diario; Cuentas se alinea en la siguiente entrega.`;
+    if (Math.abs((R.util || 0) - dMes) > 0.5) notaCuentas = `Este mes el Diario suma ${dineroD(dMes)} y la pestaña Cuentas ${dineroD(R.util)}. No es un error: Cuentas suma las operaciones cerradas que bajó cada bróker (sin comisiones de Schwab, histórico, ni las de moomoo que aún no están en sus idas y vueltas, y con las fichas que registraste a mano); el Diario suma cada compra y venta guardada, con las comisiones que se saben. Manda el Diario; Cuentas se alinea en la siguiente entrega.`;
   } catch (_) {}
   // v55: el orden de la mesa vieja — período, historial de cada cuenta, la fila de tarjetas, resumen
   // mensual, resumen semanal, y debajo lo demás (día a día, operaciones, abiertos, ejecuciones, notas).
@@ -16441,7 +15478,7 @@ async function vistaDiario(forzar) {
   h += seccionAbiertosDiario(F.abiertos, cmp, F.huerfanas, multiCta);
   h += seccionEjecucionesDiario(fillsSel, _diario.brokerFiltro, _diario.masEjec, Date.now(), multiCta);
   h += `<div id="diarioNotas">${seccionNotasDiario(_notas.lista || [], notaBorradorLeer(), _diario.syms, posic, _notas.editando, _notas.err, _notas.edTexto)}</div>`;
-  h += `<div class="mut" style="text-align:center;font-size:11px;padding:8px 12px">El Diario se calcula en este equipo sobre el libro de fills (compras y ventas guardadas para siempre). E*TRADE y Schwab lo alimentan desde aquí al sincronizar; tastytrade y moomoo los alimenta el worker (24/5). <a href="#" class="lnk" onclick="MZ.diarioSincronizar();return false">Sincronizar ahora</a></div>`;
+  h += `<div class="mut" style="text-align:center;font-size:11px;padding:8px 12px">El Diario se calcula en este equipo sobre el libro de fills (compras y ventas guardadas para siempre). E*TRADE lo alimenta desde aquí al sincronizar; tastytrade y moomoo los alimenta el worker (24/5). <a href="#" class="lnk" onclick="MZ.diarioSincronizar();return false">Sincronizar ahora</a></div>`;
   pintarConservandoFoco($('#vista'), `<div class="diario">${h}</div>`);   // .diario: contenedor de las @container del CSS (v55)
   if (_diario.enfocarNota) { _diario.enfocarNota = false; const t = $('#nTexto'); if (t) { try { t.scrollIntoView({ block: 'center' }); t.focus(); } catch (_) {} } }
 }
@@ -16636,13 +15673,13 @@ async function escribirFotoDispositivo(broker, lectura, uid, abierto) {
   const { error: e2 } = await sb.from('posiciones_broker').delete().eq('user_id', uid).eq('broker', broker).eq('origen', 'dispositivo').lt('actualizado_at', sello);
   return { escrito: true, filas: filas.length, sello, borrado_error: e2 ? textoErrorTabla(e2, 'posiciones_broker') : null };
 }
-// Tras cada lectura de cartera (cargarCartera): sube la foto de E*TRADE/Schwab si la lectura fue
+// Tras cada lectura de cartera (cargarCartera): sube la foto de E*TRADE (v83: sin Schwab) si la lectura fue
 // completa (con tope de 5 min salvo cambio) y, cuando aquí NO hay sesión, baja la última foto
 // conocida (de este u otro equipo) para pintarla con su fecha como «última lectura conocida».
 async function fotoDispositivoSincronizar(abierto) {
   const uid = sesionActiva && sesionActiva.user && sesionActiva.user.id;
   if (!uid) return;
-  for (const b of ['etrade', 'schwab']) {
+  for (const b of ['etrade']) {
     const c = _cart[b]; if (!c) continue;
     if (c.estado === 'ok') {
       // el delete de la foto anterior que falló (timeout) se reintenta aquí aunque nada haya cambiado: si no,
@@ -16682,8 +15719,6 @@ function tarjetaFotoConocida(it, at) {
 }
 
 // ---------- 7) ÓRDENES VIVAS DEL BRÓKER PUESTAS FUERA DE LA MESA ----------
-const ORD_VIVOS_SCHWAB = ['WORKING', 'PENDING_ACTIVATION', 'QUEUED', 'ACCEPTED', 'AWAITING_PARENT_ORDER', 'AWAITING_CONDITION',
-  'AWAITING_STOP_CONDITION', 'AWAITING_MANUAL_REVIEW', 'PENDING_CANCEL', 'PENDING_REPLACE', 'NEW', 'AWAITING_RELEASE_TIME'];
 const ORD_SYNC_FUERA_MS = 5 * 60000, ORD_SYNC_FUERA_CERRADO_MS = 15 * 60000;
 // Orden ABIERTA de E*TRADE (OrdersResponse.Order) → shape común; null si no está viva.
 function normalizarOrdenVivaEtrade(o) {
@@ -16702,22 +15737,6 @@ function normalizarOrdenVivaEtrade(o) {
     price_type: String(det.priceType || ''), limit_price: det.limitPrice != null ? Number(det.limitPrice) : null,
     stop_price: det.stopPrice != null ? Number(det.stopPrice) : null, offset_value: det.offsetValue != null ? Number(det.offsetValue) : null,
     order_term: String(det.orderTerm || ''), puesta_at: det.placedTime ? new Date(Number(det.placedTime)).toISOString() : null };
-}
-// Orden de Schwab (Trader API) → shape común; null si no está viva.
-function normalizarOrdenVivaSchwab(o) {
-  if (!o || o.orderId == null) return null;
-  const st = String(o.status || '').toUpperCase();
-  if (!ORD_VIVOS_SCHWAB.includes(st)) return null;
-  const leg = ((o.orderLegCollection || [])[0]) || {}; const inst = leg.instrument || {};
-  const esOp = String(inst.assetType || '').toUpperCase() === 'OPTION'; const d = esOp ? desOsi(inst.symbol) : null;
-  const t = o.enteredTime ? new Date(o.enteredTime) : null;
-  return { broker: 'schwab', orderId: String(o.orderId), status: st === 'PENDING_CANCEL' ? 'CANCEL_REQUESTED' : (Number(o.filledQuantity) > 0 ? 'PARTIAL' : st),
-    symbol: d ? d.symbol : String(inst.underlyingSymbol || inst.symbol || '').toUpperCase(), security_type: esOp ? 'OPTN' : 'EQ',
-    direccion: d ? d.direccion : null, strike: d ? d.strike : null, expiracion: d ? d.expiracion : null,
-    accion: String(leg.instruction || ''), cantidad: Number(leg.quantity) || Number(o.quantity) || 0, llenados: Number(o.filledQuantity) || 0,
-    price_type: String(o.orderType || ''), limit_price: o.price != null ? Number(o.price) : null, stop_price: o.stopPrice != null ? Number(o.stopPrice) : null,
-    offset_value: o.stopPriceOffset != null ? Number(o.stopPriceOffset) : null,
-    order_term: String(o.duration || ''), puesta_at: (t && !isNaN(t)) ? t.toISOString() : null };
 }
 // La acción cruda del bróker (SELL_CLOSE, SELL_TO_CLOSE…) en claro. Lo que no se conoce, en minúsculas.
 const ACCION_ORDEN_ES = { BUY_OPEN: 'comprar para abrir', BUY_TO_OPEN: 'comprar para abrir', SELL_CLOSE: 'vender para cerrar', SELL_TO_CLOSE: 'vender para cerrar', BUY_CLOSE: 'comprar para cerrar', BUY_TO_CLOSE: 'comprar para cerrar', SELL_OPEN: 'vender para abrir', SELL_TO_OPEN: 'vender para abrir', BUY: 'comprar', SELL: 'vender' };
@@ -16751,8 +15770,7 @@ function fueraMarcarCancelando(broker, orderId) {
   _ordSync.fuera = (_ordSync.fuera || []).map(v => (v.broker === broker && v.orderId === String(orderId)) ? { ...v, status: 'CANCEL_REQUESTED' } : v);
 }
 async function cancelarOrdenFuera(broker, orderId) {
-  if (broker === 'schwab') return cancelarOrdenSchwab(null, orderId);
-  return cancelarOrden(null, orderId, 'etrade');
+  return cancelarOrden(null, orderId, broker === 'schwab' ? 'schwab' : 'etrade');   // v83: una de Schwab no se cancela desde aquí
 }
 
 // ---------- 8) TICKERS EDITABLES (tabla de MERCADO tickers) ----------
@@ -16760,7 +15778,7 @@ async function cancelarOrdenFuera(broker, orderId) {
 const _tickers = { filas: null, ts: 0, err: null, quitando: null };
 // La MISMA forma de símbolo que exige el worker (catalogo.SYMBOL_RE, acotada a 6): un «$SPX» o un «.»
 // que la app aceptara se insertaría en el catálogo, el worker lo descartaría en silencio y quedaría
-// para siempre en la lista (un ticker no se borra). El $ inicial de tasty/TOS se recorta antes.
+// para siempre en la lista (un ticker no se borra). El $ inicial de tasty (o pegado de otra plataforma) se recorta antes.
 const TICKER_RE = /^[A-Z][A-Z0-9.]{0,5}$/;
 function simboloTicker(s) { return String(s || '').trim().toUpperCase().replace(/^\$/, ''); }
 // Catálogo → lista operable, PURA: rol 'operable' y activo (activo null cuenta como activo), por
@@ -16962,11 +15980,11 @@ window.MZ = Object.assign(window.MZ || {}, {
   patronesCola: () => { _patr.cola = !_patr.cola; pintarPatrones(); },
   diarioMasEjec: () => { _diario.masEjec = true; vistaDiario(true); },
   diarioSincronizar: async () => {
-    const tiene = [etCreds() ? 'E*TRADE' : '', swCreds() ? 'Schwab' : ''].filter(Boolean);
-    if (!tiene.length) { toast('Sin login de E*TRADE ni de Schwab en este equipo: conéctalos en Cuentas. Lo de tastytrade y moomoo lo escribe el worker solo.'); return; }
-    try { localStorage.removeItem(ET_K.sync); localStorage.removeItem(SW_K_SYNC); } catch (_) {}
-    toast('Sincronizando ' + tiene.join(' y ') + '…');
-    await Promise.all([etradeSincronizar(true).catch(() => null), schwabSincronizar(true).catch(() => null)]);
+    // v83: solo E*TRADE (Schwab salió de la app)
+    if (!etCreds()) { toast('Sin login de E*TRADE en este equipo: conéctalo en Cuentas. Lo de tastytrade y moomoo lo escribe el worker solo.'); return; }
+    try { localStorage.removeItem(ET_K.sync); } catch (_) {}
+    toast('Sincronizando E*TRADE…');
+    await etradeSincronizar(true).catch(() => null);
     libroInvalidar(true);   // v65: un toque de Andrés relee el libro ENTERO (no solo las filas nuevas): también los spot que no llegaron por Realtime
     vistaDiario(true);
   },
