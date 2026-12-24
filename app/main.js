@@ -16444,7 +16444,7 @@ function motorAplicarLinea(m, l, ahoraMs) {
       if (m.eventos.length > MOTOR_EVENTOS_MAX) m.eventos.splice(0, m.eventos.length - MOTOR_EVENTOS_MAX);
       break;
     }
-    case 'precio': if (m.op && l.operacion_id === m.op.id) m.precio = l; break;
+    case 'precio': if (m.op && l.operacion_id === m.op.id) { m.precio = l; m.precioMs = Number.isFinite(ahoraMs) ? ahoraMs : Date.now(); motorHistPon(m, l, ahoraMs); } break;   // v85: y la gráfica
     case 'candidato':
       if (l.preparado_id && l.preparado_id === m.preparadoId) {
         m.candidato = l.candidato || null; m.saltados = Array.isArray(l.saltados) ? l.saltados : [];
@@ -16766,17 +16766,355 @@ function motorNivelesHtml(op) {
   }
   return `<div class="mtniv mono">${it.join(' · ')}</div>`;
 }
-// PURA: el panel de la operación (diseño §9.1). v82: ent = { modo, fin } → la marca PAPEL / REAL junto a SALIR YA (el
-// entorno de la operación manda; si no lo trae, el del motor).
-function motorPanelHtml(op, precio, ahoraMs, alarmas, salir, ent) {
+// ════════════════ v85 (24-dic-2026 ~11:00 ET) · el PANEL «WOW» de la operación abierta ════════════════
+// Andrés: «cuando ya compre, tienes que irme diciendo lo que ha comprado, el porcentaje en el que vamos, en utilidad o
+// pérdida, y qué está monitoreando. Pero hazlo más claro: hazme un panel wow para yo tener mucho más claridad».
+// El panel solo PINTA lo que el motor ya decide: los niveles son los del núcleo (sl_c, piso_c, nivel_c, tp_c, armado,
+// visto_sobre_piso) y las frases dicen lo que hace wt-motor/motor/mesa2motor/nucleo/disparos.py. Ninguna regla de trading
+// vive aquí. El dinero va en enteros (centavos de prima, puntos básicos, centavos de dólar); la coma flotante solo sitúa
+// marcas en la pista y en la gráfica (posiciones en %, no dinero).
+const MOTOR_HIST_MAX = 1800;      // puntos del bid por operación en memoria (uno por segundo como mucho: 30 min)
+const MOTOR_HIST_PASO_MS = 1000;
+const MOTOR_GRAF_PUNTOS = 240;    // puntos que dibuja la gráfica (se muestrea; el último siempre entra)
+const MOTOR_LADO_TXT = { CALL: 'CALL', PUT: 'PUT' };
+const MOTOR_EN_POSICION = ['ABIERTA', 'VENDIENDO', 'HUERFANA'];
+const MOTOR_DISPARO_TXT = { SL: 'tocó el stop', TRAILING: 'saltó el trailing', ESCALON_TP: 'llegó al take profit', ESCALON_PISO: 'volvió al piso', SALIR_YA: 'SALIR YA', CIERRE_FORZADO: 'cierre forzado' };
+const MOTOR_TOAST_MS = 8000;
+// PURA: guarda el bid VÁLIDO de la operación para la gráfica y para «lo mejor / lo peor».
+// m.hist = { id, pts: [[ms, bid_c], …], bajo, alto }. Dentro del mismo segundo el último punto se actualiza (no se apila).
+function motorHistPon(m, l, ahoraMs) {
+  if (!m || !l || l.valido !== true || !Number.isInteger(l.bid_c) || l.bid_c <= 0 || !l.operacion_id) return;
+  const t = Number.isFinite(ahoraMs) ? ahoraMs : Date.now();
+  if (!m.hist || m.hist.id !== l.operacion_id) m.hist = { id: l.operacion_id, pts: [], bajo: null, alto: null };
+  const p = m.hist.pts, u = p[p.length - 1];
+  if (u && t - u[0] < MOTOR_HIST_PASO_MS && t >= u[0]) u[1] = l.bid_c; else p.push([t, l.bid_c]);
+  // al pasar del tope se queda uno de cada dos (el primero y el último siempre): la gráfica sigue empezando en la compra
+  if (p.length > MOTOR_HIST_MAX) m.hist.pts = p.filter((x, i) => i === 0 || i === p.length - 1 || i % 2 === 0);
+  m.hist.bajo = m.hist.bajo == null ? l.bid_c : Math.min(m.hist.bajo, l.bid_c);
+  m.hist.alto = m.hist.alto == null ? l.bid_c : Math.max(m.hist.alto, l.bid_c);
+}
+// PURA: el precio del flujo SOLO si es de la operación que se enseña. Sale marcado `viejo` (el % no se pinta como si fuera
+// en vivo) con el flujo caído o si hace más de 10 s que no llega una línea de PRECIO (el latido puede seguir: el motor solo
+// manda «precio» con cada lectura nueva, así que sin lecturas de OpenD no hay líneas). → precio, copia { viejo, mudo_ms } o null
+function motorPrecioDe(m, op, ahoraMs) {
+  const pr = m && m.precio;
+  if (!pr || !op || pr.operacion_id !== op.id) return null;
+  const ah = Number.isFinite(ahoraMs) ? ahoraMs : Date.now();
+  const ult = Number.isFinite(m.precioMs) ? m.precioMs : null;
+  const mudo = ult == null ? null : ah - ult;
+  const latOk = Number.isFinite(m.ultimoLatidoMs) && ah - m.ultimoLatidoMs <= MOTOR_SIN_LATIDO_MS;
+  if (!m.flujo || !latOk || mudo == null || mudo > MOTOR_SIN_LATIDO_MS) return Object.assign({}, pr, { viejo: true, mudo_ms: mudo });
+  return pr;
+}
+// PURA: ¿el precio vale para pintar el % en vivo? (del motor, válido, con bid > 0 y no parado)
+function motorPrecioVivo(precio) {
+  return !!(precio && precio.valido === true && !precio.viejo && Number.isInteger(precio.bid_c) && precio.bid_c > 0);
+}
+// PURA: la historia del bid de ESTA operación (o null)
+function motorHistDe(m, op) {
+  return m && m.hist && op && m.hist.id === op.id ? m.hist : null;
+}
+// PURA: el resultado de la operación SI el bid fuera `bidC` (la misma fórmula entera de CONTRATO §1.3):
+// { pbs (puntos básicos sobre lo pagado), c (centavos de dólar, sin comisiones) }
+function motorResultadoA(op, bidC) {
+  const n = op && op.contratos_llenos, s = op && op.suma_compra_c;
+  if (!Number.isInteger(n) || n <= 0 || !Number.isInteger(s) || s <= 0 || !Number.isInteger(bidC)) return { pbs: null, c: null };
+  const dif = bidC * n - s;
+  return { pbs: Math.floor(dif * 10000 / s), c: dif * 100 };
+}
+// PURA (v85): «cómo vamos» de la operación: con una venta a medias cuenta lo ya cobrado + lo que queda al bid (el % y el $
+// del flujo valoran TODOS los contratos al bid: CONTRATO §1.3); sin venta, lo del motor (motorSobreBid). → { pbs, c }
+function motorVamos(op, precio) {
+  const n = op && op.contratos_llenos, v = op && op.contratos_vendidos, s = op && op.suma_compra_c;
+  if (Number.isInteger(v) && v > 0 && Number.isInteger(n) && n > 0 && Number.isInteger(s) && s > 0 && Number.isInteger(op.suma_venta_c)) {
+    const quedan = Math.max(0, n - v), bid = precio && Number.isInteger(precio.bid_c) ? precio.bid_c : null;
+    if (quedan > 0 && bid == null) return { pbs: null, c: null };
+    const dif = op.suma_venta_c + (quedan > 0 ? bid * quedan : 0) - s;
+    return { pbs: Math.floor(dif * 10000 / s), c: dif * 100 };
+  }
+  return motorSobreBid(op, precio);
+}
+// PURA: centavos con signo SIEMPRE («+$5.75», «-$2.00», «$0.00»)
+function motorFmtCs(c) {
+  if (!Number.isInteger(c)) return '—';
+  return (c > 0 ? '+' : '') + motorFmtC(c);
+}
+// PURA: cuánto le falta al bid para llegar a `nivelC`: «le faltan +$0.19 (+41.3 %)» / «está $0.23 abajo (−50 %)»
+function motorDistTxt(nivelC, bidC) {
+  if (!Number.isInteger(nivelC) || !Number.isInteger(bidC) || bidC <= 0) return '';
+  const dif = nivelC - bidC;
+  if (dif === 0) return 'el bid está justo ahí';
+  const pbs = Math.trunc(dif * 10000 / bidC);
+  return dif > 0 ? `le faltan +${motorFmtC(dif)} de subida (${motorFmtPbs(pbs)})` : `le faltan −${motorFmtC(-dif)} de bajada (${motorFmtPbs(pbs)})`;
+}
+// PURA: una duración en palabras: «45 s», «3 min 12 s», «1 h 05 min»
+function motorDuracionTxt(ms) {
+  if (!Number.isFinite(ms) || ms < 0) return '';
+  const s = Math.floor(ms / 1000);
+  if (s < 60) return `${s} s`;
+  if (s < 3600) return `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')} s`;
+  return `${Math.floor(s / 3600)} h ${String(Math.floor((s % 3600) / 60)).padStart(2, '0')} min`;
+}
+// PURA: «AAPL 345 CALL» y «vence HOY 24-dic» (o «vence 26-dic») de una operación
+function motorContratoPartes(op, ahoraMs) {
+  if (!op) return { nombre: '', vence: '' };
+  const nombre = [String(op.raiz || op.simbolo || '').toUpperCase(), motorStrikeTxt(op.strike_c), MOTOR_LADO_TXT[op.lado] || ''].filter(x => x && x !== '—').join(' ');
+  const v = String(op.vencimiento || '').slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return { nombre, vence: '' };
+  const dm = `${Number(v.slice(8, 10))}-${['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'][Number(v.slice(5, 7)) - 1]}`;
+  return { nombre, vence: (Number.isFinite(ahoraMs) && motorDiaNY(ahoraMs) === v) ? `vence HOY ${dm}` : `vence ${dm}` };
+}
+// PURA: el resultado de una operación CERRADA en puntos básicos sobre lo que costó lo vendido (sin comisiones)
+function motorResultadoCerradaPbs(op) {
+  if (!op || !Number.isInteger(op.ganancia_c) || !Number.isInteger(op.suma_compra_c) || op.suma_compra_c <= 0) return null;
+  const n = Number.isInteger(op.contratos_llenos) && op.contratos_llenos > 0 ? op.contratos_llenos : null;
+  const v = Number.isInteger(op.contratos_vendidos) && op.contratos_vendidos > 0 ? op.contratos_vendidos : n;
+  if (!n || !v) return null;
+  const r = Math.floor(op.ganancia_c * 100 * n / (op.suma_compra_c * v));   // floor, como el // del motor
+  return r === 0 ? 0 : r;
+}
+// PURA: la clase de color de un resultado (sube / baja / plano)
+function motorTono(pbs) { return pbs == null ? 'mtplano' : pbs > 0 ? 'mtsube' : pbs < 0 ? 'mtbaja' : 'mtplano'; }
+// PURA: lo que el motor está vigilando, en frases claras, con el nivel y cuánto le falta al bid.
+// → [{ k, ico, tit, nivel_c, txt, dist, ok }]. Sigue el orden de disparo del núcleo (disparos.py).
+function motorVigilaItems(op, bidC) {
+  // solo ABIERTA: en VENDIENDO ya vende y en HUÉRFANA el motor NO vende solo (estados.py solo dispara en ABIERTA)
+  if (!op || op.estado !== 'ABIERTA' || !Number.isInteger(op.contratos_llenos) || op.contratos_llenos <= 0) return [];
+  const it = [];
+  const pr = (c) => { const r = motorResultadoA(op, c); return r.pbs == null ? '' : ` (${motorFmtPbs(r.pbs)} · ${motorFmtCs(r.c)})`; };
+  // «a ese precio serían …»: la venta sale con orden al bid; si el precio salta de golpe, sale más abajo (persecucion.py)
+  const serian = (c) => { const r = motorResultadoA(op, c); return r.pbs == null ? '' : ` A ese precio serían ${motorFmtPbs(r.pbs)} · ${motorFmtCs(r.c)}; si el precio salta de golpe, sale más abajo.`; };
+  const F = motorFmtC, piso = op.piso_c;
+  const sl = { k: 'sl', ico: '🛑', tit: 'Stop de pérdida', nivel_c: op.sl_c, txt: `Si el bid baja a ${F(op.sl_c)}, vendo todo para cortar la pérdida${pr(op.sl_c)}.`, dist: motorDistTxt(op.sl_c, bidC) };
+  if (op.modo === 'ESCALON') {
+    it.push({ k: 'tp', ico: '🎯', tit: 'Take profit', nivel_c: op.tp_c, txt: `Si el bid sube a ${F(op.tp_c)}, vendo con ganancia${pr(op.tp_c)}.`, dist: motorDistTxt(op.tp_c, bidC) });
+    if (op.visto_sobre_piso) it.push({ k: 'piso', ico: '🔒', ok: true, tit: 'Piso activo', nivel_c: piso, txt: `Ya pasó de ${F(piso)}: si vuelve a bajar a ${F(piso)}, vendo con orden al bid.${serian(piso)}`, dist: motorDistTxt(piso, bidC) });
+    else it.push({ k: 'piso', ico: '🪜', tit: 'Piso del escalón', nivel_c: piso, txt: `Si pasa de ${F(piso)}${pr(piso)} y luego vuelve a bajar a ${F(piso)}, vendo ahí.`, dist: motorDistTxt(piso, bidC) });
+    it.push(sl);
+    return it;
+  }
+  const trail = Number.isInteger(op.trail_pct) ? `${op.trail_pct} %` : 'el %';
+  if (op.armado) {
+    it.push({ k: 'armado', ico: '✅', ok: true, tit: 'Trailing ACTIVADO', nivel_c: Number.isInteger(op.max_bid_c) ? op.max_bid_c : null, txt: Number.isInteger(op.max_bid_c) ? `El bid llegó a la activación (${F(piso)}). Máximo: ${F(op.max_bid_c)}${pr(op.max_bid_c)}.` : `El bid llegó a la activación (${F(piso)}).` });
+    const nivel = Number.isInteger(op.nivel_c) ? op.nivel_c : piso;
+    it.push({ k: 'nivel', ico: '🔒', tit: 'Venta del trailing', nivel_c: nivel,
+      txt: op.visto_sobre_piso ? `Si el bid baja a ${F(nivel)}, vendo con orden al bid.${serian(nivel)}` : `Todavía no vendo aquí: el bid tocó ${F(piso)} pero no lo pasó. En cuanto vea un bid por encima de ${F(piso)}, vendo si vuelve a ${F(nivel)}.`,
+      dist: motorDistTxt(nivel, bidC) });
+    it.push({ k: 'sube', ico: '📈', tit: 'Si sigue subiendo', txt: `El nivel de venta sube con el máximo: ${trail} bajo el máximo, nunca por debajo de ${F(piso)}.` });
+    if (!op.visto_sobre_piso) it.push(sl);
+    return it;
+  }
+  it.push(sl);
+  it.push({ k: 'act', ico: '🎯', tit: 'Activación del trailing', nivel_c: piso, txt: `Si el bid sube a ${F(piso)}, activo el trailing${pr(piso)}.`, dist: motorDistTxt(piso, bidC) });
+  it.push({ k: 'luego', ico: '📈', tit: 'Después de activarlo', txt: `Vendo si el bid cae ${trail} desde su máximo, nunca por debajo de ${F(piso)}.` });
+  return it;
+}
+// PURA: la frase de «ahora mismo» (encima de la lista de lo que vigila)
+function motorAhoraTxt(op, bidC) {
   if (!op) return '';
+  const F = motorFmtC, b = Number.isInteger(bidC) && bidC > 0 ? ` El bid está en ${F(bidC)}.` : '';
+  if (op.estado === 'VENDIENDO') return 'VENDIENDO: el motor tiene la orden de venta al bid y la persigue hacia abajo hasta que entre.' + b;
+  if (op.estado === 'HUERFANA') return 'El motor NO vende esta operación: VENDE TÚ en el bróker.' + b;
+  if (op.estado !== 'ABIERTA') return '';
+  if (op.modo === 'ESCALON') return (op.visto_sobre_piso ? `Ya pasó del piso: vendo en ${F(op.tp_c)} (take profit) o si vuelve a ${F(op.piso_c)}.` : `Esperando: que suba a ${F(op.tp_c)} (take profit) o que baje a ${F(op.sl_c)} (stop).`) + b;
+  if (op.armado && op.visto_sobre_piso) return `Trailing en marcha: vendo si el bid baja a ${F(Number.isInteger(op.nivel_c) ? op.nivel_c : op.piso_c)}; si sube, el nivel sube con él.` + b;
+  if (op.armado) return `El bid tocó la activación (${F(op.piso_c)}) sin pasarla: el trailing vende cuando vea un bid por encima de ${F(op.piso_c)}. Mientras, el stop sigue en ${F(op.sl_c)}.` + b;
+  return `Esperando: que suba a ${F(op.piso_c)} para activar el trailing, o que baje a ${F(op.sl_c)} para cortar la pérdida.` + b;
+}
+// PURA: la lista de «QUÉ ESTOY VIGILANDO»
+function motorVigilaHtml(op, bidC) {
+  const it = motorVigilaItems(op, bidC);
+  if (!it.length) {
+    const t = op && (op.estado === 'VENDIENDO' || op.estado === 'HUERFANA') ? motorAhoraTxt(op, bidC) : '';
+    return t ? `<div class="mtvig" data-mt="vigila"><div class="mtahora${op.estado === 'HUERFANA' ? ' mtrojo' : ''}">${esc(t)}</div></div>` : '';
+  }
+  return `<div class="mtvig" data-mt="vigila"><div class="mtsec">QUÉ ESTOY VIGILANDO</div>
+    <div class="mtahora">${esc(motorAhoraTxt(op, bidC))}</div>
+    ${it.map(x => `<div class="mtvi mtvi-${esc(x.k)}${x.ok ? ' mtviok' : ''}"><span class="mtvico" aria-hidden="true">${x.ico}</span><div class="mtvitx">
+      <div class="mtvit"><b>${esc(x.tit)}</b>${Number.isInteger(x.nivel_c) ? ` <span class="mono mtvin">${esc(motorFmtC(x.nivel_c))}</span>` : ''}</div>
+      <div>${esc(x.txt)}</div>${x.dist ? `<div class="mtvid">${esc(x.dist)}</div>` : ''}</div></div>`).join('')}
+  </div>`;
+}
+// PURA: las marcas de la pista y de la gráfica: [{ k, v (centavos), txt, col }]. P = lo pagado (puede no ser entero).
+function motorMarcas(op) {
+  if (!op || !Number.isInteger(op.contratos_llenos) || op.contratos_llenos <= 0 || !Number.isInteger(op.suma_compra_c) || op.suma_compra_c <= 0) return [];
+  const mk = [], pon = (k, v, txt, col, lab) => { if (Number.isFinite(v) && v > 0) mk.push({ k, v, txt, col, lab: lab || motorFmtPrima(Math.round(v)) }); };
+  const abierta = op.estado === 'ABIERTA';
+  if (abierta) pon('sl', op.sl_c, 'stop', 'rojo');   // en VENDIENDO / HUÉRFANA nada de niveles que prometan una venta
+  pon('pagado', op.suma_compra_c / op.contratos_llenos, 'pagado', 'tx2', Number.isInteger(op.precio_compra_mc) ? motorFmtMc(op.precio_compra_mc) : null);   // el precio EXACTO (1.424), no redondeado
+  if (!abierta) return mk;
+  if (op.modo === 'ESCALON') { pon('piso', op.piso_c, 'piso', 'oro'); pon('tp', op.tp_c, 'take profit', 'verde'); }
+  else if (op.armado && op.visto_sobre_piso) { pon('nivel', Number.isInteger(op.nivel_c) ? op.nivel_c : op.piso_c, 'vendo aquí', 'verde'); pon('max', op.max_bid_c, 'máximo', 'azul'); }
+  else if (op.armado) { pon('act', op.piso_c, 'pásalo y se activa la venta', 'oro'); pon('max', op.max_bid_c, 'máximo', 'azul'); }
+  else pon('act', op.piso_c, 'activación', 'oro');
+  return mk;
+}
+// PURA: la escala común (lo, hi) de la pista y de la gráfica, con un margen del 8 %
+function motorEscala(vals) {
+  const v = vals.filter(Number.isFinite);
+  if (!v.length) return null;
+  let lo = Math.min(...v), hi = Math.max(...v);
+  if (hi === lo) { lo -= 1; hi += 1; }
+  const pad = (hi - lo) * 0.08;
+  return { lo: lo - pad, hi: hi + pad, pos: (x) => (x - (lo - pad)) / ((hi + pad) - (lo - pad)) * 100 };
+}
+// PURA: la PISTA: dónde está el bid entre el stop y el objetivo (barra de colores con las marcas)
+function motorPistaHtml(op, bidC) {
+  if (!Number.isInteger(bidC) || bidC <= 0) bidC = null;
+  const mk = motorMarcas(op);
+  if (!mk.length) return '';
+  const esc1 = motorEscala(mk.map(x => x.v).concat(Number.isInteger(bidC) ? [bidC] : []));
+  const p = (x) => Math.max(0, Math.min(100, esc1.pos(x))).toFixed(1);
+  const pag = mk.find(x => x.k === 'pagado'), sl = mk.find(x => x.k === 'sl');
+  const xP = pag ? p(pag.v) : '50', xS = sl ? p(sl.v) : '0';
+  const fondo = `linear-gradient(90deg, var(--mtrojo2) 0%, var(--mtrojo2) ${xS}%, var(--mtrojo1) ${xS}%, var(--mtrojo1) ${xP}%, var(--mtverde1) ${xP}%, var(--mtverde2) 100%)`;
+  // las etiquetas en 2 filas para que no se monten: cada una ocupa ~1.5 % por carácter (centrada, o pegada al borde si está
+  // en los extremos); va a la primera fila donde no choca con otra (si no cabe en ninguna, a la que menos choca)
+  const filas = [[], []];
+  const etq = mk.slice().sort((a, b) => a.v - b.v).map(x => {
+    const xp = Number(p(x.v)), txt = x.lab + ' ' + x.txt, w = (txt.length + 1) * 1.5;
+    const al = xp < 12 ? 'mtpizq' : xp > 88 ? 'mtpder' : '';
+    const ini = al === 'mtpizq' ? xp : al === 'mtpder' ? xp - w : xp - w / 2, fin = ini + w;
+    const choque = (f) => filas[f].reduce((t, r) => t + Math.max(0, Math.min(fin, r[1]) - Math.max(ini, r[0])), 0);
+    const f = choque(0) === 0 ? 0 : choque(1) === 0 ? 1 : (choque(0) <= choque(1) ? 0 : 1);
+    filas[f].push([ini, fin]);
+    return `<div class="mtptick mtc-${x.col}" style="left:${xp}%"></div><div class="mtplab mtc-${x.col} ${al} mtpf${f}" style="left:${xp}%"><b class="mono">${esc(x.lab)}</b> ${esc(x.txt)}</div>`;
+  }).join('');
+  const bid = Number.isInteger(bidC) ? (() => { const xb = Number(p(bidC)); const al = xb < 12 ? 'mtpizq' : xb > 88 ? 'mtpder' : ''; return `<div class="mtpbid ${al}" style="left:${xb}%"><span class="mono">bid ${esc(motorFmtPrima(bidC))}</span></div><div class="mtpdot" style="left:${xb}%"></div>`; })() : '';
+  return `<div class="mtpista" data-mt="pista">${bid}<div class="mtpbar" style="background:${fondo}"></div>${etq}</div>`;
+}
+// PURA: la gráfica del bid desde la compra, con las líneas del stop, lo pagado y el objetivo (SVG, sin librerías)
+function motorGraficoHtml(op, hist, ahoraMs) {
+  const pts = hist && Array.isArray(hist.pts) ? hist.pts : [];
+  if (pts.length < 2) return `<div class="mtgraf mtgrafvacia" data-mt="grafico">La gráfica del bid empieza con los primeros precios en esta pantalla.</div>`;
+  const W = 320, H = 120, mk = motorMarcas(op);
+  let usa = pts;
+  if (pts.length > MOTOR_GRAF_PUNTOS) { const k = Math.ceil(pts.length / MOTOR_GRAF_PUNTOS); usa = pts.filter((_, i) => i % k === 0); if (usa[usa.length - 1] !== pts[pts.length - 1]) usa.push(pts[pts.length - 1]); }
+  const e = motorEscala(usa.map(x => x[1]).concat(mk.map(x => x.v)));
+  const t0 = pts[0][0], t1 = Math.max(pts[pts.length - 1][0], Number.isFinite(ahoraMs) ? Math.min(ahoraMs, pts[pts.length - 1][0] + 5000) : 0), dt = Math.max(1, t1 - t0);
+  const X = (t) => ((t - t0) / dt * W).toFixed(1), Y = (v) => (H - e.pos(v) / 100 * H).toFixed(1);
+  const linea = usa.map(x => `${X(x[0])},${Y(x[1])}`).join(' ');
+  const ult = pts[pts.length - 1][1], pag = mk.find(x => x.k === 'pagado');
+  const tono = pag ? (ult > pag.v ? 'mtsube' : ult < pag.v ? 'mtbaja' : 'mtplano') : 'mtplano';
+  const area = `0,${H} ${linea} ${X(usa[usa.length - 1][0])},${H}`;
+  const lineas = mk.map(x => `<line x1="0" x2="${W}" y1="${Y(x.v)}" y2="${Y(x.v)}" class="mtgl mtc-${x.col}" vector-effect="non-scaling-stroke"/>`).join('');
+  // las etiquetas de la derecha, separadas al menos un 12 % en vertical (de arriba abajo) para que no se monten
+  let prevTop = -99;
+  const labs = mk.slice().sort((a, b) => b.v - a.v).map(x => {
+    const top = Math.min(94, Math.max(prevTop + 12, 6, 100 - e.pos(x.v))); prevTop = top;
+    return `<div class="mtglab mtc-${x.col}" style="top:${top.toFixed(1)}%">${esc(x.txt)} <b class="mono">${esc(x.lab)}</b></div>`;
+  }).join('');
+  return `<div class="mtgraf ${tono}" data-mt="grafico"><div class="mtsec">EL BID DESDE LA COMPRA <small>(${esc(motorDuracionTxt(t1 - t0))} en esta pantalla)</small></div>
+    <div class="mtgrafc"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" class="mtsvg" aria-hidden="true">${lineas}
+      <polygon points="${area}" class="mtgarea"/><polyline points="${linea}" class="mtgline" vector-effect="non-scaling-stroke"/>
+      <circle cx="${X(pts[pts.length - 1][0])}" cy="${Y(ult)}" r="3.5" class="mtgdot"/></svg>${labs}</div></div>`;
+}
+// PURA: la cabecera grande: qué compró, cómo vamos (% y $ sobre el bid) o cómo terminó
+function motorHeroHtml(op, precio, ahoraMs, hist) {
+  if (!op) return '';
+  const { nombre, vence } = motorContratoPartes(op, ahoraMs);
+  const n = Number.isInteger(op.contratos_llenos) ? op.contratos_llenos : 0, ped = op.contratos_pedidos;
+  const brk = MOTOR_BROKER_TXT[op.broker] || op.broker || '';
+  const cto = `<div class="mthcto"><b>${esc(nombre)}</b>${vence ? ` <span>${esc(vence)}</span>` : ''}</div>`;
+  const hace = (iso) => { const t = Date.parse(String(iso || '')); return Number.isFinite(t) && Number.isFinite(ahoraMs) ? motorDuracionTxt(ahoraMs - t) : ''; };
+  const caja = (tono, top, cuerpo) => `<div class="mthero ${tono}" data-mt="hero"><div class="mthtop">${top}</div>${cto}${cuerpo}</div>`;
+  const e = op.estado;
+  if (e === 'ELIGIENDO') return caja('mtplano', '🔎 ELIGIENDO EL CONTRATO…', `<div class="mthsub">El más cercano al precio de la acción, dentro del rango y con spread de 10 % o menos.</div>`);
+  if (e === 'COMPRANDO' || e === 'CANCELANDO_COMPRA') {
+    const h = hace(op.creada_at);
+    return caja('mtplano mtcomprando', e === 'COMPRANDO' ? '⏳ COMPRANDO…' : '⏳ CANCELANDO LO QUE NO ENTRÓ…',
+      `<div class="mthbig mono">${esc(n)} <small>de ${esc(Number.isInteger(ped) ? ped : '?')} contratos</small></div>
+      <div class="mthsub">Orden en ${esc(brk)}${h ? ` · hace ${esc(h)}` : ''}${Number.isInteger(op.tope_c) ? ` · como mucho ${esc(motorFmtPrima(op.tope_c))}` : ''}</div>
+      ${motorEnPapel(op.entorno) ? '<div class="mthmini">En la cuenta de práctica moomoo tarda 8–25 s en llenar.</div>' : ''}`);
+  }
+  if (e === 'ERROR') return caja('mtbaja', '✖ NO COMPRÓ', `<div class="mthsub">${esc(motorTextoRespuesta(op) || 'No compró (sin órdenes ni contratos).')}</div>`);
+  if (e === 'CERRADA') {
+    const pbs = motorResultadoCerradaPbs(op);
+    return caja(motorTono(Number.isInteger(op.ganancia_c) ? Math.sign(op.ganancia_c) : null), `🏁 CERRADA · ${esc(MOTOR_CIERRE[op.motivo_cierre] || op.motivo_cierre || '')}`,
+      `<div class="mthpct mono">${esc(pbs == null ? '—' : motorFmtPbs(pbs))}</div>
+      <div class="mthusd mono">${esc(motorFmtCs(op.ganancia_c))} <small>resultado (sin comisiones)</small></div>
+      <div class="mthmini">${n ? `${esc(n)} contrato${n === 1 ? '' : 's'} · pagado ${esc(motorFmtMc(op.precio_compra_mc))}` : ''}${Number.isInteger(op.precio_venta_mc) ? ` · vendido ${esc(motorFmtMc(op.precio_venta_mc))}` : ''}</div>`);
+  }
+  // HUÉRFANA sin contratos llenos: no hay nada que vender, puede quedar una orden de compra viva
+  if (e === 'HUERFANA' && n <= 0) return caja('mtbaja', '⚠️ HUÉRFANA: REVISA EL BRÓKER',
+    `<div class="mthsub">No entró ningún contrato. Revisa en ${esc(brk)} y cancela la orden de compra si sigue viva.</div>${op.huerfana_motivo ? `<div class="mthmini">${esc(MOTOR_HUERFANA[op.huerfana_motivo] || op.huerfana_motivo)}</div>` : ''}`);
+  // ABIERTA, VENDIENDO, HUÉRFANA: cómo vamos sobre el bid (solo con un precio en vivo, válido y con bid > 0)
+  const vivo = motorPrecioVivo(precio), bid = vivo ? precio.bid_c : null;
+  const sb = vivo ? motorVamos(op, precio) : { pbs: null, c: null };
+  const vend = Number.isInteger(op.contratos_vendidos) && op.contratos_vendidos > 0 ? Math.min(op.contratos_vendidos, n) : 0, quedan = n - vend;
+  const top = e === 'VENDIENDO' ? '💸 VENDIENDO…' : e === 'HUERFANA' ? '⚠️ HUÉRFANA: VENDE TÚ' : `✅ COMPRADO · ${esc(n)} contrato${n === 1 ? '' : 's'} · VIGILANDO`;
+  const mejor = Math.max(Number.isInteger(op.max_bid_c) ? op.max_bid_c : -1, hist && Number.isInteger(hist.alto) ? hist.alto : -1);
+  const rM = mejor > 0 ? motorResultadoA(op, mejor) : null, rP = hist && Number.isInteger(hist.bajo) ? motorResultadoA(op, hist.bajo) : null;
+  const h = hace(op.abierta_at);
+  const mini = [rM && rM.pbs != null ? `lo mejor <b class="mtverde">${esc(motorFmtPbs(rM.pbs))}</b>` : '', rP && rP.pbs != null ? `lo peor en esta pantalla <b class="mtrojo">${esc(motorFmtPbs(rP.pbs))}</b>` : '',
+    op.abierta_at ? `comprado ${esc(motorHoraMs(op.abierta_at).slice(0, 8))}${h ? ` (hace ${esc(h)})` : ''}` : ''].filter(Boolean).join(' · ');
+  let cuerpo;
+  if (sb.pbs == null) {
+    const porque = !precio ? 'Esperando el precio en vivo del motor (solo llega a la Mac donde corre el motor).'
+      : precio.viejo ? `Precio PARADO: no llega nada del motor${Number.isFinite(precio.mudo_ms) ? ` desde hace ${esc(motorDuracionTxt(precio.mudo_ms))}` : ''}. No te fíes del último número.`
+        : `Precio NO válido (bid ${esc(motorFmtPrima(precio.bid_c))} / ask ${esc(motorFmtPrima(precio.ask_c))}): el motor no dispara con él.`;
+    cuerpo = `<div class="mthpct mono">—</div><div class="mthsub">${porque}</div>`;
+  } else {
+    const recibe = vend > 0
+      ? `Ya vendiste ${esc(vend)}${Number.isInteger(op.suma_venta_c) ? ` por ${esc(motorFmtC(op.suma_venta_c * 100))}` : ''}. Si vendes ahora los ${esc(quedan)} que quedan al bid <b class="mono">${esc(motorFmtPrima(bid))}</b> recibes <b class="mono">${esc(motorFmtC(bid * quedan * 100))}</b>.`
+      : `Si vendes ahora al bid <b class="mono">${esc(motorFmtPrima(bid))}</b> recibes <b class="mono">${esc(motorFmtC(bid * n * 100))}</b> de <b class="mono">${esc(motorFmtC(op.suma_compra_c * 100))}</b> que pagaste.`;
+    cuerpo = `<div class="mthlbl">${vend > 0 ? 'VAMOS (lo cobrado + lo que queda al bid)' : 'VAMOS'}</div>
+      <div class="mthpct mono">${esc(motorFmtPbs(sb.pbs))}</div>
+      <div class="mthusd mono">${esc(motorFmtCs(sb.c))} <small>sin comisiones</small></div>
+      <div class="mthsub">${recibe}</div>`;
+  }
+  return caja(vivo ? motorTono(sb.pbs) : 'mtplano', top, cuerpo
+    + `<div class="mthcompra mono">${esc(n)} × ${esc(motorFmtMc(op.precio_compra_mc))} = ${esc(Number.isInteger(op.suma_compra_c) ? motorFmtC(op.suma_compra_c * 100) : '—')} invertidos · ${esc(brk)}${op.cuenta ? ' · ' + esc(op.cuenta) : ''}</div>`
+    + (mini ? `<div class="mthmini">${mini}</div>` : ''));
+}
+// PURA: la línea de la barra de TODAS las pestañas con la operación viva: contrato, % y lo que vigila (toca y vas al Motor)
+function motorBarraOpHtml(op, precio) {
+  if (!motorNoTerminal(op)) return '';
+  const nombre = motorContratoPartes(op, null).nombre;
+  const e = op.estado;
+  if (!MOTOR_EN_POSICION.includes(e)) return `<a class="mtbarop mtplano" href="#/motor" data-mt="barraop">${esc(MOTOR_TEXTO_ESTADO[e] || e)} ${esc(nombre)}</a>`;
+  const vivo = motorPrecioVivo(precio);
+  const sb = vivo ? motorVamos(op, precio) : { pbs: null, c: null };
+  const sinPrecio = !precio ? '' : precio.viejo ? ' · precio parado' : !vivo ? ' · precio no válido' : '';
+  const vig = op.modo === 'ESCALON' ? `TP ${motorFmtC(op.tp_c)} · stop ${motorFmtC(op.sl_c)}`
+    : op.armado && op.visto_sobre_piso ? `trailing en marcha · vendo a ${motorFmtC(Number.isInteger(op.nivel_c) ? op.nivel_c : op.piso_c)}`
+      : op.armado ? `tocó la activación ${motorFmtC(op.piso_c)} · stop ${motorFmtC(op.sl_c)}`
+        : `stop ${motorFmtC(op.sl_c)} · activación ${motorFmtC(op.piso_c)}`;
+  return `<a class="mtbarop ${vivo ? motorTono(sb.pbs) : 'mtplano'}" href="#/motor" data-mt="barraop"><b>${esc(nombre)}</b> <b class="mono mtbarpct">${esc(sb.pbs == null ? '—' : motorFmtPbs(sb.pbs))}</b>${sb.c != null ? ` <span class="mono">${esc(motorFmtCs(sb.c))}</span>` : ''}${esc(sinPrecio)} · ${esc(e === 'ABIERTA' ? vig : MOTOR_TEXTO_ESTADO[e] || e)}</a>`;
+}
+// PURA: el aviso (toast) cuando la operación da un paso que Andrés tiene que saber. prev = { id, estado, armado, visto }
+// (lo visto la vez anterior). La primera vez que se ve una operación no se avisa (al abrir la app con una ya abierta).
+function motorAvisoCambio(prev, op) {
+  if (!prev || !op || prev.id !== op.id) return null;
+  const nombre = motorContratoPartes(op, null).nombre, F = motorFmtC, n = op.contratos_llenos;
+  if (op.estado === 'ABIERTA' && ['ELIGIENDO', 'COMPRANDO', 'CANCELANDO_COMPRA'].includes(prev.estado) && Number.isInteger(n) && n > 0) {
+    const vig = op.modo === 'ESCALON' ? `take profit ${F(op.tp_c)} · stop ${F(op.sl_c)}` : `stop ${F(op.sl_c)} · activación ${F(op.piso_c)}`;
+    return `✅ COMPRADO: ${n} ${nombre} a ${motorFmtMc(op.precio_compra_mc)} (${Number.isInteger(op.suma_compra_c) ? F(op.suma_compra_c * 100) : '—'}). Vigilo: ${vig}.`;
+  }
+  if (op.estado === 'VENDIENDO' && ['ELIGIENDO', 'COMPRANDO', 'CANCELANDO_COMPRA'].includes(prev.estado) && Number.isInteger(n) && n > 0)
+    return `✅ COMPRADO: ${n} ${nombre} a ${motorFmtMc(op.precio_compra_mc)} y ya está vendiendo…`;
+  if (op.estado === 'CERRADA' && prev.estado !== 'CERRADA') return `🏁 ${nombre}: ${MOTOR_CIERRE[op.motivo_cierre] || 'cerrada.'} Resultado ${motorFmtCs(op.ganancia_c)} (sin comisiones).`;
+  const nv = F(Number.isInteger(op.nivel_c) ? op.nivel_c : op.piso_c);
+  if (op.estado === 'ABIERTA' && op.modo !== 'ESCALON' && op.armado && op.visto_sobre_piso && !(prev.armado && prev.visto)) return `🎯 Trailing ACTIVADO en ${nombre}: vendo si el bid baja a ${nv}; si sube, el nivel sube con él.`;
+  if (op.estado === 'ABIERTA' && op.modo !== 'ESCALON' && op.armado && !op.visto_sobre_piso && !prev.armado) return `🎯 ${nombre} tocó la activación ${F(op.piso_c)}: en cuanto la pase, el trailing vende si vuelve a ${nv}. El stop sigue en ${F(op.sl_c)}.`;
+  if (op.estado === 'ABIERTA' && op.modo === 'ESCALON' && op.visto_sobre_piso && !prev.visto) return `🔒 ${nombre} pasó del piso ${F(op.piso_c)}: si vuelve ahí, vendo.`;
+  if (op.estado === 'VENDIENDO' && prev.estado === 'ABIERTA') return `💸 Vendiendo ${nombre}${MOTOR_DISPARO_TXT[op.motivo_cierre] ? ': ' + MOTOR_DISPARO_TXT[op.motivo_cierre] : ''}…`;
+  if (op.estado === 'ERROR' && prev.estado !== 'ERROR') return `✖ No compró ${nombre}: ${motorTextoRespuesta(op) || 'sin órdenes ni contratos.'}`;
+  return null;
+}
+// PURA: lo que se recuerda de la operación para el próximo aviso
+function motorAvisoPrev(op) { return op && op.id ? { id: op.id, estado: op.estado, armado: !!op.armado, visto: !!op.visto_sobre_piso } : null; }
+// PURA: el panel de la operación (diseño §9.1). v82: ent = { modo, fin } → la marca PAPEL / REAL junto a SALIR YA (el
+// entorno de la operación manda; si no lo trae, el del motor). v85: hist = la historia del bid de ESTA operación
+// (motorHistDe): la cabecera grande con el % y el $, la pista, «QUÉ ESTOY VIGILANDO» y la gráfica.
+function motorPanelPartes(op, precio, ahoraMs, alarmas, salir, ent, hist) {
+  if (!op) return { a: '', s: '', b: '' };
   const vende = motorSalirVende(op, salir, ahoraMs), tuyos = motorTuyosMismo(op, salir, ahoraMs);
   const est = MOTOR_TEXTO_ESTADO[op.estado] || op.estado || '';
-  const sb = motorSobreBid(op, precio);
-  const col = sb.pbs == null ? '' : sb.pbs > 0 ? ' mtverde' : sb.pbs < 0 ? ' mtrojo' : '';
   const espera = (Array.isArray(alarmas) ? alarmas : []).find(a => a.codigo === 'VENTA_EN_ESPERA' && a.operacion_id === op.id);
   let fuente = 'Precio: esperando la primera cotización…';
-  if (precio) fuente = `Precio: ${esc(precio.fuente || '—')}${Number.isInteger(precio.edad_ms) ? ` · hace ${esc((precio.edad_ms / 1000).toFixed(1))} s` : ''} · ${precio.valido ? '<b class="mtverde">válido</b>' : '<b class="mtrojo">NO válido: el motor no dispara con él</b>'}`;
+  if (precio && precio.viejo) fuente = `Precio: <b class="mtrojo">PARADO</b>${Number.isFinite(precio.mudo_ms) ? ` · sin precio del motor desde hace ${esc(motorDuracionTxt(precio.mudo_ms))}` : ''}`;
+  else if (precio) fuente = `Precio: ${esc(precio.fuente || '—')}${Number.isInteger(precio.edad_ms) ? ` · hace ${esc((precio.edad_ms / 1000).toFixed(1))} s` : ''} · ${precio.valido ? '<b class="mtverde">válido</b>' : '<b class="mtrojo">NO válido: el motor no dispara con él</b>'}`;
   const fin = op.estado === 'CERRADA' ? `<div class="mtres">${esc(MOTOR_CIERRE[op.motivo_cierre] || op.motivo_cierre || 'Cerrada')}${Number.isInteger(op.ganancia_c) ? ` · resultado <b class="${op.ganancia_c >= 0 ? 'mtverde' : 'mtrojo'}">${esc(motorFmtC(op.ganancia_c))}</b> (sin comisiones)` : ''}${Number.isInteger(op.precio_venta_mc) ? ` · venta media ${esc(motorFmtMc(op.precio_venta_mc))}` : ''}</div>`
     : op.estado === 'ERROR' ? `<div class="mtres">${esc(motorTextoRespuesta(op) || MOTOR_TEXTO_ESTADO.ERROR)}</div>` : '';
   const marca = motorEntornoMarcaHtml(op.entorno || (ent && ent.modo), ent && ent.fin, true);
@@ -16786,22 +17124,39 @@ function motorPanelHtml(op, precio, ahoraMs, alarmas, salir, ent) {
       + (vende.vendeTu.length ? `<div class="mtvendetu" data-mt="vendetu">SALIR YA no puede vender en ${esc(vende.vendeTu.join(' · '))}: VENDE TÚ allí.</div>` : '')
       + (precio && precio.valido === false && (op.estado === 'VENDIENDO' || op.estado === 'ABIERTA') ? `<button type="button" class="btnsec mtsinbid" onclick="MZ.motorSalirYa(true)">Vender aunque no haya bid (puede bajar hasta $0.01)</button>` : '')
     : '';
-  return `<div class="card mtpanel" data-op="${esc(op.id)}">
-    <div class="fila"><h3>${esc(motorContratoTxt(op) || op.occ || '')}</h3><span class="chip">${esc(est)}</span></div>
-    <div class="fresco">${esc(MOTOR_BROKER_TXT[op.broker] || op.broker || '')}${op.entorno ? ' · ' + esc(MOTOR_ENTORNO_TXT[op.entorno] || op.entorno) : ''}${op.cuenta ? ' · ' + esc(op.cuenta) : ''} · ${esc(op.occ || '')}</div>
-    <div class="mtgrid">
-      <div>Contratos<b class="mono">${esc(Number.isInteger(op.contratos_llenos) ? op.contratos_llenos : 0)}${Number.isInteger(op.contratos_pedidos) ? ' / ' + esc(op.contratos_pedidos) : ''}${Number.isInteger(op.contratos_vendidos) && op.contratos_vendidos > 0 ? ' · vendidos ' + esc(op.contratos_vendidos) : ''}</b></div>
-      <div>Pagado<b class="mono">${esc(motorFmtMc(op.precio_compra_mc))}</b></div>
-      <div>Bid / ask<b class="mono">${precio ? esc(motorFmtPrima(precio.bid_c)) + ' / ' + esc(motorFmtPrima(precio.ask_c)) : '—'}</b></div>
-      <div>Sobre el bid<b class="mono${col}">${esc(motorFmtPbs(sb.pbs))}${sb.c != null ? ' · ' + esc(motorFmtC(sb.c)) : ''}</b></div>
-    </div>
-    ${motorNivelesHtml(op)}
-    <div class="fresco mtfuente">${fuente}</div>
+  const enPos = MOTOR_EN_POSICION.includes(op.estado) && Number.isInteger(op.contratos_llenos) && op.contratos_llenos > 0;
+  const bidC = motorPrecioVivo(precio) ? precio.bid_c : null;
+  const arriba = `${motorHeroHtml(op, precio, ahoraMs, hist)}
+    ${enPos && op.estado === 'ABIERTA' ? motorPistaHtml(op, bidC) : ''}
     ${espera ? `<div class="mtespera">${esc(espera.texto)}</div>` : ''}
-    ${tuyos ? `<div class="mttuyos" data-mt="tuyos">${esc(motorTuyosTxt(tuyos))}</div>` : ''}
+    ${enPos ? motorVigilaHtml(op, bidC) : ''}`;
+  const abajo = `${tuyos ? `<div class="mttuyos" data-mt="tuyos">${esc(motorTuyosTxt(tuyos))}</div>` : ''}
+    ${enPos ? motorGraficoHtml(op, hist, ahoraMs) : ''}
     ${fin}
-    ${salirBtn}
-  </div>`;
+    <div class="mtdet"><div class="mtsec">DETALLE</div>
+      <div class="fila"><b>${esc(motorContratoTxt(op) || op.occ || '')}</b><span class="chip">${esc(est)}</span></div>
+      <div class="fresco">${esc(MOTOR_BROKER_TXT[op.broker] || op.broker || '')}${op.entorno ? ' · ' + esc(MOTOR_ENTORNO_TXT[op.entorno] || op.entorno) : ''}${op.cuenta ? ' · ' + esc(op.cuenta) : ''} · ${esc(op.occ || '')}</div>
+      <div class="mtgrid">
+        <div>Contratos<b class="mono">${esc(Number.isInteger(op.contratos_llenos) ? op.contratos_llenos : 0)}${Number.isInteger(op.contratos_pedidos) ? ' / ' + esc(op.contratos_pedidos) : ''}${Number.isInteger(op.contratos_vendidos) && op.contratos_vendidos > 0 ? ' · vendidos ' + esc(op.contratos_vendidos) : ''}</b></div>
+        <div>Pagado<b class="mono">${esc(motorFmtMc(op.precio_compra_mc))}</b></div>
+        <div>Bid / ask<b class="mono">${precio ? esc(motorFmtPrima(precio.bid_c)) + ' / ' + esc(motorFmtPrima(precio.ask_c)) : '—'}</b></div>
+        <div>Sobre el bid<b class="mono">${(() => { const sb = precio && precio.viejo ? { pbs: null, c: null } : motorSobreBid(op, precio); return esc(motorFmtPbs(sb.pbs)) + (sb.c != null ? ' · ' + esc(motorFmtC(sb.c)) : ''); })()}</b></div>
+      </div>
+      ${motorNivelesHtml(op)}
+      <div class="fresco mtfuente">${fuente}</div>
+    </div>`;
+  return { a: arriba, s: salirBtn, b: abajo };
+}
+// PURA: el panel entero en una tarjeta (las pruebas y la primera pintura). En la app, motorPanelMarco deja SALIR YA en su
+// propio contenedor (#mtSalir) para que el repintado de la cabecera (el %, «hace N s») no vuelva a crear el botón.
+function motorPanelHtml(op, precio, ahoraMs, alarmas, salir, ent, hist) {
+  if (!op) return '';
+  const p = motorPanelPartes(op, precio, ahoraMs, alarmas, salir, ent, hist);
+  return `<div class="card mtpanel mtwow" data-op="${esc(op.id)}">${p.a}${p.s}${p.b}</div>`;
+}
+function motorPanelMarco(op, p) {
+  if (!op) return '';
+  return `<div class="card mtpanel mtwow" data-op="${esc(op.id)}"><div id="mtPanA">${p.a}</div><div id="mtSalir">${p.s}</div><div id="mtPanB">${p.b}</div></div>`;
 }
 // P17: el aviso de contratos tuyos del mismo contrato
 function motorTuyosTxt(n) {
@@ -16946,7 +17301,7 @@ function motorBarraHtml(b) {
   else if (acc.etrade) it.push(acc.etrade.sesion ? 'E*TRADE en el motor hasta medianoche' : 'E*TRADE sin sesión en el motor');
   if (acc.mac && acc.mac.evita_reposo) it.push('la Mac no se duerme sola (operación abierta)');
   if (motorNoTerminal(b.op)) it.push(`operación: <b>${esc(MOTOR_TEXTO_ESTADO[b.op.estado] || b.op.estado)}</b>`);
-  return `${ban}<div class="mtbar" role="status">${it.join(' · ')}</div>`;
+  return `${ban}<div class="mtbar" role="status">${it.join(' · ')}</div>${b.sinOp ? '' : motorBarraOpHtml(b.op, b.precio)}`;   // v85: la operación en todas las pestañas
 }
 // PURA: la Mac dormida con una operación abierta, en el banner rojo grande de la barra (todas las pestañas; D-DORMIR:
 // «yo cierro todo antes, solo avísame en grande»). Solo con la operación de la alarma todavía viva.
@@ -17371,6 +17726,7 @@ async function motorComprar() {
       { sinTope: true, reintentar: true });
   } finally { _motor.enVuelo.comprar = false; }
   const d = r.data || {};
+  _motor.comprarMs = Date.now();   // v85: el «No compró» del motor no repite lo que ya dijo este botón
   if (r.status === 200 && d.ok) {
     if (d.operacion) motorAplicarLinea(_motor, { tipo: 'operacion', operacion: d.operacion }, Date.now());
     try { localStorage.setItem(MOTOR_K.monto, t.montoTxt); } catch (_) {}
@@ -17396,8 +17752,10 @@ async function motorSalirYa(sinBid) {
   const conOp = !!(op && MOTOR_CON_SALIR.includes(op.estado));
   if (!conOp && motorSalirNadaSeguro(motorSalirActual(_motor), Date.now())) { toast('No hay nada que vender.'); return null; }
   if (sinBid && !confirm('Sin bid válido el motor puede bajar el precio hasta $0.01. ¿Vender igual?')) return null;
+  _motor.salirMs = Date.now();   // v85: antes de mandarlo (por la reserva, el VENDIENDO puede llegar antes que la respuesta)
   const r = await motorComando('/motor/salir_ya', { operacion_id: conOp ? op.id : null, sin_bid_vender_a_minimo: !!sinBid }, { reserva: 'SALIR_YA' });
   const d = r.data || {};
+  if (!((r.status === 200 || r.status === 0) && d.ok)) _motor.salirMs = null;
   if ((r.status === 200 || r.status === 0) && d.ok) { if (d.operacion) motorAplicarLinea(_motor, { tipo: 'operacion', operacion: d.operacion }, Date.now()); toast(d.ya_vendiendo ? 'Ya estaba vendiendo.' : 'SALIR YA: vendiendo.'); }
   else toast(motorTextoRespuesta(d) || 'SALIR YA no salió: VENDE TÚ en el bróker.');
   motorPintarVista();
@@ -17579,7 +17937,48 @@ const MOTOR_CSS = `.mtbar{font-size:12px;color:var(--tx2);padding:6px 12px;borde
 .mtniv{font-size:12px;margin:6px 0}.mtespera{color:var(--oro);font-weight:700;margin-top:6px}.mtres{margin-top:6px;font-weight:600}
 .mtvende{background:rgba(242,109,95,.16);border:1px solid var(--rojo);border-radius:10px;padding:10px;margin:8px 0;color:var(--rojo);font-weight:700}
 .mtajg{display:grid;grid-template-columns:1fr 1fr;gap:4px 10px}.mtaj{width:100%}
-.mtev{font-size:12px;padding:3px 0;border-bottom:1px solid rgba(140,150,171,.12)}`;
+.mtev{font-size:12px;padding:3px 0;border-bottom:1px solid rgba(140,150,171,.12)}
+.mtwow{--mtrojo1:color-mix(in srgb,var(--rojo) 16%,transparent);--mtrojo2:color-mix(in srgb,var(--rojo) 42%,transparent);--mtverde1:color-mix(in srgb,var(--verde) 14%,transparent);--mtverde2:color-mix(in srgb,var(--verde) 42%,transparent)}
+.mtsec{font-size:11px;font-weight:800;letter-spacing:.08em;color:var(--tx2);margin:14px 0 6px}.mtsec small{font-weight:500;letter-spacing:0}
+.mthero{border-radius:14px;padding:14px 14px 12px;border:2px solid rgba(140,150,171,.35);background:rgba(140,150,171,.08);text-align:center}
+.mthero.mtsube{border-color:var(--verde);background:linear-gradient(180deg,color-mix(in srgb,var(--verde) 22%,transparent),color-mix(in srgb,var(--verde) 6%,transparent))}
+.mthero.mtbaja{border-color:var(--rojo);background:linear-gradient(180deg,color-mix(in srgb,var(--rojo) 22%,transparent),color-mix(in srgb,var(--rojo) 6%,transparent))}
+.mthtop{font-size:12px;font-weight:800;letter-spacing:.06em;color:var(--tx2)}
+.mthcto{margin-top:4px;font-size:22px}.mthcto b{font-weight:900;color:var(--tx)}.mthcto span{display:block;font-size:13px;color:var(--oro);font-weight:700;margin-top:1px}
+.mthlbl{margin-top:8px;font-size:11px;font-weight:800;letter-spacing:.1em;color:var(--tx2)}
+.mthpct{font-size:54px;line-height:1.05;font-weight:900;letter-spacing:-.02em;color:var(--tx)}
+.mtsube .mthpct,.mtsube .mthusd{color:var(--verde)}.mtbaja .mthpct,.mtbaja .mthusd{color:var(--rojo)}
+.mthusd{font-size:24px;font-weight:800}.mthusd small{font-size:11px;font-weight:500;color:var(--tx2)}
+.mthbig{font-size:40px;font-weight:900;margin-top:6px}.mthbig small{font-size:15px;font-weight:600;color:var(--tx2)}
+.mthsub{font-size:13px;margin-top:6px;color:var(--tx)}.mthmini{font-size:12px;margin-top:6px;color:var(--tx2)}
+.mthcompra{font-size:12px;margin-top:8px;color:var(--tx2)}
+.mtpista{position:relative;height:74px;margin:14px 4px 4px}
+.mtpbar{position:absolute;left:0;right:0;top:24px;height:14px;border-radius:7px}
+.mtpdot{position:absolute;top:19px;width:24px;height:24px;margin-left:-12px;border-radius:50%;background:var(--tx);border:3px solid var(--card);box-shadow:0 0 0 2px var(--tx)}
+.mtpbid{position:absolute;top:0;transform:translateX(-50%);font-size:12px;font-weight:800;white-space:nowrap;color:var(--tx)}
+.mtptick{position:absolute;top:20px;width:2px;height:22px;margin-left:-1px;background:currentColor}
+.mtplab{position:absolute;transform:translateX(-50%);font-size:10.5px;white-space:nowrap;line-height:1.2}
+.mtplab.mtpf0{top:44px}.mtplab.mtpf1{top:58px}
+.mtpizq{transform:none}.mtpder{transform:translateX(-100%)}.mtpbid.mtpizq{transform:none}.mtpbid.mtpder{transform:translateX(-100%)}
+.mtc-rojo{color:var(--rojo)}.mtc-verde{color:var(--verde)}.mtc-oro{color:var(--oro)}.mtc-azul{color:var(--azul)}.mtc-tx2{color:var(--tx2)}
+.mtvig{margin-top:6px}.mtahora{font-size:13.5px;font-weight:700;margin-bottom:8px}
+.mtvi{display:flex;gap:10px;align-items:flex-start;padding:9px 10px;border-radius:10px;background:rgba(140,150,171,.08);margin-bottom:6px;font-size:13px}
+.mtvi.mtviok{background:color-mix(in srgb,var(--verde) 14%,transparent)}
+.mtvi-sl{border-left:4px solid var(--rojo)}.mtvi-act,.mtvi-piso{border-left:4px solid var(--oro)}.mtvi-tp,.mtvi-nivel,.mtvi-armado{border-left:4px solid var(--verde)}.mtvi-sube,.mtvi-luego{border-left:4px solid var(--azul)}
+.mtvico{font-size:20px;line-height:1.1}.mtvitx{flex:1}.mtvit{font-size:14px}.mtvin{font-size:15px;font-weight:800}.mtvid{font-size:12px;color:var(--tx2);margin-top:2px}
+.mtgraf{margin-top:6px}.mtgrafvacia{font-size:12px;color:var(--tx2);margin-top:12px}
+.mtgrafc{position:relative;height:130px;border-radius:10px;background:rgba(140,150,171,.07);overflow:hidden}
+.mtsvg{position:absolute;inset:0;width:calc(100% - 92px);height:100%}
+.mtgl{stroke:currentColor;stroke-width:1;stroke-dasharray:4 3;opacity:.85}
+.mtgline{fill:none;stroke:var(--tx);stroke-width:2.2}.mtsube .mtgline{stroke:var(--verde)}.mtbaja .mtgline{stroke:var(--rojo)}
+.mtgarea{fill:var(--tx);opacity:.06}.mtsube .mtgarea{fill:var(--verde);opacity:.13}.mtbaja .mtgarea{fill:var(--rojo);opacity:.13}
+.mtgdot{fill:var(--tx)}.mtsube .mtgdot{fill:var(--verde)}.mtbaja .mtgdot{fill:var(--rojo)}
+.mtglab{position:absolute;right:4px;transform:translateY(-50%);font-size:10px;white-space:nowrap;text-align:right;width:88px}
+.mtdet{margin-top:10px;padding-top:4px;border-top:1px solid rgba(140,150,171,.2)}
+.mtbarop{display:block;margin:6px 0;padding:8px 10px;border-radius:10px;font-size:13px;text-decoration:none;color:var(--tx);border:1px solid rgba(140,150,171,.35);background:rgba(140,150,171,.08)}
+.mtbarop.mtsube{border-color:var(--verde);background:color-mix(in srgb,var(--verde) 14%,transparent)}.mtbarop.mtbaja{border-color:var(--rojo);background:color-mix(in srgb,var(--rojo) 14%,transparent)}
+.mtbarop.mtsube .mtbarpct{color:var(--verde)}.mtbarop.mtbaja .mtbarpct{color:var(--rojo)}.mtbarpct{font-size:15px}
+.toast.mttoast{left:12px;right:12px;transform:none;border-radius:14px;text-align:center;font-size:14px;line-height:1.35;max-width:560px;margin:0 auto}`;
 function motorCss() {
   try {
     if (document.getElementById('motorCss')) return;
@@ -17593,15 +17992,20 @@ function pintarBarraMotor() {
   try {
     const op = motorOpVista(_motor);
     html = motorBarraHtml({ activo: true, alcanzable: !!_motor.alcanzable, conFlujo: !!_motor.flujo, latidoMs: motorLatidoMs(_motor), ahoraMs: Date.now(),
-      op, accesos: _motor.accesos || motorAccesosDeSb(_motor.sb), modo: motorModo(_motor),
+      op, sinOp: true, accesos: _motor.accesos || motorAccesosDeSb(_motor.sb), modo: motorModo(_motor),
       deSupabase: !_motor.flujo && !!_motor.sb.latido, alarmas: motorAlarmasVigentes(_motor) }) + motorAlarmasHtml(motorAlarmasVigentes(_motor));
+    const opH = motorBarraOpHtml(op, motorPrecioDe(_motor, op, Date.now()));   // v85: aparte, cambia con cada precio
     motorCss();
     let el = document.getElementById('motorBarra');
     if (!el) {
-      const v = $('#vista'); if (!v || !v.parentNode) return html;
+      const v = $('#vista'); if (!v || !v.parentNode) return html + opH;
       el = document.createElement('div'); el.id = 'motorBarra'; v.parentNode.insertBefore(el, v);
+      el.innerHTML = '<div id="motorBarraBase"></div><div id="motorBarraOp"></div>';
     }
-    if (el._html !== html) { el.innerHTML = html; el._html = html; }
+    const eb = document.getElementById('motorBarraBase'), eo = document.getElementById('motorBarraOp');
+    if (eb && eb._html !== html) { eb.innerHTML = html; eb._html = html; }
+    if (eo && eo._html !== opH) { eo.innerHTML = opH; eo._html = opH; }
+    html += opH;
     motorSonarAlarmas(op);
   } catch (_) {}
   return html;
@@ -17644,7 +18048,7 @@ function vistaMotor() {
   v.innerHTML = `<div class="mtvista">
     <div id="mtEntorno">${motorEntornoMarcaHtml(ent.modo, ent.fin)}</div>
     <div id="mtHuer">${motorHuerfanaHtml(op, _motor.huErr)}</div>
-    <div id="mtPanel">${op ? motorPanelHtml(op, _motor.precio, Date.now(), _motor.alarmas, motorSalirActual(_motor), ent) : ''}</div>
+    <div id="mtPanel">${op ? motorPanelMarco(op, motorPanelPartes(op, motorPrecioDe(_motor, op, Date.now()), Date.now(), _motor.alarmas, motorSalirActual(_motor), ent, motorHistDe(_motor, op))) : ''}</div>
     <div id="mtTuyas">${hay || !motorLatidoMs(_motor) ? '' : motorSalirTuyasHtml(motorSalirActual(_motor), Date.now(), ent)}</div>
     <div id="mtTicket">${hay ? '' : motorTicketHtml(Object.assign({}, t, { tickers: motorTickersTabla(TICKERS, RANGOS_TABLA), entorno: ent.modo, cuentaFin: ent.fin, est: motorEstadoComprar(), bajo: motorBajoActual() }))}</div>
     <div id="mtHoy">${motorOpsHoyHtml(_motor.hoy.ops, motorDiaNY(Date.now()), _motor.hoy.cargado)}</div>
@@ -17652,14 +18056,68 @@ function vistaMotor() {
     <div id="mtAccesos">${motorAccesosHtml({ equipo: _motor.equipo, alcanzable: !!_motor.alcanzable, accesos: _motor.accesos || motorAccesosDeSb(_motor.sb), ahoraMs: Date.now(), etLocal: !!(etCreds() && !etDiaVencido()), modo: ent.modo })}</div>
     <div id="mtRegistro">${motorRegistroHtml(_motor.eventos)}</div>
   </div>`;
-  v._mtOp = op ? op.id + ':' + op.version + ':' + op.estado : '';
+  v._mtOp = op ? op.id + ':' + op.estado : '';
   if (!hay && !_motor.candidato && motorMontoC(t.montoTxt)) motorPreparar().catch(() => {});
 }
 function motorBajoActual() {
   const t = motorTicketActual();
   return { candidato: _motor.candidato, saltados: _motor.saltados, lado: t.lado, texto: _motor.prepTexto };
 }
+// v85: el toast cuando la operación da un paso (compró, activó el trailing, vende, cerró, no compró), en cualquier pestaña.
+// Un solo aviso del motor a la vez (el nuevo reemplaza al anterior, no se apilan). Si la operación viva desaparece de la vista
+// (el motor dice «no hay operación» tras arrancar), se busca su fila final en «Operaciones de hoy» durante 2 min.
+function motorToast(t) {
+  try {
+    let el = document.getElementById('mtToast');
+    if (!el) { el = document.createElement('div'); el.id = 'mtToast'; el.className = 'toast mttoast'; document.body.appendChild(el); }
+    el.textContent = t;
+    clearTimeout(el._t); el._t = setTimeout(() => { try { el.remove(); } catch (_) {} }, MOTOR_TOAST_MS);
+  } catch (_) {}
+}
+function motorAvisar() {
+  try {
+    const op = motorOpVista(_motor), ahora = Date.now(), prev = _motor.avisoPrev;
+    let base = prev;
+    // una operación NUEVA que se ve por primera vez ya comprada (el iPhone lee Supabase cada 3 s; un llenado rápido): se avisa
+    // como si viniera de COMPRANDO, solo si se abrió hace menos de 2 min (al abrir la app con una vieja no se avisa nada)
+    if (_motor.avisoIni && op && (!prev || prev.id !== op.id) && ['ABIERTA', 'VENDIENDO'].includes(op.estado)) {
+      const ab = Date.parse(String(op.abierta_at || op.creada_at || ''));
+      if (Number.isFinite(ab) && ahora - ab < 120000) base = { id: op.id, estado: 'COMPRANDO', armado: false, visto: false };
+    }
+    let t = motorAvisoCambio(base, op);
+    // lo que ya dijo un botón: VENDIENDO tras SALIR YA, «No compró» tras COMPRAR (15 s)
+    if (t && op && op.estado === 'VENDIENDO' && Number.isFinite(_motor.salirMs) && ahora - _motor.salirMs < 15000) t = null;
+    if (t && op && op.estado === 'ERROR' && Number.isFinite(_motor.comprarMs) && ahora - _motor.comprarMs < 15000) t = null;
+    // la operación viva desaparece de la vista (iPhone: Supabase solo trae las vivas; Mac: el motor dice «no hay operación»)
+    if (prev && motorNoTerminal({ estado: prev.estado }) && (!op || op.id !== prev.id)) _motor.avisoPend = { prev, hasta: ahora + 120000, leidoMs: 0 };
+    const pend = _motor.avisoPend;
+    if (pend) {
+      const fila = (op && op.id === pend.prev.id && MOTOR_TERMINALES.includes(op.estado)) ? op
+        : (_motor.hoy && Array.isArray(_motor.hoy.ops) ? _motor.hoy.ops : []).find(o => o && o.id === pend.prev.id && MOTOR_TERMINALES.includes(o.estado));
+      if (fila) { const tf = motorAvisoCambio(pend.prev, fila); if (tf && !(fila.estado === 'ERROR' && Number.isFinite(_motor.comprarMs) && ahora - _motor.comprarMs < 15000)) motorToast(tf); _motor.avisoPend = null; }
+      else if (ahora > pend.hasta) _motor.avisoPend = null;
+      else if (ahora - pend.leidoMs > 3000) { pend.leidoMs = ahora; motorLeerFilaPend(pend.prev.id).catch(() => {}); }   // en cualquier pestaña
+    }
+    _motor.avisoPrev = motorAvisoPrev(op);
+    _motor.avisoIni = true;
+    if (t) motorToast(t);
+  } catch (_) {}
+}
+// v85: la fila final de una operación que desapareció de la vista (para el aviso de «cerrada» fuera de la pestaña Motor)
+async function motorLeerFilaPend(id) {
+  const uid = planUid(); if (!uid || !id) return;
+  const r = await sb.from('motor_operaciones')
+    .select('id,entorno,broker,simbolo,raiz,lado,strike_c,contratos_pedidos,contratos_llenos,precio_compra_mc,precio_venta_mc,ganancia_c,estado,motivo,motivo_cierre,creada_at')
+    .eq('user_id', uid).eq('id', id).limit(1);
+  const f = r && !r.error && Array.isArray(r.data) ? r.data[0] : null;
+  if (!f || !_motor.avisoPend || _motor.avisoPend.prev.id !== id) return;
+  if (!_motor.hoy) _motor.hoy = { ops: [], cargado: false, ts: 0 };
+  const ops = Array.isArray(_motor.hoy.ops) ? _motor.hoy.ops.filter(o => o && o.id !== id) : [];
+  _motor.hoy.ops = [f].concat(ops);
+  motorAvisar();
+}
 function motorPintarVista() {
+  motorAvisar();
   pintarBarraMotor();
   if ((location.hash.replace('#/', '') || 'informe') === 'motor' && motorActivo()) vistaMotor();
 }
@@ -17671,16 +18129,21 @@ function motorRepintar() {
   setTimeout(() => {
     _motor.repintarPend = false;
     if (!motorActivo()) return;
+    motorAvisar();
     pintarBarraMotor();
     if ((location.hash.replace('#/', '') || 'informe') !== 'motor') return;
     const v = $('#vista'); if (!v) return;
-    const op = motorOpVista(_motor), k = op ? op.id + ':' + op.version + ':' + op.estado : '';
+    const op = motorOpVista(_motor), k = op ? op.id + ':' + op.estado : '';   // v85: sin la versión (cada máximo nuevo la sube)
     const foco = document.activeElement, enCampo = !!(foco && foco.closest && foco.closest('.mtticket, .mtajustes'));
     if (v._mtOp !== k && !enCampo) { vistaMotor(); return; }
     const set = (id, h) => { const el = document.getElementById(id); if (el && el._h !== h) { el.innerHTML = h; el._h = h; } };
     const ent = { modo: motorModo(_motor), fin: motorCuentaFin(_motor) };   // v82: la marca PAPEL / REAL
     set('mtEntorno', motorEntornoMarcaHtml(ent.modo, ent.fin));
-    set('mtPanel', op ? motorPanelHtml(op, _motor.precio, Date.now(), _motor.alarmas, motorSalirActual(_motor), ent) : '');
+    // v85: la tarjeta en 3 partes; SALIR YA (#mtSalir) solo se vuelve a crear si cambia lo suyo
+    if (op && document.getElementById('mtPanA')) {
+      const pp = motorPanelPartes(op, motorPrecioDe(_motor, op, Date.now()), Date.now(), _motor.alarmas, motorSalirActual(_motor), ent, motorHistDe(_motor, op));
+      set('mtPanA', pp.a); set('mtSalir', pp.s); set('mtPanB', pp.b);
+    } else set('mtPanel', op ? motorPanelMarco(op, motorPanelPartes(op, motorPrecioDe(_motor, op, Date.now()), Date.now(), _motor.alarmas, motorSalirActual(_motor), ent, motorHistDe(_motor, op))) : '');
     set('mtTuyas', motorNoTerminal(op) || !motorLatidoMs(_motor) ? '' : motorSalirTuyasHtml(motorSalirActual(_motor), Date.now(), ent));
     set('mtHuer', motorHuerfanaHtml(op, _motor.huErr));
     const t = motorTicketActual();
@@ -17688,6 +18151,7 @@ function motorRepintar() {
     set('mtBajo', motorBajoBotonHtml(motorBajoActual()));
     set('mtHoy', motorOpsHoyHtml(_motor.hoy.ops, motorDiaNY(Date.now()), _motor.hoy.cargado));
     set('mtRegistro', motorRegistroHtml(_motor.eventos));
+    if (!enCampo) set('mtAjustes', motorAjustesHtml(motorAjustesActuales(), op, _motor.aplicarPend, _motor.ajErr, ent));   // v85: los niveles nuevos sin repintar todo
   }, 250);
 }
 // Al entrar (con el interruptor encendido): el equipo guardado, la salud del motor y el reloj de 2 s
