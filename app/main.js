@@ -18152,6 +18152,7 @@ function motorRepintar() {
     set('mtHoy', motorOpsHoyHtml(_motor.hoy.ops, motorDiaNY(Date.now()), _motor.hoy.cargado));
     set('mtRegistro', motorRegistroHtml(_motor.eventos));
     if (!enCampo) set('mtAjustes', motorAjustesHtml(motorAjustesActuales(), op, _motor.aplicarPend, _motor.ajErr, ent));   // v85: los niveles nuevos sin repintar todo
+    set('mtAccesos', motorAccesosHtml({ equipo: _motor.equipo, alcanzable: !!_motor.alcanzable, accesos: _motor.accesos || motorAccesosDeSb(_motor.sb), ahoraMs: Date.now(), etLocal: !!(etCreds() && !etDiaVencido()), modo: ent.modo }));
   }, 250);
 }
 // Al entrar (con el interruptor encendido): el equipo guardado, la salud del motor y el reloj de 2 s
